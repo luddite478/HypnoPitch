@@ -123,10 +123,32 @@ class SampleReferenceResolver {
             assetPath: builtIn.assetPathForLoad,
           );
         }
+
+        final builtInByIdHint =
+            await _assetResolver.resolveBuiltInSamplePathHint(normalizedId);
+        if (builtInByIdHint != null) {
+          return SampleReferenceResolution.resolvedBuiltIn(
+            canonicalSampleId: builtInByIdHint.canonicalId,
+            assetPath: builtInByIdHint.assetPathForLoad,
+          );
+        }
       }
     }
 
     if (normalizedHint != null && normalizedHint.isNotEmpty) {
+      if (normalizedId == null ||
+          normalizedId.isEmpty ||
+          !LibrarySamplesState.isCustomSampleId(normalizedId)) {
+        final builtInByPath =
+            await _assetResolver.resolveBuiltInSamplePathHint(normalizedHint);
+        if (builtInByPath != null) {
+          return SampleReferenceResolution.resolvedBuiltIn(
+            canonicalSampleId: builtInByPath.canonicalId,
+            assetPath: builtInByPath.assetPathForLoad,
+          );
+        }
+      }
+
       final localPath = await LocalAudioPath.resolve(normalizedHint);
       if (localPath != null && localPath.isNotEmpty) {
         final resolvedCustomId =

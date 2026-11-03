@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/pattern.dart';
 import '../models/checkpoint.dart';
+import '../models/export_visual_metadata.dart';
 import '../services/local_pattern_service.dart';
 import '../services/local_checkpoint_service.dart';
+import '../services/export/export_visual_tracking_service.dart';
 import '../services/cache/working_state_cache_service.dart';
 import '../utils/app_colors.dart';
 import 'sequencer/sample_bank.dart';
@@ -28,61 +30,63 @@ class PatternsState extends ChangeNotifier {
   Pattern? _activePattern;
   List<Pattern> _patterns = [];
   Map<String, List<Checkpoint>> _checkpointsByPattern = {};
-  
+
   // UI state
   bool _isLoading = false;
   String? _error;
   bool _hasLoaded = false;
-  
+
   final _uuid = const Uuid();
+  final _exportVisualTrackingService = ExportVisualTrackingService();
 
   /// Sequencer screens register here so [setActivePattern] can flush the current
   /// draft to disk **before** the active id changes (shared [TableState]).
   final List<Future<void> Function()> _beforeActivePatternSwitch = [];
-  
+
   // Ensure patterns are always sorted by most recently updated first
   void _sortPatternsByUpdatedAtDesc() {
     _patterns.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
-  
+
   // Getters
   Pattern? get activePattern => _activePattern;
   List<Pattern> get patterns => List.unmodifiable(_patterns);
   bool get isLoading => _isLoading;
   String? get error => _error;
   bool get hasLoaded => _hasLoaded;
+
   /// Get checkpoints for a specific pattern
   List<Checkpoint> getCheckpoints(String patternId) {
     return List.unmodifiable(_checkpointsByPattern[patternId] ?? []);
   }
-  
+
   /// Get checkpoints for active pattern
   List<Checkpoint> get activeCheckpoints {
     if (_activePattern == null) return [];
     return getCheckpoints(_activePattern!.id);
   }
-  
+
   @override
   void dispose() {
     super.dispose();
   }
-  
+
   // ============================================================================
   // Pattern Management
   // ============================================================================
-  
+
   /// Load all patterns from local storage
   Future<void> loadPatterns() async {
     if (_hasLoaded) {
       debugPrint('📦 [PATTERNS_STATE] Already loaded');
       return;
     }
-    
+
     try {
       _isLoading = true;
       _error = null;
       notifyListeners();
-      
+
       _patterns = await LocalPatternService.loadPatterns();
       if (_enableDemoStarterPatterns) {
         await _seedStarterPatternsIfNeeded();
@@ -91,7 +95,7 @@ class PatternsState extends ChangeNotifier {
       }
       _sortPatternsByUpdatedAtDesc();
       _hasLoaded = true;
-      
+
       debugPrint('📦 [PATTERNS_STATE] Loaded ${_patterns.length} patterns');
     } catch (e) {
       _error = 'Failed to load patterns: $e';
@@ -166,17 +170,61 @@ class PatternsState extends ChangeNotifier {
         'kick': <int>[0, 6, 10, 16, 22, 28, 33, 38, 42, 48, 54, 60],
         'snare': <int>[16, 32, 48],
         'closed_hat': <int>[
-          1, 3, 5, 7, 9, 11, 13, 15,
-          17, 19, 21, 23, 25, 27, 29, 31,
-          35, 37, 39, 41, 43, 45, 47, 49,
-          51, 53, 55, 57, 59, 61, 63,
+          1,
+          3,
+          5,
+          7,
+          9,
+          11,
+          13,
+          15,
+          17,
+          19,
+          21,
+          23,
+          25,
+          27,
+          29,
+          31,
+          35,
+          37,
+          39,
+          41,
+          43,
+          45,
+          47,
+          49,
+          51,
+          53,
+          55,
+          57,
+          59,
+          61,
+          63,
         ],
         'open_hat': <int>[12, 28, 44, 60],
         'perc': <int>[14, 26, 40, 52, 58],
         'tom': <int>[30, 46, 62],
         'ride': <int>[4, 20, 36, 52],
         'clap': <int>[16, 32, 48],
-        'shaker': <int>[2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42, 46, 50, 54, 58, 62],
+        'shaker': <int>[
+          2,
+          6,
+          10,
+          14,
+          18,
+          22,
+          26,
+          30,
+          34,
+          38,
+          42,
+          46,
+          50,
+          54,
+          58,
+          62
+        ],
       },
     ];
 
@@ -188,7 +236,8 @@ class PatternsState extends ChangeNotifier {
       final pattern = Pattern(
         id: _uuid.v4(),
         name: def['name'] as String,
-        createdAt: now.subtract(Duration(minutes: (seedDefinitions.length - i) * 3)),
+        createdAt:
+            now.subtract(Duration(minutes: (seedDefinitions.length - i) * 3)),
         updatedAt: now.subtract(Duration(minutes: seedDefinitions.length - i)),
         checkpointIds: const [],
         metadata: const {'demo_seed': true},
@@ -302,31 +351,63 @@ class PatternsState extends ChangeNotifier {
 
     for (int step = 0; step < totalSteps; step++) {
       if (kickSet.contains(step)) {
-        placeHit(step: step, slot: 0, preferredCols: kickCols, duplicateChance: 0.12);
+        placeHit(
+            step: step,
+            slot: 0,
+            preferredCols: kickCols,
+            duplicateChance: 0.12);
       }
       if (snareSet.contains(step)) {
-        placeHit(step: step, slot: 1, preferredCols: snareCols, duplicateChance: 0.08);
+        placeHit(
+            step: step,
+            slot: 1,
+            preferredCols: snareCols,
+            duplicateChance: 0.08);
       }
       if (closedHatSet.contains(step)) {
-        placeHit(step: step, slot: 2, preferredCols: closedHatCols, duplicateChance: 0.15);
+        placeHit(
+            step: step,
+            slot: 2,
+            preferredCols: closedHatCols,
+            duplicateChance: 0.15);
       }
       if (openHatSet.contains(step)) {
-        placeHit(step: step, slot: 3, preferredCols: openHatCols, duplicateChance: 0.05);
+        placeHit(
+            step: step,
+            slot: 3,
+            preferredCols: openHatCols,
+            duplicateChance: 0.05);
       }
       if (percSet.contains(step)) {
-        placeHit(step: step, slot: 4, preferredCols: percCols, duplicateChance: 0.10);
+        placeHit(
+            step: step,
+            slot: 4,
+            preferredCols: percCols,
+            duplicateChance: 0.10);
       }
       if (tomSet.contains(step)) {
         placeHit(step: step, slot: 5, preferredCols: tomCols);
       }
       if (rideSet.contains(step)) {
-        placeHit(step: step, slot: 6, preferredCols: rideCols, duplicateChance: 0.05);
+        placeHit(
+            step: step,
+            slot: 6,
+            preferredCols: rideCols,
+            duplicateChance: 0.05);
       }
       if (clapSet.contains(step)) {
-        placeHit(step: step, slot: 7, preferredCols: snareCols, duplicateChance: 0.05);
+        placeHit(
+            step: step,
+            slot: 7,
+            preferredCols: snareCols,
+            duplicateChance: 0.05);
       }
       if (shakerSet.contains(step)) {
-        placeHit(step: step, slot: 8, preferredCols: percCols, duplicateChance: 0.08);
+        placeHit(
+            step: step,
+            slot: 8,
+            preferredCols: percCols,
+            duplicateChance: 0.08);
       }
 
       // Ghosts and fills for more realistic-looking previews.
@@ -353,7 +434,8 @@ class PatternsState extends ChangeNotifier {
       'Shaker',
       'FX',
     ];
-    final palette = List<Color>.from(AppColors.sampleBankPalette)..shuffle(Random(seed * 97 + 13));
+    final palette = List<Color>.from(AppColors.sampleBankPalette)
+      ..shuffle(Random(seed * 97 + 13));
     final sampleColors = List<String>.generate(
       sampleNames.length,
       (index) => _colorToHex(palette[index % palette.length]),
@@ -370,7 +452,9 @@ class PatternsState extends ChangeNotifier {
         'sample_id': isLoaded ? 'starter_sample_$index' : null,
         'file_path': isLoaded ? '/starter/sample_$index.wav' : null,
         'display_name': isLoaded
-            ? (index < sampleNames.length ? sampleNames[index] : 'Starter ${index + 1}')
+            ? (index < sampleNames.length
+                ? sampleNames[index]
+                : 'Starter ${index + 1}')
             : null,
         if (isLoaded) 'color': sampleColors[index],
       };
@@ -385,7 +469,8 @@ class PatternsState extends ChangeNotifier {
         'table': {
           'sections_count': sections.length,
           'sections': _buildSections(sections),
-          'layers': List.generate(sections.length, (_) => List<int>.from(layers)),
+          'layers':
+              List.generate(sections.length, (_) => List<int>.from(layers)),
           'table_cells': tableCells,
           'layer_modes': {
             '0': 'sequence',
@@ -428,10 +513,11 @@ class PatternsState extends ChangeNotifier {
 
   String _colorToHex(Color color) {
     return '#${color.red.toRadixString(16).padLeft(2, '0')}'
-        '${color.green.toRadixString(16).padLeft(2, '0')}'
-        '${color.blue.toRadixString(16).padLeft(2, '0')}'.toUpperCase();
+            '${color.green.toRadixString(16).padLeft(2, '0')}'
+            '${color.blue.toRadixString(16).padLeft(2, '0')}'
+        .toUpperCase();
   }
-  
+
   /// Create new pattern
   Future<Pattern?> createPattern(String name) async {
     try {
@@ -442,56 +528,64 @@ class PatternsState extends ChangeNotifier {
         updatedAt: DateTime.now(),
         checkpointIds: [],
       );
-      
+
       final success = await LocalPatternService.savePattern(pattern);
-      
+
       if (success) {
         _patterns = [pattern, ..._patterns];
         _sortPatternsByUpdatedAtDesc();
         notifyListeners();
-        
+
         debugPrint('📦 [PATTERNS_STATE] Created pattern: ${pattern.id}');
         return pattern;
       }
-      
+
       return null;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error creating pattern: $e');
       return null;
     }
   }
-  
+
   /// Delete pattern
   Future<bool> deletePattern(String patternId) async {
     try {
+      final checkpointsToDelete = _checkpointsByPattern[patternId] ??
+          await LocalCheckpointService.loadCheckpoints(patternId);
       final success = await LocalPatternService.deletePattern(patternId);
-      
+
       if (success) {
         _patterns = _patterns.where((p) => p.id != patternId).toList();
         _checkpointsByPattern.remove(patternId);
-        
+
         // Clear active pattern if it was deleted
         if (_activePattern?.id == patternId) {
           _activePattern = null;
         }
-        
+
         notifyListeners();
         debugPrint('📦 [PATTERNS_STATE] Deleted pattern: $patternId');
+        for (final checkpoint in checkpointsToDelete) {
+          await _exportVisualTrackingService.deleteIfUnreferenced(
+            checkpoint.exportVisual,
+          );
+        }
         return true;
       }
-      
+
       return false;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error deleting pattern: $e');
       return false;
     }
   }
-  
+
   void addBeforeActivePatternSwitchListener(Future<void> Function() listener) {
     _beforeActivePatternSwitch.add(listener);
   }
 
-  void removeBeforeActivePatternSwitchListener(Future<void> Function() listener) {
+  void removeBeforeActivePatternSwitchListener(
+      Future<void> Function() listener) {
     _beforeActivePatternSwitch.remove(listener);
   }
 
@@ -507,7 +601,8 @@ class PatternsState extends ChangeNotifier {
 
       // Flush in-memory sequencer draft for the outgoing pattern while activePattern
       // still matches that session (shared TableState).
-      for (final fn in List<Future<void> Function()>.from(_beforeActivePatternSwitch)) {
+      for (final fn
+          in List<Future<void> Function()>.from(_beforeActivePatternSwitch)) {
         await fn();
       }
 
@@ -524,7 +619,7 @@ class PatternsState extends ChangeNotifier {
       debugPrint('❌ [PATTERNS_STATE] Error setting active pattern: $e');
     }
   }
-  
+
   /// Update pattern name
   Future<bool> updatePatternName(String patternId, String newName) async {
     try {
@@ -533,50 +628,52 @@ class PatternsState extends ChangeNotifier {
         name: newName,
         updatedAt: DateTime.now(),
       );
-      
+
       final success = await LocalPatternService.savePattern(updatedPattern);
-      
+
       if (success) {
         final index = _patterns.indexWhere((p) => p.id == patternId);
         if (index >= 0) {
           _patterns = List.from(_patterns)..[index] = updatedPattern;
           _sortPatternsByUpdatedAtDesc();
-          
+
           if (_activePattern?.id == patternId) {
             _activePattern = updatedPattern;
           }
-          
+
           notifyListeners();
         }
-        
+
         debugPrint('📦 [PATTERNS_STATE] Updated pattern name: $patternId');
         return true;
       }
-      
+
       return false;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error updating pattern name: $e');
       return false;
     }
   }
-  
+
   // ============================================================================
   // Checkpoint Management
   // ============================================================================
-  
+
   /// Load checkpoints for a pattern
   Future<void> loadCheckpoints(String patternId) async {
     try {
-      final checkpoints = await LocalCheckpointService.loadCheckpoints(patternId);
+      final checkpoints =
+          await LocalCheckpointService.loadCheckpoints(patternId);
       _checkpointsByPattern[patternId] = checkpoints;
       notifyListeners();
-      
-      debugPrint('💾 [PATTERNS_STATE] Loaded ${checkpoints.length} checkpoints for pattern $patternId');
+
+      debugPrint(
+          '💾 [PATTERNS_STATE] Loaded ${checkpoints.length} checkpoints for pattern $patternId');
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error loading checkpoints: $e');
     }
   }
-  
+
   /// Save new checkpoint
   Future<Checkpoint?> saveCheckpoint({
     required Map<String, dynamic> snapshot,
@@ -588,7 +685,7 @@ class PatternsState extends ChangeNotifier {
       debugPrint('❌ [PATTERNS_STATE] No active pattern');
       return null;
     }
-    
+
     try {
       final checkpoint = Checkpoint(
         id: _uuid.v4(),
@@ -599,22 +696,25 @@ class PatternsState extends ChangeNotifier {
         audioFilePath: audioFilePath,
         audioDuration: audioDuration,
       );
-      
+
       final success = await LocalCheckpointService.saveCheckpoint(checkpoint);
-      
+
       if (success) {
         // Add checkpoint to local cache
         final checkpoints = _checkpointsByPattern[_activePattern!.id] ?? [];
-        _checkpointsByPattern[_activePattern!.id] = [checkpoint, ...checkpoints];
-        
+        _checkpointsByPattern[_activePattern!.id] = [
+          checkpoint,
+          ...checkpoints
+        ];
+
         // Update pattern's checkpoint IDs
         final updatedPattern = _activePattern!.copyWith(
           checkpointIds: [checkpoint.id, ..._activePattern!.checkpointIds],
           updatedAt: DateTime.now(),
         );
-        
+
         await LocalPatternService.savePattern(updatedPattern);
-        
+
         // Update in memory
         final index = _patterns.indexWhere((p) => p.id == _activePattern!.id);
         if (index >= 0) {
@@ -627,57 +727,63 @@ class PatternsState extends ChangeNotifier {
         debugPrint('💾 [PATTERNS_STATE] Saved checkpoint: ${checkpoint.id}');
         return checkpoint;
       }
-      
+
       return null;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error saving checkpoint: $e');
       return null;
     }
   }
-  
+
   /// Load checkpoint (restore snapshot to sequencer)
   Future<Checkpoint?> loadCheckpoint(String checkpointId) async {
     if (_activePattern == null) {
       debugPrint('❌ [PATTERNS_STATE] No active pattern');
       return null;
     }
-    
+
     try {
       final checkpoint = await LocalCheckpointService.getCheckpoint(
         _activePattern!.id,
         checkpointId,
       );
-      
+
       if (checkpoint != null) {
         debugPrint('💾 [PATTERNS_STATE] Loaded checkpoint: $checkpointId');
       }
-      
+
       return checkpoint;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error loading checkpoint: $e');
       return null;
     }
   }
-  
+
   /// Delete checkpoint
   Future<bool> deleteCheckpoint(String checkpointId) async {
     if (_activePattern == null) {
       debugPrint('❌ [PATTERNS_STATE] No active pattern');
       return false;
     }
-    
+
     try {
+      final checkpoint = (_checkpointsByPattern[_activePattern!.id] ?? [])
+          .cast<Checkpoint?>()
+          .firstWhere(
+            (c) => c?.id == checkpointId,
+            orElse: () => null,
+          );
       final success = await LocalCheckpointService.deleteCheckpoint(
         _activePattern!.id,
         checkpointId,
       );
-      
+
       if (success) {
         // Remove from local cache
         final checkpoints = _checkpointsByPattern[_activePattern!.id] ?? [];
-        _checkpointsByPattern[_activePattern!.id] = 
+        _checkpointsByPattern[_activePattern!.id] =
             checkpoints.where((c) => c.id != checkpointId).toList();
-        
+
         // Update pattern's checkpoint IDs
         final updatedPattern = _activePattern!.copyWith(
           checkpointIds: _activePattern!.checkpointIds
@@ -685,9 +791,9 @@ class PatternsState extends ChangeNotifier {
               .toList(),
           updatedAt: DateTime.now(),
         );
-        
+
         await LocalPatternService.savePattern(updatedPattern);
-        
+
         // Update in memory
         final index = _patterns.indexWhere((p) => p.id == _activePattern!.id);
         if (index >= 0) {
@@ -695,19 +801,59 @@ class PatternsState extends ChangeNotifier {
         }
         _activePattern = updatedPattern;
         _sortPatternsByUpdatedAtDesc();
-        
+
         notifyListeners();
         debugPrint('💾 [PATTERNS_STATE] Deleted checkpoint: $checkpointId');
+        await _exportVisualTrackingService.deleteIfUnreferenced(
+          checkpoint?.exportVisual,
+        );
         return true;
       }
-      
+
       return false;
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error deleting checkpoint: $e');
       return false;
     }
   }
-  
+
+  Future<bool> updateCheckpointExportVisual({
+    required String patternId,
+    required String checkpointId,
+    required ExportVisualMetadata? exportVisual,
+  }) async {
+    try {
+      final existing = await LocalCheckpointService.getCheckpoint(
+        patternId,
+        checkpointId,
+      );
+      if (existing == null) return false;
+
+      final previousVisual = existing.exportVisual;
+      final updated = existing.withExportVisual(exportVisual);
+      final success = await LocalCheckpointService.saveCheckpoint(updated);
+      if (!success) return false;
+
+      final checkpoints = _checkpointsByPattern[patternId];
+      if (checkpoints != null) {
+        final index = checkpoints.indexWhere((c) => c.id == checkpointId);
+        if (index >= 0) {
+          _checkpointsByPattern[patternId] = List<Checkpoint>.from(checkpoints)
+            ..[index] = updated;
+        }
+      }
+
+      notifyListeners();
+      await _exportVisualTrackingService.deleteIfUnreferenced(
+        previousVisual,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('❌ [PATTERNS_STATE] Error updating checkpoint visual: $e');
+      return false;
+    }
+  }
+
   /// Update pattern's updatedAt timestamp (for auto-save)
   Future<void> updatePatternTimestamp() async {
     if (_activePattern == null) return;
@@ -739,11 +885,11 @@ class PatternsState extends ChangeNotifier {
       debugPrint('❌ [PATTERNS_STATE] Error updating pattern timestamp: $e');
     }
   }
-  
+
   // ============================================================================
   // Clear
   // ============================================================================
-  
+
   /// Clear all data (e.g., for testing)
   void clear() {
     _activePattern = null;

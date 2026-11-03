@@ -5,22 +5,22 @@
     
     
       
-      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000402">
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000416">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="1: cd /Users/romansmirnov/projects/HypnoPitch/app &amp;&amp; /Users/romansmirnov/projects/HypnoPitch/app/build-android-pad-release.sh" time="168.677128">
+      <testcase classname="fastlane.lanes" name="1: cd /Users/romansmirnov/projects/HypnoPitch/app &amp;&amp; /Users/romansmirnov/projects/HypnoPitch/app/build-android-pad-release.sh" time="156.730591">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="2: flutter_version" time="0.061837">
+      <testcase classname="fastlane.lanes" name="2: flutter_version" time="0.00965">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="3: upload_to_play_store" time="91.587627">
+      <testcase classname="fastlane.lanes" name="3: upload_to_play_store" time="89.094101">
         
       </testcase>
     

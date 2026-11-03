@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "scan_timestamp": 1777095874,
+  "scan_timestamp": 1777460875,
   "total_files": 326,
   "samples": {
     "builtin.acoustic.orchestral.cbass_pizzi_35": {
@@ -206,11 +206,21 @@
       "sha256": "887df31a961e5b5553d5eab2d139ba0e5d466dc29989488847c3971568c1a98a",
       "legacy_hash_12": "887df31a961e",
       "aliases": [
-        "887df31a961e"
+        "887df31a961e",
+        "builtin.drums.acoustic.plates.splash.splash_1"
       ],
       "display_name": "Splash 1",
       "display_path": "Drums/Acoustic/Cymbals/Splash",
-      "source_file_name": "Splash 1.wav"
+      "source_file_name": "Splash 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.splash.splash_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.splash.splash_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Splash/Splash 2.wav",
@@ -219,11 +229,21 @@
       "sha256": "13d485add98d378c4b0905611c14f796587d39a35e5e7b215d2f7f6f8e61a5a3",
       "legacy_hash_12": "13d485add98d",
       "aliases": [
-        "13d485add98d"
+        "13d485add98d",
+        "builtin.drums.acoustic.plates.splash.splash_2"
       ],
       "display_name": "Splash 2",
       "display_path": "Drums/Acoustic/Cymbals/Splash",
-      "source_file_name": "Splash 2.wav"
+      "source_file_name": "Splash 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.splash.splash_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.splash.splash_mute_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Splash/Splash Mute 1.wav",
@@ -232,11 +252,21 @@
       "sha256": "6189611e37b6ba2b7e09fed5e9dd8d51961882702f020f98e677038167207f66",
       "legacy_hash_12": "6189611e37b6",
       "aliases": [
-        "6189611e37b6"
+        "6189611e37b6",
+        "builtin.drums.acoustic.plates.splash.splash_mute_1"
       ],
       "display_name": "Splash Mute 1",
       "display_path": "Drums/Acoustic/Cymbals/Splash",
-      "source_file_name": "Splash Mute 1.wav"
+      "source_file_name": "Splash Mute 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.splash.splash_mute_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash Mute 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash%20Mute%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.splash.splash_mute_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Splash/Splash Mute 2.wav",
@@ -245,11 +275,21 @@
       "sha256": "9b3f5e2dcb63f7640a1a13da993c76f0d92e44fada77b63e682f1c03c1705308",
       "legacy_hash_12": "9b3f5e2dcb63",
       "aliases": [
-        "9b3f5e2dcb63"
+        "9b3f5e2dcb63",
+        "builtin.drums.acoustic.plates.splash.splash_mute_2"
       ],
       "display_name": "Splash Mute 2",
       "display_path": "Drums/Acoustic/Cymbals/Splash",
-      "source_file_name": "Splash Mute 2.wav"
+      "source_file_name": "Splash Mute 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.splash.splash_mute_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash Mute 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Splash/Splash%20Mute%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal 1.wav",
@@ -258,11 +298,21 @@
       "sha256": "b76724a5da6a1120e3675f7133c63cb9060049ddfd7948f49d761da9f6272e54",
       "legacy_hash_12": "b76724a5da6a",
       "aliases": [
-        "b76724a5da6a"
+        "b76724a5da6a",
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_1"
       ],
       "display_name": "Ride Cymbal 1",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal 1.wav"
+      "source_file_name": "Ride Cymbal 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal 2.wav",
@@ -271,11 +321,21 @@
       "sha256": "f4399471b33046443583641c101ece4ec8156b9d9d90ea7d9634eb283e734647",
       "legacy_hash_12": "f4399471b330",
       "aliases": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_2",
         "f4399471b330"
       ],
       "display_name": "Ride Cymbal 2",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal 2.wav"
+      "source_file_name": "Ride Cymbal 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_3": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal 3.wav",
@@ -284,11 +344,21 @@
       "sha256": "4b96e341dc41831f0d42c8dd78a95f0f6153870399fa00bc88abac05caf0c674",
       "legacy_hash_12": "4b96e341dc41",
       "aliases": [
-        "4b96e341dc41"
+        "4b96e341dc41",
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_3"
       ],
       "display_name": "Ride Cymbal 3",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal 3.wav"
+      "source_file_name": "Ride Cymbal 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_4": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal 4.wav",
@@ -297,11 +367,21 @@
       "sha256": "755793f099867c3d38bb034e21af73b455e8607f19df5991c455c55e2d1e7c3e",
       "legacy_hash_12": "755793f09986",
       "aliases": [
-        "755793f09986"
+        "755793f09986",
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_4"
       ],
       "display_name": "Ride Cymbal 4",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal 4.wav"
+      "source_file_name": "Ride Cymbal 4.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_4"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal 4.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%204.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_5": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal 5.wav",
@@ -310,11 +390,21 @@
       "sha256": "a2e05c5d3277447debbf8c1d35be7c7a283d720f4878b14e569c720bf2fd9b88",
       "legacy_hash_12": "a2e05c5d3277",
       "aliases": [
-        "a2e05c5d3277"
+        "a2e05c5d3277",
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_5"
       ],
       "display_name": "Ride Cymbal 5",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal 5.wav"
+      "source_file_name": "Ride Cymbal 5.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_5"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal 5.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%205.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_bell_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal Bell 1.wav",
@@ -323,11 +413,21 @@
       "sha256": "c134d3619927a9d24bc4586248debf4daf123f0d17fd00f89b2f0e3dd61419d8",
       "legacy_hash_12": "c134d3619927",
       "aliases": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_1",
         "c134d3619927"
       ],
       "display_name": "Ride Cymbal Bell 1",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal Bell 1.wav"
+      "source_file_name": "Ride Cymbal Bell 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal Bell 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%20Bell%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_bell_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal Bell 2.wav",
@@ -336,11 +436,21 @@
       "sha256": "30f3a7c7673b266e8c9a683b790b643c077c7fca02a1a556bf9043b9e61ed780",
       "legacy_hash_12": "30f3a7c7673b",
       "aliases": [
-        "30f3a7c7673b"
+        "30f3a7c7673b",
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_2"
       ],
       "display_name": "Ride Cymbal Bell 2",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal Bell 2.wav"
+      "source_file_name": "Ride Cymbal Bell 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal Bell 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%20Bell%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.ride_cymbal.ride_cymbal_bell_mute": {
       "path": "samples/Drums/Acoustic/Cymbals/Ride Cymbal/Ride Cymbal Bell Mute.wav",
@@ -349,11 +459,21 @@
       "sha256": "c832ccfc8e88d4da39f7cceac48c91a6a0300a4f4e466869aaeded269241178d",
       "legacy_hash_12": "c832ccfc8e88",
       "aliases": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_mute",
         "c832ccfc8e88"
       ],
       "display_name": "Ride Cymbal Bell Mute",
       "display_path": "Drums/Acoustic/Cymbals/Ride Cymbal",
-      "source_file_name": "Ride Cymbal Bell Mute.wav"
+      "source_file_name": "Ride Cymbal Bell Mute.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.ride_cymbal.ride_cymbal_bell_mute"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Ride Cymbal/Ride Cymbal Bell Mute.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Ride%20Cymbal/Ride%20Cymbal%20Bell%20Mute.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 1.wav",
@@ -362,11 +482,21 @@
       "sha256": "8f9d7ab49ef1ef1eacc77e6bbbfb23734bd456ff40fe9897531861f7037dd59a",
       "legacy_hash_12": "8f9d7ab49ef1",
       "aliases": [
-        "8f9d7ab49ef1"
+        "8f9d7ab49ef1",
+        "builtin.drums.acoustic.plates.crash.crash_1"
       ],
       "display_name": "Crash 1",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 1.wav"
+      "source_file_name": "Crash 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 2.wav",
@@ -375,11 +505,21 @@
       "sha256": "d690b3f6118b1f0c60d94d3ed1a258f808575426081b18ebfa960f9643580940",
       "legacy_hash_12": "d690b3f6118b",
       "aliases": [
+        "builtin.drums.acoustic.plates.crash.crash_2",
         "d690b3f6118b"
       ],
       "display_name": "Crash 2",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 2.wav"
+      "source_file_name": "Crash 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_3": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 3.wav",
@@ -388,11 +528,21 @@
       "sha256": "77d8f023465f4e5fd8547a9f0c3d2bfec99bb9af64d06523bd07868e5b690c5c",
       "legacy_hash_12": "77d8f023465f",
       "aliases": [
-        "77d8f023465f"
+        "77d8f023465f",
+        "builtin.drums.acoustic.plates.crash.crash_3"
       ],
       "display_name": "Crash 3",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 3.wav"
+      "source_file_name": "Crash 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_4": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 4.wav",
@@ -401,11 +551,21 @@
       "sha256": "8b2c069749527c7e035ce30c76e60771980e7d206449966b6fa612fe222f2b70",
       "legacy_hash_12": "8b2c06974952",
       "aliases": [
-        "8b2c06974952"
+        "8b2c06974952",
+        "builtin.drums.acoustic.plates.crash.crash_4"
       ],
       "display_name": "Crash 4",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 4.wav"
+      "source_file_name": "Crash 4.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_4"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 4.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%204.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_5": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 5.wav",
@@ -414,11 +574,21 @@
       "sha256": "b98cc7884a96932e24082426c0d232e82ec8593d6906acffe2806805b633702a",
       "legacy_hash_12": "b98cc7884a96",
       "aliases": [
-        "b98cc7884a96"
+        "b98cc7884a96",
+        "builtin.drums.acoustic.plates.crash.crash_5"
       ],
       "display_name": "Crash 5",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 5.wav"
+      "source_file_name": "Crash 5.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_5"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 5.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%205.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_7": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash 7.wav",
@@ -427,11 +597,21 @@
       "sha256": "ff4a652aa118079f9d23272d3309967cff495bd13fa9b41d531fe503ad32cd78",
       "legacy_hash_12": "ff4a652aa118",
       "aliases": [
+        "builtin.drums.acoustic.plates.crash.crash_7",
         "ff4a652aa118"
       ],
       "display_name": "Crash 7",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash 7.wav"
+      "source_file_name": "Crash 7.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_7"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash 7.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%207.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.crash.crash_mute_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Crash/Crash mute 1.wav",
@@ -440,11 +620,21 @@
       "sha256": "af8969a4e3d5e3f4ab093ffa1f0ff1b92aebc0950e254baa29395c1258f35a45",
       "legacy_hash_12": "af8969a4e3d5",
       "aliases": [
-        "af8969a4e3d5"
+        "af8969a4e3d5",
+        "builtin.drums.acoustic.plates.crash.crash_mute_1"
       ],
       "display_name": "Crash mute 1",
       "display_path": "Drums/Acoustic/Cymbals/Crash",
-      "source_file_name": "Crash mute 1.wav"
+      "source_file_name": "Crash mute 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.crash.crash_mute_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash mute 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Crash/Crash%20mute%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.china.china_1": {
       "path": "samples/Drums/Acoustic/Cymbals/China/China 1.wav",
@@ -453,11 +643,21 @@
       "sha256": "e17d089fdc5be86f39eb755a82089c3d76c69f8aef024b92269948ed57a827a0",
       "legacy_hash_12": "e17d089fdc5b",
       "aliases": [
+        "builtin.drums.acoustic.plates.china.china_1",
         "e17d089fdc5b"
       ],
       "display_name": "China 1",
       "display_path": "Drums/Acoustic/Cymbals/China",
-      "source_file_name": "China 1.wav"
+      "source_file_name": "China 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.china.china_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/China/China 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/China/China%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.china.china_2": {
       "path": "samples/Drums/Acoustic/Cymbals/China/China 2.wav",
@@ -466,11 +666,21 @@
       "sha256": "608b1779674f114dde6e94c56013cac82f2885d5c6048ead000d78b9d7fdddd3",
       "legacy_hash_12": "608b1779674f",
       "aliases": [
-        "608b1779674f"
+        "608b1779674f",
+        "builtin.drums.acoustic.plates.china.china_2"
       ],
       "display_name": "China 2",
       "display_path": "Drums/Acoustic/Cymbals/China",
-      "source_file_name": "China 2.wav"
+      "source_file_name": "China 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.china.china_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/China/China 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/China/China%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.china.china_3": {
       "path": "samples/Drums/Acoustic/Cymbals/China/China 3.wav",
@@ -479,11 +689,21 @@
       "sha256": "3a426583f409ed568f53cb94b72bed626342b72380bea30980fe508fd145259f",
       "legacy_hash_12": "3a426583f409",
       "aliases": [
-        "3a426583f409"
+        "3a426583f409",
+        "builtin.drums.acoustic.plates.china.china_3"
       ],
       "display_name": "China 3",
       "display_path": "Drums/Acoustic/Cymbals/China",
-      "source_file_name": "China 3.wav"
+      "source_file_name": "China 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.china.china_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/China/China 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/China/China%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.china.china_bell": {
       "path": "samples/Drums/Acoustic/Cymbals/China/China Bell.wav",
@@ -492,11 +712,21 @@
       "sha256": "b01c02cec663d6ee5ea47b94ecca19e58305a84bf52bae91c058025661e53162",
       "legacy_hash_12": "b01c02cec663",
       "aliases": [
-        "b01c02cec663"
+        "b01c02cec663",
+        "builtin.drums.acoustic.plates.china.china_bell"
       ],
       "display_name": "China Bell",
       "display_path": "Drums/Acoustic/Cymbals/China",
-      "source_file_name": "China Bell.wav"
+      "source_file_name": "China Bell.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.china.china_bell"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/China/China Bell.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/China/China%20Bell.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.china.china_mute_1": {
       "path": "samples/Drums/Acoustic/Cymbals/China/China mute 1.wav",
@@ -505,11 +735,21 @@
       "sha256": "676e82406673336fbb5d37f208def025037a622c1d88b2dcc43500d4187d36bc",
       "legacy_hash_12": "676e82406673",
       "aliases": [
-        "676e82406673"
+        "676e82406673",
+        "builtin.drums.acoustic.plates.china.china_mute_1"
       ],
       "display_name": "China mute 1",
       "display_path": "Drums/Acoustic/Cymbals/China",
-      "source_file_name": "China mute 1.wav"
+      "source_file_name": "China mute 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.china.china_mute_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/China/China mute 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/China/China%20mute%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 1.wav",
@@ -518,11 +758,21 @@
       "sha256": "6c23f9ed429af16c050ea40719abd76cfc3a73de5bcc13a782098f60a4956dcc",
       "legacy_hash_12": "6c23f9ed429a",
       "aliases": [
-        "6c23f9ed429a"
+        "6c23f9ed429a",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_1"
       ],
       "display_name": "Hi Hat 1",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 1.wav"
+      "source_file_name": "Hi Hat 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_10": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 10.wav",
@@ -531,11 +781,21 @@
       "sha256": "59338e22506628e78d8be167161f78a1c6eb2f479e48b6b381856ca9558e216b",
       "legacy_hash_12": "59338e225066",
       "aliases": [
-        "59338e225066"
+        "59338e225066",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_10"
       ],
       "display_name": "Hi Hat 10",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 10.wav"
+      "source_file_name": "Hi Hat 10.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_10"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 10.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2010.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_11": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 11.wav",
@@ -544,11 +804,21 @@
       "sha256": "9344c0f301427660dea9e18629dc9e5d3586962f8f5779a85d54f096363bcef9",
       "legacy_hash_12": "9344c0f30142",
       "aliases": [
-        "9344c0f30142"
+        "9344c0f30142",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_11"
       ],
       "display_name": "Hi Hat 11",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 11.wav"
+      "source_file_name": "Hi Hat 11.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_11"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 11.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2011.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_12": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 12.wav",
@@ -557,11 +827,21 @@
       "sha256": "a4a1fecaa9be69813f92e64f28d1038c07e67fd313180a33b1da919355fde424",
       "legacy_hash_12": "a4a1fecaa9be",
       "aliases": [
-        "a4a1fecaa9be"
+        "a4a1fecaa9be",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_12"
       ],
       "display_name": "Hi Hat 12",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 12.wav"
+      "source_file_name": "Hi Hat 12.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_12"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 12.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2012.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_13": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 13.wav",
@@ -570,11 +850,21 @@
       "sha256": "29eee72bdb053c23ff4973fb69e3465c07a55affebf13a0e2ad836e1744f0515",
       "legacy_hash_12": "29eee72bdb05",
       "aliases": [
-        "29eee72bdb05"
+        "29eee72bdb05",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_13"
       ],
       "display_name": "Hi Hat 13",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 13.wav"
+      "source_file_name": "Hi Hat 13.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_13"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 13.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2013.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_14": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 14.wav",
@@ -583,11 +873,21 @@
       "sha256": "78dbe34a6e4d5fa6d3b2ba0f5d8f4a38a3c36af239bf87a5e975a84ec515b270",
       "legacy_hash_12": "78dbe34a6e4d",
       "aliases": [
-        "78dbe34a6e4d"
+        "78dbe34a6e4d",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_14"
       ],
       "display_name": "Hi Hat 14",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 14.wav"
+      "source_file_name": "Hi Hat 14.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_14"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 14.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2014.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_15": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 15.wav",
@@ -596,11 +896,21 @@
       "sha256": "bca50c54b6004b1562e0b86d373e7ee1aa5caa583415577f97a5137bcaf8096a",
       "legacy_hash_12": "bca50c54b600",
       "aliases": [
-        "bca50c54b600"
+        "bca50c54b600",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_15"
       ],
       "display_name": "Hi Hat 15",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 15.wav"
+      "source_file_name": "Hi Hat 15.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_15"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 15.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%2015.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_3": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 3.wav",
@@ -609,11 +919,21 @@
       "sha256": "d745a8c1cdfff328e46bf0290b53ac94b6a879d5d1c389606d25b6899ec07b9e",
       "legacy_hash_12": "d745a8c1cdff",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_3",
         "d745a8c1cdff"
       ],
       "display_name": "Hi Hat 3",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 3.wav"
+      "source_file_name": "Hi Hat 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_4": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 4.wav",
@@ -622,11 +942,21 @@
       "sha256": "27621f45e9a5acdaba2442f803cca3a0dfe95b3a546c302977bf35c7d2071eed",
       "legacy_hash_12": "27621f45e9a5",
       "aliases": [
-        "27621f45e9a5"
+        "27621f45e9a5",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_4"
       ],
       "display_name": "Hi Hat 4",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 4.wav"
+      "source_file_name": "Hi Hat 4.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_4"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 4.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%204.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_5": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 5.wav",
@@ -635,11 +965,21 @@
       "sha256": "942fb0840f8cd6d87c3178d922333f7a57009cdd8c1d24f6e7f112164accbe13",
       "legacy_hash_12": "942fb0840f8c",
       "aliases": [
-        "942fb0840f8c"
+        "942fb0840f8c",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_5"
       ],
       "display_name": "Hi Hat 5",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 5.wav"
+      "source_file_name": "Hi Hat 5.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_5"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 5.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%205.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_6": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 6.wav",
@@ -648,11 +988,21 @@
       "sha256": "30c1b38491e8e9298b364321d57d37eb69e4cbc156fa584c6cdc1c3a3a7e8b67",
       "legacy_hash_12": "30c1b38491e8",
       "aliases": [
-        "30c1b38491e8"
+        "30c1b38491e8",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_6"
       ],
       "display_name": "Hi Hat 6",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 6.wav"
+      "source_file_name": "Hi Hat 6.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_6"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 6.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%206.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_7": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 7.wav",
@@ -661,11 +1011,21 @@
       "sha256": "3030aa3f7a492ecdb7e35fe968d23e698bae84756ee14bf81fb2bdec7835670e",
       "legacy_hash_12": "3030aa3f7a49",
       "aliases": [
-        "3030aa3f7a49"
+        "3030aa3f7a49",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_7"
       ],
       "display_name": "Hi Hat 7",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 7.wav"
+      "source_file_name": "Hi Hat 7.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_7"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 7.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%207.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_8": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 8.wav",
@@ -674,11 +1034,21 @@
       "sha256": "d3034e469abd5d5390f5603dcc0208cda0dd91653d61e1bbb5b0f72cfa1a2e88",
       "legacy_hash_12": "d3034e469abd",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_8",
         "d3034e469abd"
       ],
       "display_name": "Hi Hat 8",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 8.wav"
+      "source_file_name": "Hi Hat 8.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_8"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 8.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%208.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_9": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat 9.wav",
@@ -687,11 +1057,21 @@
       "sha256": "dfe91b596da9f40c567237eea74edcea49ecd2b20ab07e9a882f881dc9fb2ee6",
       "legacy_hash_12": "dfe91b596da9",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_9",
         "dfe91b596da9"
       ],
       "display_name": "Hi Hat 9",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat 9.wav"
+      "source_file_name": "Hi Hat 9.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_9"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat 9.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%209.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_bell_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Bell 1.wav",
@@ -700,11 +1080,21 @@
       "sha256": "4991371e8f96c0e950cf9e02a45f9a31a64e8d9aa0bb3d24d847218370c0328b",
       "legacy_hash_12": "4991371e8f96",
       "aliases": [
-        "4991371e8f96"
+        "4991371e8f96",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_bell_1"
       ],
       "display_name": "Hi Hat Bell 1",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Bell 1.wav"
+      "source_file_name": "Hi Hat Bell 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_bell_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Bell 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Bell%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_bell_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Bell 2.wav",
@@ -713,11 +1103,21 @@
       "sha256": "0214619f0fc4ad020a73333242c3c15c30ea0e2167dfdb505c7916d73866dd61",
       "legacy_hash_12": "0214619f0fc4",
       "aliases": [
-        "0214619f0fc4"
+        "0214619f0fc4",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_bell_2"
       ],
       "display_name": "Hi Hat Bell 2",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Bell 2.wav"
+      "source_file_name": "Hi Hat Bell 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_bell_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Bell 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Bell%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_flam": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Flam.wav",
@@ -726,11 +1126,21 @@
       "sha256": "1b99bd2599c4d90c3656817aecf2fe1a437ce549f07ef2fd835765cf41e9f867",
       "legacy_hash_12": "1b99bd2599c4",
       "aliases": [
-        "1b99bd2599c4"
+        "1b99bd2599c4",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_flam"
       ],
       "display_name": "Hi Hat Flam",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Flam.wav"
+      "source_file_name": "Hi Hat Flam.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_flam"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Flam.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Flam.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open 1.wav",
@@ -739,11 +1149,21 @@
       "sha256": "419f11422a5da304579b5f42fd052d49cd3ace3cb2debb849e78c90ba552b5e5",
       "legacy_hash_12": "419f11422a5d",
       "aliases": [
-        "419f11422a5d"
+        "419f11422a5d",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_1"
       ],
       "display_name": "Hi Hat Open 1",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open 1.wav"
+      "source_file_name": "Hi Hat Open 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open 2.wav",
@@ -752,11 +1172,21 @@
       "sha256": "9782b5e1d396da8155568fcc3824cca9a230dae9626ce1961902b8a58939a3dd",
       "legacy_hash_12": "9782b5e1d396",
       "aliases": [
-        "9782b5e1d396"
+        "9782b5e1d396",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_2"
       ],
       "display_name": "Hi Hat Open 2",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open 2.wav"
+      "source_file_name": "Hi Hat Open 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_3": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open 3.wav",
@@ -765,11 +1195,21 @@
       "sha256": "cb8e65c2b8ba7695394d9df64629d5034807a272d2b8f72a90d2c942d21f1bc4",
       "legacy_hash_12": "cb8e65c2b8ba",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_3",
         "cb8e65c2b8ba"
       ],
       "display_name": "Hi Hat Open 3",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open 3.wav"
+      "source_file_name": "Hi Hat Open 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_4": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open 4.wav",
@@ -778,11 +1218,21 @@
       "sha256": "ca87c054c0ed9913757f4b4954055d6bf77ddf5b6070065d874c6fdeffbc2432",
       "legacy_hash_12": "ca87c054c0ed",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_4",
         "ca87c054c0ed"
       ],
       "display_name": "Hi Hat Open 4",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open 4.wav"
+      "source_file_name": "Hi Hat Open 4.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_4"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open 4.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%204.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_5": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open 5.wav",
@@ -791,11 +1241,21 @@
       "sha256": "a371d25737ada6bbbdc1a99a2df00a7f1bf9186e6ff3fc0048eb124629f2f35b",
       "legacy_hash_12": "a371d25737ad",
       "aliases": [
-        "a371d25737ad"
+        "a371d25737ad",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_5"
       ],
       "display_name": "Hi Hat Open 5",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open 5.wav"
+      "source_file_name": "Hi Hat Open 5.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_5"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open 5.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%205.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_1": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 1.wav",
@@ -804,11 +1264,21 @@
       "sha256": "77dc0313c2fed289fd20649fc9b16e821500059183a1b6ed1cf383088c31e7ad",
       "legacy_hash_12": "77dc0313c2fe",
       "aliases": [
-        "77dc0313c2fe"
+        "77dc0313c2fe",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_1"
       ],
       "display_name": "Hi Hat Open Close 1",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 1.wav"
+      "source_file_name": "Hi Hat Open Close 1.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_1"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 1.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%201.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_2": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 2.wav",
@@ -817,11 +1287,21 @@
       "sha256": "32c0419deb8fc537fe47f858cc935735a7ee5eee8e13731776eeb29e5d8e3078",
       "legacy_hash_12": "32c0419deb8f",
       "aliases": [
-        "32c0419deb8f"
+        "32c0419deb8f",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_2"
       ],
       "display_name": "Hi Hat Open Close 2",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 2.wav"
+      "source_file_name": "Hi Hat Open Close 2.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_2"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 2.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%202.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_3": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 3.wav",
@@ -830,11 +1310,21 @@
       "sha256": "9a002c3a1f4ceec7610a144284a0ad4ded3da2744a9347adfd3b157f6dbdbe2e",
       "legacy_hash_12": "9a002c3a1f4c",
       "aliases": [
-        "9a002c3a1f4c"
+        "9a002c3a1f4c",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_3"
       ],
       "display_name": "Hi Hat Open Close 3",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 3.wav"
+      "source_file_name": "Hi Hat Open Close 3.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_3"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 3.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%203.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_4": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 4.wav",
@@ -843,11 +1333,21 @@
       "sha256": "c7a8273f389f618ace3f21c6b9490ca32b5f47b7f148a1022f50189a2ed10f05",
       "legacy_hash_12": "c7a8273f389f",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_4",
         "c7a8273f389f"
       ],
       "display_name": "Hi Hat Open Close 4",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 4.wav"
+      "source_file_name": "Hi Hat Open Close 4.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_4"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 4.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%204.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_5": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 5.wav",
@@ -856,11 +1356,21 @@
       "sha256": "c41e8df397b8f7d1ca641f6428d47165bae9ea6735c1940a153163d1452e623f",
       "legacy_hash_12": "c41e8df397b8",
       "aliases": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_5",
         "c41e8df397b8"
       ],
       "display_name": "Hi Hat Open Close 5",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 5.wav"
+      "source_file_name": "Hi Hat Open Close 5.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_5"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 5.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%205.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_6": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 6.wav",
@@ -869,11 +1379,21 @@
       "sha256": "27671436a7adb5212b0c6084331bbc0aa88d14fcad585e09623b17c8984b632f",
       "legacy_hash_12": "27671436a7ad",
       "aliases": [
-        "27671436a7ad"
+        "27671436a7ad",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_6"
       ],
       "display_name": "Hi Hat Open Close 6",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 6.wav"
+      "source_file_name": "Hi Hat Open Close 6.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_6"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 6.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%206.wav"
+      ]
     },
     "builtin.drums.acoustic.cymbals.hi_hat.hi_hat_open_close_7": {
       "path": "samples/Drums/Acoustic/Cymbals/Hi Hat/Hi Hat Open Close 7.wav",
@@ -882,11 +1402,21 @@
       "sha256": "31bb30606538a3f4522308f683e792e2888637afb2467896f8b7d4acefa06c34",
       "legacy_hash_12": "31bb30606538",
       "aliases": [
-        "31bb30606538"
+        "31bb30606538",
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_7"
       ],
       "display_name": "Hi Hat Open Close 7",
       "display_path": "Drums/Acoustic/Cymbals/Hi Hat",
-      "source_file_name": "Hi Hat Open Close 7.wav"
+      "source_file_name": "Hi Hat Open Close 7.wav",
+      "legacy_ids": [
+        "builtin.drums.acoustic.plates.hi_hat.hi_hat_open_close_7"
+      ],
+      "legacy_paths": [
+        "samples/Drums/Acoustic/Plates/Hi Hat/Hi Hat Open Close 7.wav"
+      ],
+      "legacy_asset_keys": [
+        "samples/Drums/Acoustic/Plates/Hi%20Hat/Hi%20Hat%20Open%20Close%207.wav"
+      ]
     },
     "builtin.drums.acoustic.snare.snare_1": {
       "path": "samples/Drums/Acoustic/Snare/Snare 1.wav",

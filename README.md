@@ -9,7 +9,7 @@ Supports iOS and Android.
 ## Tech Stack
 - **App:** Flutter/Dart
 - **Bridge:** Dart FFI (generated or hand-written bindings)
-- **Native:** C/Objective-C++ layer integrating [sunvox_lib](https://warmplace.ru/soft/sunvox/sunvox_lib.php) and [miniaudio](https://miniaud.io/)
+- **Native:** C/Objective-C++a layer integrating [sunvox_lib](https://warmplace.ru/soft/sunvox/sunvox_lib.php) and [miniaudio](https://miniaud.io/)
 
 ## Acknowledgements
 This project uses the [SunVox library](https://warmplace.ru/soft/sunvox/sunvox_lib.php) by Alexander Zolotov, with modifications listed in [MODIFICATIONS.md](app/native/sunvox_lib/MODIFICATIONS.md).

@@ -34,11 +34,15 @@
 		5571F8E42DF777300025EF91 /* VbrTag.c in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8D12DF777100025EF91 /* VbrTag.c */; };
 		5571F8E52DF777310025EF91 /* version.c in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8D22DF777110025EF91 /* version.c */; };
 		5571F8E62DF777320025EF91 /* gain_analysis.c in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8D32DF777120025EF91 /* gain_analysis.c */; };
+		E1B128032EB128010025EF93 /* ebur128.c in Sources */ = {isa = PBXBuildFile; fileRef = E1B128042EB128010025EF92 /* ebur128.c */; };
 		5571F8E72DF77A000025EF91 /* table.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8E82DF77A000025EF91 /* table.mm */; };
 		5571F8E92DF77A010025EF91 /* playback_sunvox.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8EA2DF77A010025EF91 /* playback_sunvox.mm */; };
 		5571F8F02DF77A900025EF91 /* sample_bank.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8F12DF77A900025EF91 /* sample_bank.mm */; };
 		5571F8F22DF77B0A0025EF91 /* miniaudio_impl.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5571F8F32DF77B0A0025EF91 /* miniaudio_impl.mm */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		9F7E1A6B2E4F100100000001 /* VideoExportChannelHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7E1A6B2E4F100100000002 /* VideoExportChannelHandler.swift */; };
+		9F7E1A6B2E4F100100000003 /* AudioPeakEnvelopeExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7E1A6B2E4F100100000005 /* AudioPeakEnvelopeExtractor.swift */; };
+		9F7E1A6B2E4F100100000004 /* RgbaFrameVideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7E1A6B2E4F100100000006 /* RgbaFrameVideoEncoder.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -107,6 +111,7 @@
 		5571F8D12DF777100025EF91 /* VbrTag.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = VbrTag.c; path = ../native/lame_ios/VbrTag.c; sourceTree = "<group>"; };
 		5571F8D22DF777110025EF91 /* version.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = version.c; path = ../native/lame_ios/version.c; sourceTree = "<group>"; };
 		5571F8D32DF777120025EF91 /* gain_analysis.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = gain_analysis.c; path = ../native/lame_ios/gain_analysis.c; sourceTree = "<group>"; };
+		E1B128042EB128010025EF92 /* ebur128.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = ebur128.c; path = ../native/libebur128/ebur128/ebur128.c; sourceTree = "<group>"; };
 		5571F8E82DF77A000025EF91 /* table.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = table.mm; path = ../native/table.mm; sourceTree = "<group>"; };
 		5571F8EA2DF77A010025EF91 /* playback_sunvox.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = playback_sunvox.mm; path = ../native/playback_sunvox.mm; sourceTree = "<group>"; };
 		5571F8EB2DF77A020025EF91 /* table.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = table.h; path = ../native/table.h; sourceTree = "<group>"; };
@@ -116,6 +121,9 @@
 		73E120A8D599DE8BD3ED5AE9 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		9F7E1A6B2E4F100100000002 /* VideoExportChannelHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoExportChannelHandler.swift; sourceTree = "<group>"; };
+		9F7E1A6B2E4F100100000005 /* AudioPeakEnvelopeExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPeakEnvelopeExtractor.swift; sourceTree = "<group>"; };
+		9F7E1A6B2E4F100100000006 /* RgbaFrameVideoEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RgbaFrameVideoEncoder.swift; sourceTree = "<group>"; };
 		78C301802E45A30000B8A001 /* Profile.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Profile.xcconfig; path = Flutter/Profile.xcconfig; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
@@ -240,6 +248,7 @@
 				5571F8D12DF777100025EF91 /* VbrTag.c */,
 				5571F8D22DF777110025EF91 /* version.c */,
 				5571F8D32DF777120025EF91 /* gain_analysis.c */,
+				E1B128042EB128010025EF92 /* ebur128.c */,
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
@@ -268,6 +277,9 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				9F7E1A6B2E4F100100000002 /* VideoExportChannelHandler.swift */,
+				9F7E1A6B2E4F100100000005 /* AudioPeakEnvelopeExtractor.swift */,
+				9F7E1A6B2E4F100100000006 /* RgbaFrameVideoEncoder.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -563,7 +575,11 @@
 				5571F8E42DF777300025EF91 /* VbrTag.c in Sources */,
 				5571F8E52DF777310025EF91 /* version.c in Sources */,
 				5571F8E62DF777320025EF91 /* gain_analysis.c in Sources */,
+				E1B128032EB128010025EF93 /* ebur128.c in Sources */,
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				9F7E1A6B2E4F100100000001 /* VideoExportChannelHandler.swift in Sources */,
+				9F7E1A6B2E4F100100000003 /* AudioPeakEnvelopeExtractor.swift in Sources */,
+				9F7E1A6B2E4F100100000004 /* RgbaFrameVideoEncoder.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -673,6 +689,7 @@
 					"$(SRCROOT)/../native",
 					"$(SRCROOT)/../native/lame_ios",
 					"$(SRCROOT)/../native/sunvox_lib/sunvox_lib/headers",
+					"$(SRCROOT)/../native/libebur128/ebur128",
 				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app may access your photo library when you choose images or media files to import.";
@@ -877,6 +894,7 @@
 					"$(SRCROOT)/../native",
 					"$(SRCROOT)/../native/lame_ios",
 					"$(SRCROOT)/../native/sunvox_lib/sunvox_lib/headers",
+					"$(SRCROOT)/../native/libebur128/ebur128",
 				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app may access your photo library when you choose images or media files to import.";
@@ -920,6 +938,7 @@
 					"$(SRCROOT)/../native",
 					"$(SRCROOT)/../native/lame_ios",
 					"$(SRCROOT)/../native/sunvox_lib/sunvox_lib/headers",
+					"$(SRCROOT)/../native/libebur128/ebur128",
 				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "This app may access your photo library when you choose images or media files to import.";

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "folder_migrations": [
+    {
+      "old_prefix": "samples/Drums/Acoustic/Plates/",
+      "new_prefix": "samples/Drums/Acoustic/Cymbals/"
+    }
+  ]
+}

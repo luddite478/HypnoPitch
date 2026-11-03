@@ -98,6 +98,7 @@ The importer validates and accepts v1/v2/v3 and prefers the newer nested blocks 
 - Manifest entry fields include:
   - `path` (original asset-relative path)
   - `asset_key` (scanner-generated safe load key; preferred on iOS)
+  - optional `legacy_paths[]` / `legacy_asset_keys[]` for compatibility after folder-prefix migrations
   - `sha256`
   - `legacy_hash_12`
   - `aliases[]`
@@ -112,8 +113,9 @@ The importer validates and accepts v1/v2/v3 and prefers the newer nested blocks 
 Treat `samples_manifest.json` as the compatibility contract, not the folder structure.
 
 - **Additions** are safe: new files get new canonical `builtin.*` ids.
-- **Renames / moves** are safe only when the scanner merges against the previous manifest and preserves the shipped canonical id while updating `path`.
+- **Renames / moves** are safe when the scanner can match the file by existing hash metadata, or when a folder-prefix migration in `sample_identity_migrations.json` tells it how an old tree moved.
 - **Content changes** should not silently reuse a shipped built-in id; keep the old audio or mint a new built-in sample.
+- **Rename + content change** requires both a folder-prefix migration and `--allow-revised-builtin-audio`, because neither path nor hash alone can prove the file is the same shipped sample.
 - **Deletions** require an explicit compatibility decision, because old projects and imports may still reference the removed canonical id.
 - **File names**: avoid `#` in built-in asset paths. On iOS, `rootBundle.load` can fail for keys containing `#` (URI fragment), even when `AssetManifest` lists them. Prefer spelling like `Csharp6` or `fsharp3` instead of `C#6` / `f#3`.
 - **Spaces**: prefer `underscores` over spaces in filenames when you can; iOS builds have occasionally failed to load assets whose manifest keys contain spaces (the app also tries percent-encoded fallbacks). Underscores are the safest portable choice.
@@ -121,10 +123,23 @@ Treat `samples_manifest.json` as the compatibility contract, not the folder stru
 Operationally:
 
 1. Run `app/sample_scanner.py` against the existing `samples_manifest.json` so it can merge by hash and carry forward aliases.
-2. Let the manifest keep old ids reachable through `legacy_ids[]` / `aliases[]`.
-3. Keep `app/pubspec.yaml` asset paths aligned with any new or moved folders under `app/samples/`.
-4. Before shipping, verify an older project / import fixture still resolves built-in ids through the regenerated manifest.
-5. Prefer running through `app/run-ios.sh`, which now scans samples automatically before iOS build steps.
+2. For folder renames that also re-encode files, add a rule to `app/sample_identity_migrations.json`:
+
+   ```json
+   {
+     "folder_migrations": [
+       {
+         "old_prefix": "samples/Drums/Acoustic/Plates/",
+         "new_prefix": "samples/Drums/Acoustic/Cymbals/"
+       }
+     ]
+   }
+   ```
+
+3. Let the manifest keep old ids reachable through `legacy_ids[]` / `aliases[]`, and old path hints reachable through `legacy_paths[]` / `legacy_asset_keys[]`.
+4. Keep `app/pubspec.yaml` asset paths aligned with any new or moved folders under `app/samples/`.
+5. Before shipping, verify an older project / import fixture still resolves built-in ids through the regenerated manifest.
+6. Prefer running through `app/run-ios.sh`, which now scans samples automatically before iOS build steps and passes `sample_identity_migrations.json` when present.
 
 The scanner intentionally keeps disk names untouched (manifest-only normalization), so you can add/move/delete files in `app/samples/` without hand-editing manifest JSON.
 
@@ -141,11 +156,13 @@ The scanner intentionally keeps disk names untouched (manifest-only normalizatio
 
 Primary resolver: `app/lib/services/sample_reference_resolver.dart`.
 
-Order of resolution:
+Short version:
 
-1. If `sample_id` present: built-in via manifest, or custom via `LibrarySamplesState.resolveCustomSampleIdPath` / index.
-2. Else use `file_path` hint and `LocalAudioPath` / basename fallbacks.
-3. Return structured failure reasons for UI and `SnapshotImportReport`.
+- Built-ins resolve through `samples_manifest.json`: canonical `builtin.*`, hash aliases, `legacy_ids[]`, and migration-generated legacy path hints all point to the current asset path.
+- Old snapshots that stored temp-style IDs like `sample_17_Hat_02_SP.wav` are treated as filename hints and resolve only when the basename uniquely identifies one built-in sample.
+- Custom samples resolve by `custom:<sha256>` through the custom library index; stored paths are only hints.
+- If identity lookup fails, `file_path` is tried next: built-in current/legacy `path` or `asset_key`, then local/custom filesystem relocation.
+- Failed slots are reported through `SnapshotImportReport` so the Missing Samples dialog can offer locate/replace/skip.
 
 `SampleBankState.loadSampleReference` uses this resolver before loading into native slots.
 

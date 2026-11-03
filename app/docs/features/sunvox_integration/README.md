@@ -25,6 +25,11 @@ For detailed information on specific features, please refer to the following doc
 - **[SUNVOX_LIBRARY_ARCHITECTURE.md](./SUNVOX_LIBRARY_ARCHITECTURE.md)**: Complete SunVox library architecture guide (general, not Rehorsed-specific). Read this first to understand how SunVox works.
 - **[sunvox_rehorsed_tweaks.md](./sunvox_rehorsed_tweaks.md)**: Rehorsed-specific modifications, integrations, control capabilities, and future plans. **Read this for Rehorsed-specific information.**
 
+### SunVox and Polyend Tracker CE review (2026-11-03)
+- **[POLYEND_TRACKER_ARCHITECTURE.md](./POLYEND_TRACKER_ARCHITECTURE.md)**: Source-based overview of Polyend's sequencing, audio graph, effects, streaming and platform dependencies.
+- **[SUNVOX_VS_POLYEND_ARCHITECTURE.md](./SUNVOX_VS_POLYEND_ARCHITECTURE.md)**: Architecture comparison, current HypnoPitch integration findings, and corrections to older architecture assumptions.
+- **[POLYEND_BACKEND_ASSESSMENT.md](./POLYEND_BACKEND_ASSESSMENT.md)**: Reuse candidates, backend recommendation, staged repair plan and acceptance tests.
+
 ### 🚀 Core Implementation
 - **[no_clone.md](./no_clone.md)**: A comprehensive guide to the sample-accurate, no-clone pattern sequencing implementation. **This is the core of the sequencer logic.**
 - **[seamless_playback.md](./seamless_playback.md)**: Explains the engine modifications that enable seamless pattern looping and mode switching.
@@ -33,6 +38,7 @@ For detailed information on specific features, please refer to the following doc
 - **[recording.md](./recording.md)**: Describes the architecture for real-time audio recording to a WAV file.
 
 ### 🎛️ Effects System (Future)
+- **[PER_CELL_EFFECTS_PLAN.md](./PER_CELL_EFFECTS_PLAN.md)**: Implementation sketch for reusable column voices, per-cell effect settings, shared reverb/delay sends and tails across sections.
 - **[effects_implementation_guide.md](./effects_implementation_guide.md)**: Comprehensive guide covering effect architectures (column-based chains vs presets), implementation details, and recommendations
 
 ### 🛠️ Technical Details

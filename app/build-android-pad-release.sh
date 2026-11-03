@@ -15,6 +15,8 @@ if [[ ! -d "$SOURCE_SAMPLES_DIR" ]]; then
   exit 1
 fi
 
+bash scripts/prepare_samples.sh
+
 cleanup() {
   if [[ -f "$PUBSPEC_BACKUP" ]]; then
     mv "$PUBSPEC_BACKUP" "$PUBSPEC_FILE"

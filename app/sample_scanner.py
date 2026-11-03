@@ -15,10 +15,15 @@ import re
 import time
 from urllib.parse import quote
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, TypedDict
 
 # Supported audio file extensions
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".aiff", ".aif", ".flac", ".ogg", ".m4a"}
+
+
+class FolderMigration(TypedDict):
+    old_prefix: str
+    new_prefix: str
 
 
 def generate_file_hash(file_path: Path) -> str:
@@ -45,22 +50,73 @@ def _slug_segment(value: str) -> str:
     return value.strip("_")
 
 
-def _stable_builtin_id(samples_dir: Path, file_path: Path) -> str:
-    relative = file_path.relative_to(samples_dir)
-    no_ext = relative.with_suffix("")
+def _stable_builtin_id_from_sample_relative(sample_relative_path: str) -> str:
+    no_ext = Path(sample_relative_path).with_suffix("")
     parts = [_slug_segment(part) for part in no_ext.parts if _slug_segment(part)]
     if not parts:
         return "builtin.unknown"
     return "builtin." + ".".join(parts)
 
 
+def _stable_builtin_id(samples_dir: Path, file_path: Path) -> str:
+    relative = _normalize_path(str(file_path.relative_to(samples_dir)))
+    return _stable_builtin_id_from_sample_relative(relative)
+
+
 def _normalize_path(path_value: str) -> str:
     return path_value.replace("\\", "/")
+
+
+def _normalize_prefix(path_value: str) -> str:
+    normalized = _normalize_path(path_value.strip())
+    if normalized and not normalized.endswith("/"):
+        normalized += "/"
+    return normalized
 
 
 def _sorted_unique_strings(values: Iterable[str]) -> List[str]:
     cleaned = {value.strip() for value in values if isinstance(value, str) and value.strip()}
     return sorted(cleaned)
+
+
+def _load_identity_migrations(migrations_path: Optional[Path]) -> List[FolderMigration]:
+    if migrations_path is None or not migrations_path.exists():
+        return []
+
+    try:
+        with open(migrations_path, "r", encoding="utf-8") as file_obj:
+            decoded = json.load(file_obj)
+    except Exception as exc:
+        raise ValueError(f"Failed to read sample identity migrations {migrations_path}: {exc}") from exc
+
+    raw_rules: Any
+    if isinstance(decoded, dict):
+        raw_rules = decoded.get("folder_migrations", [])
+    elif isinstance(decoded, list):
+        raw_rules = decoded
+    else:
+        raise ValueError(f"Sample identity migrations {migrations_path} must be an object or list.")
+
+    if not isinstance(raw_rules, list):
+        raise ValueError(f"folder_migrations in {migrations_path} must be a list.")
+
+    migrations: List[FolderMigration] = []
+    for index, raw_rule in enumerate(raw_rules):
+        if not isinstance(raw_rule, dict):
+            raise ValueError(f"Migration rule #{index + 1} in {migrations_path} must be an object.")
+        old_prefix_raw = raw_rule.get("old_prefix")
+        new_prefix_raw = raw_rule.get("new_prefix")
+        if not isinstance(old_prefix_raw, str) or not isinstance(new_prefix_raw, str):
+            raise ValueError(
+                f"Migration rule #{index + 1} in {migrations_path} must include old_prefix and new_prefix strings."
+            )
+        old_prefix = _normalize_prefix(old_prefix_raw)
+        new_prefix = _normalize_prefix(new_prefix_raw)
+        if not old_prefix or not new_prefix:
+            raise ValueError(f"Migration rule #{index + 1} in {migrations_path} has an empty prefix.")
+        migrations.append({"old_prefix": old_prefix, "new_prefix": new_prefix})
+
+    return migrations
 
 
 def _load_manifest(manifest_path: Path) -> Dict[str, Any]:
@@ -120,6 +176,28 @@ def _entry_path(entry: Dict[str, Any]) -> Optional[str]:
 def _manifest_relative_path(samples_dir: Path, file_path: Path) -> str:
     base_dir = samples_dir.parent if samples_dir.parent != Path("") else Path(".")
     return _normalize_path(str(file_path.relative_to(base_dir)))
+
+
+def _sample_relative_from_manifest_path(samples_dir: Path, manifest_path: str) -> str:
+    normalized_path = _normalize_path(manifest_path.strip()).lstrip("./")
+    samples_dir_norm = _normalize_path(str(samples_dir)).strip("/").lstrip("./")
+    candidates = _sorted_unique_strings(
+        [
+            samples_dir_norm,
+            samples_dir.name,
+        ]
+    )
+    for candidate in candidates:
+        prefix = f"{candidate}/"
+        if normalized_path.startswith(prefix):
+            return normalized_path[len(prefix) :]
+    return normalized_path
+
+
+def _stable_builtin_id_from_manifest_path(samples_dir: Path, manifest_path: str) -> str:
+    return _stable_builtin_id_from_sample_relative(
+        _sample_relative_from_manifest_path(samples_dir, manifest_path)
+    )
 
 
 def _safe_asset_key_from_path(relative_file_path: str) -> str:
@@ -284,6 +362,21 @@ def _entry_id_list(entry: Dict[str, Any], field: str) -> List[str]:
     return []
 
 
+def _migration_previous_paths(
+    relative_file_path: str,
+    folder_migrations: List[FolderMigration],
+) -> List[str]:
+    previous_paths: List[str] = []
+    for migration in folder_migrations:
+        new_prefix = migration["new_prefix"]
+        if not relative_file_path.startswith(new_prefix):
+            continue
+        previous_paths.append(
+            migration["old_prefix"] + relative_file_path[len(new_prefix) :]
+        )
+    return _sorted_unique_strings(previous_paths)
+
+
 def _previous_indexes(
     previous_samples: Dict[str, Dict[str, Any]],
     workspace_root: Path,
@@ -296,7 +389,7 @@ def _previous_indexes(
         _append_index(by_sha256, _entry_sha256(entry), sample_id)
         _append_index(by_legacy_hash, _entry_legacy_hash(entry), sample_id)
         sample_path = _entry_path(entry)
-        if sample_path and _path_exists_under_workspace(sample_path, workspace_root):
+        if sample_path:
             _append_index(by_path, sample_path, sample_id)
 
     return {
@@ -308,12 +401,14 @@ def _previous_indexes(
 
 def _choose_canonical_id(
     *,
+    samples_dir: Path,
     path_derived_id: str,
     relative_file_path: str,
     file_hash: str,
     legacy_hash_12: str,
     previous_samples: Dict[str, Dict[str, Any]],
     previous_indexes: Dict[str, Dict[str, List[str]]],
+    folder_migrations: List[FolderMigration],
     allow_revised_builtin: bool = False,
 ) -> str:
     exact_sha_match = _resolve_index_lookup(
@@ -337,6 +432,45 @@ def _choose_canonical_id(
     )
     if legacy_hash_match:
         return legacy_hash_match
+
+    for previous_path in _migration_previous_paths(relative_file_path, folder_migrations):
+        previous_id = _single_candidate(
+            previous_indexes["by_path"],
+            previous_path,
+            collision_label="migration path",
+        )
+        if previous_id:
+            previous_entry = previous_samples.get(previous_id, {})
+            previous_sha = _entry_sha256(previous_entry)
+            previous_legacy_hash = _entry_legacy_hash(previous_entry)
+            if (
+                (previous_sha and previous_sha != file_hash)
+                or (previous_legacy_hash and previous_legacy_hash != legacy_hash_12)
+            ):
+                if not allow_revised_builtin:
+                    raise ValueError(
+                        f"Built-in sample migrated from '{previous_path}' to "
+                        f"'{relative_file_path}' has changed content. Re-run the scanner with "
+                        "--allow-revised-builtin-audio after intentional re-encode."
+                    )
+            return previous_id
+
+        migrated_id = _stable_builtin_id_from_manifest_path(samples_dir, previous_path)
+        if migrated_id in previous_samples:
+            previous_entry = previous_samples[migrated_id]
+            previous_sha = _entry_sha256(previous_entry)
+            previous_legacy_hash = _entry_legacy_hash(previous_entry)
+            if (
+                (previous_sha and previous_sha != file_hash)
+                or (previous_legacy_hash and previous_legacy_hash != legacy_hash_12)
+            ):
+                if not allow_revised_builtin:
+                    raise ValueError(
+                        f"Built-in sample migrated from id '{migrated_id}' to "
+                        f"'{relative_file_path}' has changed content. Re-run the scanner with "
+                        "--allow-revised-builtin-audio after intentional re-encode."
+                    )
+            return migrated_id
 
     previous_same_id = previous_samples.get(path_derived_id)
     if previous_same_id is not None:
@@ -425,10 +559,11 @@ def validate_samples_manifest(
             else:
                 alias_owners[alias] = sample_id
 
+    reachable_ids = set(alias_owners.keys())
     missing_previous_ids = sorted(
         sample_id
         for sample_id in previous_samples.keys()
-        if sample_id not in samples and sample_id not in allowed_removed_ids
+        if sample_id not in reachable_ids and sample_id not in allowed_removed_ids
     )
     if missing_previous_ids:
         errors.append(
@@ -443,6 +578,7 @@ def scan_samples_directory(
     samples_dir: str = "samples",
     *,
     previous_manifest_path: Optional[str] = None,
+    identity_migrations_path: Optional[str] = None,
     allowed_removed_ids: Optional[Set[str]] = None,
     allow_revised_builtin: bool = False,
 ) -> Dict[str, Any]:
@@ -459,6 +595,9 @@ def scan_samples_directory(
     previous_samples = _manifest_samples(previous_manifest)
     workspace_root = _workspace_root_for_samples(samples_dir_path)
     previous_indexes = _previous_indexes(previous_samples, workspace_root)
+    folder_migrations = _load_identity_migrations(
+        Path(identity_migrations_path) if identity_migrations_path else None
+    )
 
     samples_data = {
         "schema_version": 4,
@@ -496,25 +635,71 @@ def scan_samples_directory(
             source_file_name = file_path.name
 
             canonical_id = _choose_canonical_id(
+                samples_dir=samples_dir_path,
                 path_derived_id=path_derived_id,
                 relative_file_path=relative_file_path,
                 file_hash=file_hash,
                 legacy_hash_12=legacy_hash_12,
                 previous_samples=previous_samples,
                 previous_indexes=previous_indexes,
+                folder_migrations=folder_migrations,
                 allow_revised_builtin=allow_revised_builtin,
             )
             previous_entry = previous_samples.get(canonical_id, {})
             _prev_leg = _entry_legacy_hash(previous_entry)
+            migration_previous_paths = _migration_previous_paths(
+                relative_file_path,
+                folder_migrations,
+            )
+            migration_previous_ids = [
+                _stable_builtin_id_from_manifest_path(samples_dir_path, previous_path)
+                for previous_path in migration_previous_paths
+            ]
             aliases = _sorted_unique_strings(
                 [
                     legacy_hash_12,
                     path_derived_id if path_derived_id != canonical_id else "",
+                    *[
+                        migration_id
+                        for migration_id in migration_previous_ids
+                        if migration_id != canonical_id
+                    ],
                     *([_prev_leg] if _prev_leg else []),
                     *_entry_id_list(previous_entry, "aliases"),
                 ]
             )
-            legacy_ids = _entry_id_list(previous_entry, "legacy_ids")
+            legacy_ids = _sorted_unique_strings(
+                [
+                    *_entry_id_list(previous_entry, "legacy_ids"),
+                    *[
+                        migration_id
+                        for migration_id in migration_previous_ids
+                        if migration_id != canonical_id
+                    ],
+                ]
+            )
+            legacy_paths = _sorted_unique_strings(
+                [
+                    *_entry_id_list(previous_entry, "legacy_paths"),
+                    *[
+                        previous_path
+                        for previous_path in migration_previous_paths
+                        if previous_path != relative_file_path
+                    ],
+                    *(
+                        [previous_path]
+                        if (previous_path := _entry_path(previous_entry))
+                        and previous_path != relative_file_path
+                        else []
+                    ),
+                ]
+            )
+            legacy_asset_keys = _sorted_unique_strings(
+                [
+                    *_entry_id_list(previous_entry, "legacy_asset_keys"),
+                    *[_safe_asset_key_from_path(path_value) for path_value in legacy_paths],
+                ]
+            )
 
             sample_entry: Dict[str, Any] = {
                 "path": relative_file_path,
@@ -529,6 +714,10 @@ def scan_samples_directory(
             }
             if legacy_ids:
                 sample_entry["legacy_ids"] = legacy_ids
+            if legacy_paths:
+                sample_entry["legacy_paths"] = legacy_paths
+            if legacy_asset_keys:
+                sample_entry["legacy_asset_keys"] = legacy_asset_keys
 
             if canonical_id in samples_data["samples"]:
                 raise ValueError(
@@ -539,18 +728,11 @@ def scan_samples_directory(
             samples_data["samples"][canonical_id] = sample_entry
             samples_data["total_files"] += 1
 
-    allowed_stale = _allowed_removals_when_previous_file_gone(
-        previous_samples,
-        workspace_root,
-        set(samples_data["samples"].keys()),
-    )
-    allowed_removed_merged = set(allowed_removed_ids or set()) | allowed_stale
-
     validate_samples_manifest(
         samples_data,
         samples_dir=samples_dir,
         previous_manifest=previous_manifest,
-        allowed_removed_ids=allowed_removed_merged,
+        allowed_removed_ids=set(allowed_removed_ids or set()),
     )
 
     print(f"Scan complete! Found {samples_data['total_files']} audio files.")
@@ -580,6 +762,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Manifest to merge against. Defaults to the output file if it exists.",
     )
     parser.add_argument(
+        "--identity-migrations",
+        default=None,
+        help=(
+            "Optional JSON file with folder_migrations entries for compatibility-preserving "
+            "renames, e.g. old_prefix -> new_prefix."
+        ),
+    )
+    parser.add_argument(
         "--allow-removed-id",
         action="append",
         default=[],
@@ -607,6 +797,7 @@ if __name__ == "__main__":
         samples_data = scan_samples_directory(
             arguments.samples_dir,
             previous_manifest_path=previous_manifest_path,
+            identity_migrations_path=arguments.identity_migrations,
             allowed_removed_ids=set(arguments.allow_removed_id),
             allow_revised_builtin=bool(arguments.allow_revised_builtin_audio),
         )

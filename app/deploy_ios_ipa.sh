@@ -33,6 +33,9 @@ fi
 NEXT_BUILD_NUMBER=$((LAST_BUILD_NUMBER + 1))
 echo "$NEXT_BUILD_NUMBER" > "$BUILD_NUMBER_FILE"
 
+echo "Preparing built-in sample manifest and Flutter assets"
+bash scripts/prepare_samples.sh
+
 echo "Building IPA with build number: $NEXT_BUILD_NUMBER"
 flutter build ipa --release --build-number="$NEXT_BUILD_NUMBER"
 

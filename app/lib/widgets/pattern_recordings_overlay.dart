@@ -4,38 +4,49 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../services/export/export_visual_tracking_service.dart';
+import '../services/export/sound_waveform_video_export_service.dart';
+import '../services/export/video_export_service.dart';
 import '../state/app_state.dart';
+import '../state/library_state.dart';
 import '../state/patterns_state.dart';
 import '../state/audio_player_state.dart';
-import '../state/library_state.dart';
 import '../models/checkpoint.dart';
+import '../models/export_wave_aspect.dart';
+import '../models/export_visual_metadata.dart';
 import '../utils/app_colors.dart';
 import '../utils/local_audio_path.dart';
 import '../utils/share_utils.dart';
+import 'sequencer_bottom_sheet.dart';
 
 /// Overlay showing all takes (recordings) for the current pattern
 class PatternRecordingsOverlay extends StatefulWidget {
   // Width as percentage of screen width (0.98 = 98%)
   static const double kDialogWidthFactor = 0.88;
-  
+
   final bool highlightNewest;
-  
+
   const PatternRecordingsOverlay({
     Key? key,
     this.highlightNewest = false,
   }) : super(key: key);
 
   @override
-  State<PatternRecordingsOverlay> createState() => _PatternRecordingsOverlayState();
+  State<PatternRecordingsOverlay> createState() =>
+      _PatternRecordingsOverlayState();
 }
 
 class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     with SingleTickerProviderStateMixin {
-  final Set<String> _addingToLibrary = {};
-  final Set<String> _addedToLibrary = {};
+  late final VideoExportService _videoExportService;
+  late final SoundWaveformVideoExportService _soundWaveformVideoExportService;
+  late final ExportVisualTrackingService _exportVisualTrackingService;
   String? _highlightedCheckpointId;
   Timer? _timestampUpdateTimer;
   int _refreshKey = 0; // Used to force rebuild of FutureBuilder
+  /// Avoid re-running [_filterExistingRecordings] on every rebuild (e.g. 1s timestamp ticks).
+  String? _filteredRecordingsCacheKey;
+  Future<List<Checkpoint>>? _filteredRecordingsFuture;
   AudioPlayerState? _audioPlayerRef;
   final GlobalKey _dialogContentKey = GlobalKey();
   late final AnimationController _tutorialPulseController;
@@ -50,13 +61,16 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
   @override
   void initState() {
     super.initState();
+    _videoExportService = VideoExportService();
+    _soundWaveformVideoExportService = SoundWaveformVideoExportService();
+    _exportVisualTrackingService = ExportVisualTrackingService();
     _tutorialPulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
-    _tutorialPulse =
-        CurvedAnimation(parent: _tutorialPulseController, curve: Curves.easeInOut);
-    
+    _tutorialPulse = CurvedAnimation(
+        parent: _tutorialPulseController, curve: Curves.easeInOut);
+
     // Start timer to update timestamps in real-time
     _timestampUpdateTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
@@ -65,12 +79,12 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
         });
       }
     });
-    
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _reloadCheckpointsAndHighlight();
     });
   }
-  
+
   Future<void> _reloadCheckpointsAndHighlight() async {
     final patternsState = context.read<PatternsState>();
     final activePattern = patternsState.activePattern;
@@ -85,8 +99,10 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
 
     if (!widget.highlightNewest) return;
     final checkpoints = patternsState.getCheckpoints(activePattern.id);
-    final recordings = checkpoints.where((c) => c.audioFilePath != null).toList();
-    debugPrint('💿 [RECORDINGS_OVERLAY] Found ${recordings.length} recordings for pattern ${activePattern.id}');
+    final recordings =
+        checkpoints.where((c) => c.audioFilePath != null).toList();
+    debugPrint(
+        '💿 [RECORDINGS_OVERLAY] Found ${recordings.length} recordings for pattern ${activePattern.id}');
     if (recordings.isNotEmpty) {
       setState(() {
         _highlightedCheckpointId = recordings.first.id;
@@ -119,23 +135,31 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
             appState.showSecondTakeClosePointer ||
             appState.showSecondTakeAddPointer;
     final activePattern = patternsState.activePattern;
-    
+
     if (activePattern == null) {
       return _buildEmptyDialog('No active pattern');
     }
 
     final checkpoints = patternsState.getCheckpoints(activePattern.id);
-    final recordingsWithAudio = checkpoints.where((c) => c.audioFilePath != null).toList();
-    
-    debugPrint('💿 [RECORDINGS_OVERLAY] Loading ${recordingsWithAudio.length} recordings with audio');
+    final recordingsWithAudio =
+        checkpoints.where((c) => c.audioFilePath != null).toList();
+
+    final recordingsCacheKey =
+        '${_refreshKey}_${recordingsWithAudio.map((c) => '${c.id}|${c.audioFilePath}').join('|')}';
+    if (_filteredRecordingsCacheKey != recordingsCacheKey) {
+      _filteredRecordingsCacheKey = recordingsCacheKey;
+      _filteredRecordingsFuture =
+          _filterExistingRecordings(recordingsWithAudio);
+    }
 
     final screenSize = MediaQuery.of(context).size;
-    final dialogWidth = screenSize.width * PatternRecordingsOverlay.kDialogWidthFactor;
+    final dialogWidth =
+        screenSize.width * PatternRecordingsOverlay.kDialogWidthFactor;
     final maxHeight = (screenSize.height * 0.8).clamp(400.0, 700.0);
-    
+
     return FutureBuilder<List<Checkpoint>>(
       key: ValueKey(_refreshKey), // Force rebuild when refreshing
-      future: _filterExistingRecordings(recordingsWithAudio),
+      future: _filteredRecordingsFuture,
       builder: (context, snapshot) {
         // Show loading state while checking files
         if (!snapshot.hasData) {
@@ -149,7 +173,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                 decoration: BoxDecoration(
                   color: AppColors.sequencerSurfaceRaised,
                   borderRadius: BorderRadius.circular(1.0),
-                  border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+                  border:
+                      Border.all(color: AppColors.sequencerBorder, width: 0.5),
                 ),
                 child: Center(
                   child: CircularProgressIndicator(
@@ -174,109 +199,122 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
               decoration: BoxDecoration(
                 color: AppColors.sequencerSurfaceRaised,
                 borderRadius: BorderRadius.circular(1.0),
-                border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+                border:
+                    Border.all(color: AppColors.sequencerBorder, width: 0.5),
               ),
               child: Stack(
                 children: [
                   Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-          // Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.graphic_eq, color: AppColors.sequencerAccent, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Takes',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.sequencerText,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-                IconButton(
-                  key: isTakesTutorialStep &&
-                          (appState.showTakesClosePointer ||
-                              appState.showSecondTakeClosePointer)
-                      ? appState.takesCloseButtonTutorialKey
-                      : null,
-                  icon: Icon(Icons.close, color: AppColors.sequencerText),
-                  onPressed: () {
-                    if (!appState.canInteractWithTutorialTarget(
-                        TutorialInteractionTarget.takesCloseButton)) {
-                      return;
-                    }
-                    if (appState.activeTutorialStep == TutorialStep.sequencerTakesHint &&
-                        !appState.canCloseTakesTutorialStep) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(appState.takesStepInstruction),
-                          duration: Duration(seconds: 2),
+                      // Header
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 12),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                                color: AppColors.sequencerBorder, width: 0.5),
+                          ),
                         ),
-                      );
-                      return;
-                    }
-                    if (appState.showSecondTakeAddPointer) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(appState.secondTakeStepInstruction),
-                          duration: const Duration(seconds: 2),
+                        child: Row(
+                          children: [
+                            Icon(Icons.graphic_eq,
+                                color: AppColors.sequencerAccent, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Takes',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.sequencerText,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
+                            ),
+                            IconButton(
+                              key: isTakesTutorialStep &&
+                                      (appState.showTakesClosePointer ||
+                                          appState.showSecondTakeClosePointer)
+                                  ? appState.takesCloseButtonTutorialKey
+                                  : null,
+                              icon: Icon(Icons.close,
+                                  color: AppColors.sequencerText),
+                              onPressed: () {
+                                if (!appState.canInteractWithTutorialTarget(
+                                    TutorialInteractionTarget
+                                        .takesCloseButton)) {
+                                  return;
+                                }
+                                if (appState.activeTutorialStep ==
+                                        TutorialStep.sequencerTakesHint &&
+                                    !appState.canCloseTakesTutorialStep) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content:
+                                          Text(appState.takesStepInstruction),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (appState.showSecondTakeAddPointer) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                          appState.secondTakeStepInstruction),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                if (appState.showSecondTakeClosePointer) {
+                                  appState.markSecondTakeCloseAction();
+                                }
+                                if (appState.activeTutorialStep ==
+                                    TutorialStep.sequencerTakesHint) {
+                                  appState.verifyTakesCloseStep();
+                                }
+                                Navigator.of(context).pop();
+                              },
+                              iconSize: 18,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                      return;
-                    }
-                    if (appState.showSecondTakeClosePointer) {
-                      appState.markSecondTakeCloseAction();
-                    }
-                    if (appState.activeTutorialStep == TutorialStep.sequencerTakesHint) {
-                      appState.verifyTakesCloseStep();
-                    }
-                    Navigator.of(context).pop();
-                  },
-                  iconSize: 18,
-                  padding: const EdgeInsets.all(6),
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          
-          // Recordings list
-          Expanded(
-            child: recordings.isEmpty
-                ? _buildEmptyState('No takes yet')
-                : ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                    itemCount: recordings.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 6),
-                    itemBuilder: (context, index) {
-                      final checkpoint = recordings[index];
-                      return _buildRecordingCard(
-                        checkpoint,
-                        cardIndex: index,
-                        showTutorialPointers: isTakesTutorialStep,
-                      );
-                    },
-                  ),
-          ),
+                      ),
+
+                      // Recordings list
+                      Expanded(
+                        child: recordings.isEmpty
+                            ? _buildEmptyState('No takes yet')
+                            : ListView.separated(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 12),
+                                itemCount: recordings.length,
+                                separatorBuilder: (context, index) =>
+                                    const SizedBox(height: 6),
+                                itemBuilder: (context, index) {
+                                  final checkpoint = recordings[index];
+                                  return _buildRecordingCard(
+                                    checkpoint,
+                                    cardIndex: index,
+                                    showTutorialPointers: isTakesTutorialStep,
+                                  );
+                                },
+                              ),
+                      ),
                     ],
                   ),
                   if (isTakesTutorialStep)
-                    _buildTakesTutorialOverlay(appState, dialogWidth, maxHeight),
+                    _buildTakesTutorialOverlay(
+                        appState, dialogWidth, maxHeight),
                 ],
               ),
             ),
@@ -285,11 +323,12 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
       },
     );
   }
-  
+
   Widget _buildEmptyDialog(String message) {
     final screenSize = MediaQuery.of(context).size;
-    final dialogWidth = screenSize.width * PatternRecordingsOverlay.kDialogWidthFactor;
-    
+    final dialogWidth =
+        screenSize.width * PatternRecordingsOverlay.kDialogWidthFactor;
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.zero,
@@ -353,22 +392,24 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewport = Size(constraints.maxWidth, constraints.maxHeight);
-        final cardWidth = (viewport.width * 0.72).clamp(220.0, 320.0).toDouble();
-        const cardHeightEstimate = 118.0;
-        final cardLeft =
-            ((viewport.width - cardWidth) / 2).clamp(8.0, viewport.width).toDouble();
+        final cardWidth =
+            (viewport.width * 0.72).clamp(220.0, 320.0).toDouble();
+        const cardHeightEstimate = 168.0;
+        final cardLeft = ((viewport.width - cardWidth) / 2)
+            .clamp(8.0, viewport.width)
+            .toDouble();
         final cardTop = (viewport.height * 0.56 - cardHeightEstimate / 2)
             .clamp(12.0, viewport.height - cardHeightEstimate - 12.0)
             .toDouble();
         final cardCenter =
             Offset(cardLeft + cardWidth / 2, cardTop + cardHeightEstimate / 2);
 
-        final playRect =
-            _resolveRectInDialog(appState.takesPlayButtonTutorialKey, _dialogContentKey);
-        final addRect =
-            _resolveRectInDialog(appState.takesAddButtonTutorialKey, _dialogContentKey);
-        final closeRect =
-            _resolveRectInDialog(appState.takesCloseButtonTutorialKey, _dialogContentKey);
+        final playRect = _resolveRectInDialog(
+            appState.takesPlayButtonTutorialKey, _dialogContentKey);
+        final addRect = _resolveRectInDialog(
+            appState.takesAddButtonTutorialKey, _dialogContentKey);
+        final closeRect = _resolveRectInDialog(
+            appState.takesCloseButtonTutorialKey, _dialogContentKey);
 
         final arrowTargets = <Offset>[
           if (appState.showTakesPlayPointer && playRect != null)
@@ -377,14 +418,16 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
               targetRect: playRect,
               edgePadding: 2,
             ),
-          if ((appState.showTakesAddPointer || appState.showSecondTakeAddPointer) &&
+          if ((appState.showTakesAddPointer ||
+                  appState.showSecondTakeAddPointer) &&
               addRect != null)
             _resolveArrowTarget(
               from: cardCenter,
               targetRect: addRect,
               edgePadding: 2,
             ),
-          if ((appState.showTakesClosePointer || appState.showSecondTakeClosePointer) &&
+          if ((appState.showTakesClosePointer ||
+                  appState.showSecondTakeClosePointer) &&
               closeRect != null)
             _resolveArrowTarget(
               from: cardCenter,
@@ -394,10 +437,12 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
         ];
         final spotlightRects = <Rect>[
           if (appState.showTakesPlayPointer && playRect != null) playRect,
-          if ((appState.showTakesAddPointer || appState.showSecondTakeAddPointer) &&
+          if ((appState.showTakesAddPointer ||
+                  appState.showSecondTakeAddPointer) &&
               addRect != null)
             addRect,
-          if ((appState.showTakesClosePointer || appState.showSecondTakeClosePointer) &&
+          if ((appState.showTakesClosePointer ||
+                  appState.showSecondTakeClosePointer) &&
               closeRect != null)
             closeRect,
         ];
@@ -452,8 +497,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                   decoration: BoxDecoration(
                     color: AppColors.tutorialTextOverlayColor,
                     borderRadius: BorderRadius.circular(8),
-                    border:
-                        Border.all(color: AppColors.sequencerBorder, width: 0.8),
+                    border: Border.all(
+                        color: AppColors.sequencerBorder, width: 0.8),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -552,27 +597,78 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     );
   }
 
+  String _suggestedTakeLibraryName(DateTime createdAt) {
+    final month = createdAt.month.toString().padLeft(2, '0');
+    final day = createdAt.day.toString().padLeft(2, '0');
+    final year = createdAt.year.toString();
+    final hour = createdAt.hour.toString().padLeft(2, '0');
+    final minute = createdAt.minute.toString().padLeft(2, '0');
+    return '$month-$day-$year $hour:$minute';
+  }
+
+  Future<void> _handleAddToLibrary(Checkpoint checkpoint) async {
+    final rawPath = checkpoint.audioFilePath;
+    if (rawPath == null) return;
+    final resolved = await LocalAudioPath.resolve(rawPath);
+    if (!mounted) return;
+    if (resolved == null) {
+      _showMessage('Could not find audio file.');
+      return;
+    }
+    final libraryState = context.read<LibraryState>();
+    if (libraryState.library
+        .any((i) => i.sourceCheckpointId == checkpoint.id)) {
+      _showMessage('This take is already in your library.');
+      return;
+    }
+    int sizeBytes;
+    try {
+      sizeBytes = await File(resolved).length();
+    } catch (_) {
+      _showMessage('Could not read audio file.');
+      return;
+    }
+    final added = await libraryState.addToLibrary(
+      localPath: resolved,
+      format: 'mp3',
+      duration: checkpoint.audioDuration,
+      sizeBytes: sizeBytes,
+      customName: _suggestedTakeLibraryName(checkpoint.createdAt),
+      sourcePatternId: checkpoint.patternId,
+      sourceCheckpointId: checkpoint.id,
+    );
+    if (!mounted) return;
+    if (added) {
+      context.read<AppState>().markTakesAddToLibraryAction();
+      context.read<AppState>().markSecondTakeAddToLibraryAction();
+    } else {
+      _showMessage('Could not add to library.');
+    }
+  }
+
   Widget _buildRecordingCard(
     Checkpoint checkpoint, {
     required int cardIndex,
     required bool showTutorialPointers,
   }) {
     final audioPlayerState = context.watch<AudioPlayerState>();
+    final libraryState = context.watch<LibraryState>();
+    final alreadyInLibrary = libraryState.library
+        .any((i) => i.sourceCheckpointId == checkpoint.id);
     final appState = context.read<AppState>();
     final isPlaying = audioPlayerState.isPlayingItem(checkpoint.id);
     final isLoadingAudio = audioPlayerState.isLoadingItem(checkpoint.id);
-    final isAddingToLibrary = _addingToLibrary.contains(checkpoint.id);
-    final isAddedToLibrary = _addedToLibrary.contains(checkpoint.id);
     final isHighlighted = _highlightedCheckpointId == checkpoint.id;
-    
+
     // Get current position and duration for progress bar
-    final isCurrentItem = audioPlayerState.currentlyPlayingItemId == checkpoint.id;
+    final isCurrentItem =
+        audioPlayerState.currentlyPlayingItemId == checkpoint.id;
     final position = isCurrentItem ? audioPlayerState.position : Duration.zero;
-    final duration = checkpoint.audioDuration != null 
+    final duration = checkpoint.audioDuration != null
         ? Duration(milliseconds: (checkpoint.audioDuration! * 1000).toInt())
         : Duration.zero;
-    final progress = duration.inMilliseconds > 0 
-        ? position.inMilliseconds / duration.inMilliseconds 
+    final progress = duration.inMilliseconds > 0
+        ? position.inMilliseconds / duration.inMilliseconds
         : 0.0;
     if (showTutorialPointers &&
         cardIndex == 0 &&
@@ -580,544 +676,598 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
         position.inMilliseconds >= 2000) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-            context.read<AppState>().markTakesPlayAction(
-                  listenedDuration: position,
-                );
+        context.read<AppState>().markTakesPlayAction(
+              listenedDuration: position,
+            );
       });
     }
 
+    const double cardRadius = 8.0;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       decoration: BoxDecoration(
-        color: isHighlighted 
+        color: isHighlighted
             ? AppColors.sequencerAccent.withOpacity(0.15)
             : AppColors.sequencerSurfaceBase,
-        borderRadius: BorderRadius.circular(1.0),
+        borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(
-          color: isHighlighted 
-              ? AppColors.sequencerAccent 
+          color: isHighlighted
+              ? AppColors.sequencerAccent
               : AppColors.sequencerBorder,
           width: isHighlighted ? 1.0 : 0.5,
         ),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Calculate button sizes based on available width
-          final availableWidth = constraints.maxWidth;
-          final isVerySmall = availableWidth < 350;
-          
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Main row with controls
-              Row(
-                children: [
-                  // Play/Pause button - Compact
-              Container(
-                key: showTutorialPointers &&
-                        cardIndex == 0 &&
-                        appState.showTakesPlayPointer
-                    ? appState.takesPlayButtonTutorialKey
-                    : null,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(cardRadius),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Calculate button sizes based on available width
+            final availableWidth = constraints.maxWidth;
+            final isVerySmall = availableWidth < 350;
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Main row with controls (no inner cell borders)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 8, 4, 4),
+                  child: Row(
+                    children: [
+                  // Play/Pause
+                  SizedBox(
+                    key: showTutorialPointers &&
+                            cardIndex == 0 &&
+                            appState.showTakesPlayPointer
+                        ? appState.takesPlayButtonTutorialKey
+                        : null,
                     width: 44,
                     height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceRaised,
-                  border: Border(
-                    right: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                  ),
-                ),
-                child: FutureBuilder<bool>(
-                  future: checkpoint.audioFilePath != null
-                      ? LocalAudioPath.resolve(checkpoint.audioFilePath!)
-                          .then((p) => p != null)
-                      : Future.value(false),
-                  builder: (context, snapshot) {
-                    final fileExists = snapshot.data ?? false;
-                    final showLoading = isLoadingAudio || !fileExists;
-                    
-                    return IconButton(
-                      onPressed: showLoading
-                          ? null
-                          : () {
-                              if (!appState.canInteractWithTutorialTarget(
-                                  TutorialInteractionTarget.takesPlayButton)) {
-                                return;
-                              }
-                              if (isPlaying) {
-                                audioPlayerState.pause();
-                              } else if (checkpoint.audioFilePath != null) {
-                                audioPlayerState.playFromPath(
-                                  itemId: checkpoint.id,
-                                  localPath: checkpoint.audioFilePath!,
-                                );
-                              }
-                            },
-                      icon: showLoading
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.sequencerAccent,
-                              ),
-                            )
-                          : Icon(
-                              isPlaying ? Icons.pause : Icons.play_arrow,
-                              size: 22,
-                            ),
-                      color: AppColors.sequencerAccent,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    );
-                  },
-                ),
-              ),
-              
-              // Info - Takes remaining space
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isVerySmall ? 6 : 8,
-                    vertical: 6,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _formatDateTime(checkpoint.createdAt),
-                        style: TextStyle(
-                          fontSize: isVerySmall ? 13 : 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.sequencerText,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Text(
-                            _formatDuration(checkpoint.audioDuration ?? 0),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.sequencerLightText,
-                            ),
-                          ),
-                          if (checkpoint.audioFilePath != null && !isVerySmall) ...[
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: FutureBuilder<int>(
-                                future: _getFileSize(checkpoint.audioFilePath!),
-                                builder: (context, snapshot) {
-                                  if (snapshot.hasData && snapshot.data! > 0) {
-                                    return Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.storage, size: 12, color: AppColors.sequencerLightText),
-                                        const SizedBox(width: 3),
-                                        Flexible(
-                                          child: Text(
-                                            _formatFileSize(snapshot.data!),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.sequencerLightText,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ],
+                    child: FutureBuilder<bool>(
+                      future: checkpoint.audioFilePath != null
+                          ? LocalAudioPath.resolve(checkpoint.audioFilePath!)
+                              .then((p) => p != null)
+                          : Future.value(false),
+                      builder: (context, snapshot) {
+                        final fileExists = snapshot.data ?? false;
+                        final showLoading = isLoadingAudio || !fileExists;
+
+                        return IconButton(
+                          onPressed: showLoading
+                              ? null
+                              : () {
+                                  if (!appState.canInteractWithTutorialTarget(
+                                      TutorialInteractionTarget
+                                          .takesPlayButton)) {
+                                    return;
+                                  }
+                                  if (isPlaying) {
+                                    audioPlayerState.pause();
+                                  } else if (checkpoint.audioFilePath != null) {
+                                    audioPlayerState.playFromPath(
+                                      itemId: checkpoint.id,
+                                      localPath: checkpoint.audioFilePath!,
                                     );
                                   }
-                                  return const SizedBox.shrink();
                                 },
-                              ),
+                          icon: showLoading
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.sequencerAccent,
+                                  ),
+                                )
+                              : Icon(
+                                  isPlaying ? Icons.pause : Icons.play_arrow,
+                                  size: 22,
+                                ),
+                          color: AppColors.sequencerAccent,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        );
+                      },
+                    ),
+                  ),
+
+                  // Info
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isVerySmall ? 4 : 6,
+                        vertical: 2,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _formatDateTime(checkpoint.createdAt),
+                            style: TextStyle(
+                              fontSize: isVerySmall ? 13 : 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.sequencerText,
                             ),
-                          ],
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Text(
+                                _formatDuration(checkpoint.audioDuration ?? 0),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.sequencerLightText,
+                                ),
+                              ),
+                              if (checkpoint.audioFilePath != null &&
+                                  !isVerySmall) ...[
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: FutureBuilder<int>(
+                                    future:
+                                        _getFileSize(checkpoint.audioFilePath!),
+                                    builder: (context, snapshot) {
+                                      if (snapshot.hasData &&
+                                          snapshot.data! > 0) {
+                                        return Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.storage,
+                                                size: 12,
+                                                color: AppColors
+                                                    .sequencerLightText),
+                                            const SizedBox(width: 3),
+                                            Flexible(
+                                              child: Text(
+                                                _formatFileSize(snapshot.data!),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors
+                                                      .sequencerLightText,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
+                    ),
+                  ),
+
+                  SizedBox(
+                    width: isVerySmall ? 36 : 40,
+                    height: 44,
+                    child: PopupMenuButton<String>(
+                      icon: Icon(Icons.more_vert,
+                          size: 18, color: AppColors.sequencerLightText),
+                      padding: EdgeInsets.zero,
+                      color: AppColors.sequencerSurfaceRaised,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(1.0),
+                        side: BorderSide(
+                            color: AppColors.sequencerBorder, width: 0.5),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'delete') {
+                          _handleDelete(checkpoint);
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.delete_outline,
+                                  size: 16, color: AppColors.sequencerAccent),
+                              const SizedBox(width: 10),
+                              Text(
+                                'Delete',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.sequencerAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                     ],
                   ),
                 ),
-              ),
-              
-              // Add to Library button - Icon only
-              Container(
-                key: showTutorialPointers &&
-                        cardIndex == 0 &&
-                        (appState.showTakesAddPointer ||
-                            appState.showSecondTakeAddPointer)
-                    ? appState.takesAddButtonTutorialKey
-                    : null,
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                  ),
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: isAddedToLibrary || isAddingToLibrary
-                        ? null
-                        : () {
-                            if (!appState.canInteractWithTutorialTarget(
-                                TutorialInteractionTarget.takesAddButton)) {
-                              return;
-                            }
-                            _handleAddToLibrary(checkpoint);
-                          },
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: isAddingToLibrary
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.sequencerLightText,
-                                ),
-                              )
-                            : Icon(
-                                isAddedToLibrary ? Icons.check_circle : Icons.playlist_add,
-                                size: 20,
-                                color: isAddedToLibrary
-                                    ? AppColors.sequencerAccent
-                                    : AppColors.sequencerText,
+
+              // Progress (inset track, no dividing line)
+              if (isPlaying || progress > 0)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  child: GestureDetector(
+                    onTapDown: (details) {
+                      final box = context.findRenderObject() as RenderBox?;
+                      if (box != null && checkpoint.audioFilePath != null) {
+                        final localX = details.localPosition.dx;
+                        final width = box.size.width;
+                        final seekPercent = (localX / width).clamp(0.0, 1.0);
+                        final seekPosition = Duration(
+                          milliseconds:
+                              (duration.inMilliseconds * seekPercent).toInt(),
+                        );
+                        audioPlayerState.seek(seekPosition);
+                      }
+                    },
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: SizedBox(
+                        height: 4,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(
+                              color: AppColors.sequencerSurfaceRaised
+                                  .withOpacity(0.45),
+                            ),
+                            FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: progress.clamp(0.0, 1.0),
+                              child: const ColoredBox(
+                                color: AppColors.sequencerAccent,
                               ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              
-              // Actions menu - Compact
-              Container(
-                width: isVerySmall ? 36 : 40,
-                height: 44,
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                  ),
-                ),
-                child: PopupMenuButton<String>(
-                  icon: Icon(Icons.more_vert, size: 18, color: AppColors.sequencerLightText),
-                  padding: EdgeInsets.zero,
-                  color: AppColors.sequencerSurfaceRaised,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(1.0),
-                    side: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                  ),
-                  onSelected: (value) {
-                    if (value == 'share' && checkpoint.audioFilePath != null) {
-                      _handleShare(checkpoint.audioFilePath!, context);
-                    } else if (value == 'delete') {
-                      _handleDelete(checkpoint);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      value: 'share',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.ios_share, size: 16, color: AppColors.sequencerText),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Share',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.sequencerText,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.delete_outline, size: 16, color: AppColors.sequencerAccent),
-                          const SizedBox(width: 10),
-                          Text(
-                            'Delete',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.sequencerAccent,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-                ],
-              ),
-          
-          // Progress bar
-          if (isPlaying || progress > 0)
-            GestureDetector(
-              onTapDown: (details) {
-                // Calculate seek position from tap
-                final box = context.findRenderObject() as RenderBox?;
-                if (box != null && checkpoint.audioFilePath != null) {
-                  final localX = details.localPosition.dx;
-                  final width = box.size.width;
-                  final seekPercent = (localX / width).clamp(0.0, 1.0);
-                  final seekPosition = Duration(
-                    milliseconds: (duration.inMilliseconds * seekPercent).toInt(),
-                  );
-                  audioPlayerState.seek(seekPosition);
-                }
-              },
-              child: Container(
-                height: 3,
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
                   ),
                 ),
-                child: Stack(
+
+              // Add to library (secondary / outline) + Share (primary / filled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+                child: Row(
                   children: [
-                    // Background
-                    Container(
-                      color: AppColors.sequencerSurfaceRaised,
-                    ),
-                    // Progress
-                    FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: progress.clamp(0.0, 1.0),
-                      child: Container(
-                        color: AppColors.sequencerAccent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _handleAddToLibrary(Checkpoint checkpoint) async {
-    if (checkpoint.audioFilePath == null) return;
-    final resolvedPath = await LocalAudioPath.resolve(checkpoint.audioFilePath!);
-    if (resolvedPath == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Take is still processing. Please wait.'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-      return;
-    }
-
-    // Generate default name from date
-    final defaultName = _formatDateForFilename(checkpoint.createdAt);
-
-    // Show naming dialog
-    final name = await _showNameInputDialog(defaultName);
-    if (name == null) return; // User cancelled
-
-    setState(() {
-      _addingToLibrary.add(checkpoint.id);
-    });
-
-    final libraryState = context.read<LibraryState>();
-
-    // Get file size
-    final sizeBytes = await File(resolvedPath).length();
-
-    final success = await libraryState.addToLibrary(
-      localPath: resolvedPath,
-      format: 'mp3',
-      duration: checkpoint.audioDuration ?? 0,
-      sizeBytes: sizeBytes,
-      customName: name,
-      sourcePatternId: checkpoint.patternId,
-      sourceCheckpointId: checkpoint.id,
-    );
-
-    if (mounted) {
-      setState(() {
-        _addingToLibrary.remove(checkpoint.id);
-        if (success) {
-          _addedToLibrary.add(checkpoint.id);
-        }
-      });
-      if (success) {
-        context.read<AppState>().markTakesAddToLibraryAction();
-        context.read<AppState>().markSecondTakeAddToLibraryAction();
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(success ? 'Added to library' : 'Failed to add to library'),
-          backgroundColor: AppColors.sequencerAccent,
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
-  }
-
-  Future<String?> _showNameInputDialog(String defaultName) async {
-    final controller = TextEditingController(text: defaultName);
-    
-    return showDialog<String>(
-      context: context,
-      builder: (context) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: EdgeInsets.zero,
-        child: Center(
-          child: Container(
-            width: MediaQuery.of(context).size.width * PatternRecordingsOverlay.kDialogWidthFactor * 0.92,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(1.0),
-              border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Add To Library',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.sequencerText,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: AppColors.sequencerText,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Enter name',
-                    hintStyle: TextStyle(
-                      color: AppColors.sequencerLightText,
-                    ),
-                    filled: true,
-                    fillColor: AppColors.sequencerSurfaceBase,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(1.0),
-                      borderSide: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(1.0),
-                      borderSide: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(1.0),
-                      borderSide: BorderSide(color: AppColors.sequencerAccent, width: 1.0),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  ),
-                  onSubmitted: (value) {
-                    Navigator.of(context).pop(value.trim().isEmpty ? defaultName : value.trim());
-                  },
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(null),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      ),
-                      child: Text(
-                        'Cancel',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppColors.sequencerLightText,
+                    Expanded(
+                      child: OutlinedButton(
+                        key: showTutorialPointers &&
+                                cardIndex == 0 &&
+                                (appState.showTakesAddPointer ||
+                                    appState.showSecondTakeAddPointer)
+                            ? appState.takesAddButtonTutorialKey
+                            : null,
+                        onPressed: checkpoint.audioFilePath == null ||
+                                alreadyInLibrary
+                            ? null
+                            : () {
+                                if (!appState.canInteractWithTutorialTarget(
+                                    TutorialInteractionTarget.takesAddButton)) {
+                                  return;
+                                }
+                                unawaited(_handleAddToLibrary(checkpoint));
+                              },
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          foregroundColor: AppColors.sequencerText,
+                          disabledForegroundColor:
+                              AppColors.sequencerLightText,
+                          side: BorderSide(
+                            color: checkpoint.audioFilePath == null ||
+                                    alreadyInLibrary
+                                ? AppColors.sequencerBorder
+                                    .withValues(alpha: 0.45)
+                                : AppColors.sequencerBorder,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        child: Text(
+                          alreadyInLibrary
+                              ? 'IN LIBRARY'
+                              : 'ADD TO LIBRARY',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.45,
+                            color: alreadyInLibrary ||
+                                    checkpoint.audioFilePath == null
+                                ? AppColors.sequencerLightText
+                                : AppColors.sequencerText,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: () {
-                        final value = controller.text.trim();
-                        Navigator.of(context).pop(value.isEmpty ? defaultName : value);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.sequencerAccent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(1.0),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: checkpoint.audioFilePath == null
+                            ? null
+                            : () => _handleShare(
+                                  checkpoint,
+                                  context,
+                                  durationSeconds: checkpoint.audioDuration,
+                                ),
+                        style: ElevatedButton.styleFrom(
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          backgroundColor: AppColors.sequencerPrimaryButton,
+                          disabledBackgroundColor:
+                              AppColors.sequencerSurfaceRaised,
+                          foregroundColor: AppColors.sequencerText,
+                          disabledForegroundColor:
+                              AppColors.sequencerLightText,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        'Add',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                        child: Text(
+                          'SHARE',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.55,
+                            color: checkpoint.audioFilePath == null
+                                ? AppColors.sequencerLightText
+                                : AppColors.sequencerText,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            ],
+          );
+          },
         ),
       ),
     );
   }
 
-  String _formatDateForFilename(DateTime dateTime) {
-    final month = dateTime.month.toString().padLeft(2, '0');
-    final day = dateTime.day.toString().padLeft(2, '0');
-    final year = dateTime.year;
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-    return '$month-$day-$year $hour:$minute';
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.sequencerAccent,
+      ),
+    );
   }
 
-  Future<void> _handleShare(String filePath, BuildContext shareContext) async {
+  Future<void> _shareResolvedAudio(
+    String resolvedPath,
+    BuildContext shareContext,
+  ) async {
+    if (!shareContext.mounted) return;
+    await Share.shareXFiles(
+      [XFile(resolvedPath, mimeType: 'audio/mpeg')],
+      text: 'Check out my take!',
+      sharePositionOrigin: getSharePositionOrigin(shareContext),
+    );
+  }
+
+  Future<void> _renderAndShareVideo({
+    required Checkpoint checkpoint,
+    required String resolvedPath,
+    required String visualSourceLabel,
+    required BuildContext shareContext,
+    double? durationSeconds,
+    String? pickProgressMessage,
+  }) async {
+    if (!Platform.isIOS && !Platform.isAndroid) {
+      _showMessage(
+        'Video export is currently available on iOS and Android only.',
+      );
+      return;
+    }
+
     try {
+      await context.read<AudioPlayerState>().pause();
+    } catch (_) {}
+
+    ExportVisualMetadata? trackedVisual;
+    try {
+      final peeked =
+          await _soundWaveformVideoExportService.tryPeekCachedPickedSource(
+        audioPath: resolvedPath,
+        durationSeconds: durationSeconds,
+        aspect: kDefaultExportWaveAspectRatio,
+      );
+      late final PickedVideoVisualSource wave;
+      if (peeked != null) {
+        await _soundWaveformVideoExportService.acknowledgeCachedWavePick(peeked);
+        wave = peeked;
+      } else if (pickProgressMessage != null) {
+        final built =
+            await runWithDeferredBlockingProgressDialog<PickedVideoVisualSource>(
+          context: context,
+          message: pickProgressMessage,
+          task: () => _soundWaveformVideoExportService.buildSoundWavePickedSource(
+                audioPath: resolvedPath,
+                durationSeconds: durationSeconds,
+                aspect: kDefaultExportWaveAspectRatio,
+              ),
+        );
+        if (!mounted) return;
+        if (built == null) return;
+        wave = built;
+      } else {
+        wave = await _soundWaveformVideoExportService.buildSoundWavePickedSource(
+          audioPath: resolvedPath,
+          durationSeconds: durationSeconds,
+          aspect: kDefaultExportWaveAspectRatio,
+        );
+      }
+
+      trackedVisual = await _exportVisualTrackingService.createManagedCopy(
+        visualSource: wave,
+        sourceLabel: visualSourceLabel,
+      );
+      final outputPath = await _videoExportService.exportVideo(
+        audioPath: resolvedPath,
+        visualSource: wave,
+        targetDuration: durationSeconds == null
+            ? null
+            : Duration(milliseconds: (durationSeconds * 1000).round()),
+      );
+      if (!mounted) return;
+      if (outputPath.isEmpty) {
+        return;
+      }
+      if (!shareContext.mounted) return;
+      await Share.shareXFiles(
+        [XFile(outputPath, mimeType: 'video/mp4')],
+        text: 'Check out my take!',
+        sharePositionOrigin: getSharePositionOrigin(shareContext),
+      );
+      await _persistExportVisualForCheckpoint(
+        checkpoint: checkpoint,
+        visual: trackedVisual,
+      );
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        try {
+          final file = File(outputPath);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {}
+      });
+    } catch (e) {
+      if (trackedVisual != null) {
+        await _exportVisualTrackingService.deleteIfUnreferenced(trackedVisual);
+      }
+      final msg = e is StateError ? e.message : 'Failed to render video: $e';
+      _showMessage(msg);
+    }
+  }
+
+  Future<void> _showVideoSourceSheet({
+    required Checkpoint checkpoint,
+    required String resolvedPath,
+    required BuildContext shareContext,
+    double? durationSeconds,
+  }) async {
+    if (!mounted) return;
+    try {
+      await context.read<AudioPlayerState>().pause();
+    } catch (_) {}
+    await _renderAndShareVideo(
+      checkpoint: checkpoint,
+      resolvedPath: resolvedPath,
+      visualSourceLabel: 'sound_wave',
+      shareContext: shareContext,
+      durationSeconds: durationSeconds,
+      pickProgressMessage: 'Rendering video...',
+    );
+  }
+
+  Future<void> _handleShare(
+    Checkpoint checkpoint,
+    BuildContext shareContext, {
+    double? durationSeconds,
+  }) async {
+    try {
+      final filePath = checkpoint.audioFilePath;
+      if (filePath == null) {
+        _showMessage('Audio file not found');
+        return;
+      }
       final resolved = await LocalAudioPath.resolve(filePath);
+      if (!mounted) return;
       if (resolved != null) {
-        await Share.shareXFiles(
-          [XFile(resolved)],
-          text: 'Check out my take!',
-          sharePositionOrigin: getSharePositionOrigin(shareContext),
+        await SequencerBottomSheet.show<void>(
+          context: context,
+          builder: (sheetContext) {
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SequencerBottomSheet.sectionLabel('Share as'),
+                  ListTile(
+                    leading: const Icon(Icons.graphic_eq_outlined),
+                    title: const Text('Audio'),
+                    dense: true,
+                    onTap: () async {
+                      Navigator.of(sheetContext).pop();
+                      await _shareResolvedAudio(resolved, shareContext);
+                    },
+                  ),
+                  const Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    color: AppColors.sequencerBorder,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.movie_creation_outlined),
+                    title: const Text('Video'),
+                    dense: true,
+                    onTap: () async {
+                      Navigator.of(sheetContext).pop();
+                      await _showVideoSourceSheet(
+                        checkpoint: checkpoint,
+                        resolvedPath: resolved,
+                        shareContext: shareContext,
+                        durationSeconds: durationSeconds,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
         );
       } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Audio file not found'),
-              backgroundColor: AppColors.sequencerAccent,
-            ),
-          );
-        }
+        _showMessage('Audio file not found');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to share: $e'),
-            backgroundColor: AppColors.sequencerAccent,
-          ),
-        );
-      }
+      _showMessage('Failed to share: $e');
     }
+  }
+
+  Future<void> _persistExportVisualForCheckpoint({
+    required Checkpoint checkpoint,
+    required ExportVisualMetadata visual,
+  }) async {
+    final patternsState = context.read<PatternsState>();
+    final libraryState = context.read<LibraryState>();
+
+    final checkpointUpdated = await patternsState.updateCheckpointExportVisual(
+      patternId: checkpoint.patternId,
+      checkpointId: checkpoint.id,
+      exportVisual: visual,
+    );
+    final libraryUpdated =
+        await libraryState.updateExportVisualForSourceCheckpoint(
+      checkpointId: checkpoint.id,
+      exportVisual: visual,
+    );
+    if (!checkpointUpdated && !libraryUpdated) {
+      await _exportVisualTrackingService.deleteIfUnreferenced(visual);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _refreshKey++;
+    });
   }
 
   Future<void> _handleDelete(Checkpoint checkpoint) async {
@@ -1158,9 +1308,10 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     );
 
     if (confirmed == true) {
+      if (!mounted) return;
       final patternsState = context.read<PatternsState>();
       await patternsState.deleteCheckpoint(checkpoint.id);
-      
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1176,7 +1327,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
   String _formatDateTime(DateTime dateTime) {
     final now = DateTime.now();
     final diff = now.difference(dateTime);
-    
+
     // Within 48 hours: show relative time
     if (diff.inHours < 48) {
       if (diff.inSeconds < 10) {
@@ -1223,27 +1374,29 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  Future<List<Checkpoint>> _filterExistingRecordings(List<Checkpoint> checkpoints) async {
+  Future<List<Checkpoint>> _filterExistingRecordings(
+      List<Checkpoint> checkpoints) async {
     final results = await Future.wait(
       checkpoints.map((c) async {
         if (c.audioFilePath == null) {
-          debugPrint('💿 [RECORDINGS_OVERLAY] Checkpoint ${c.id} has no audio path');
+          debugPrint(
+              '💿 [RECORDINGS_OVERLAY] Checkpoint ${c.id} has no audio path');
           return null;
         }
         final resolved = await LocalAudioPath.resolve(c.audioFilePath!);
         if (resolved == null) {
-          debugPrint('💿 [RECORDINGS_OVERLAY] Audio file not found: ${c.audioFilePath}');
+          debugPrint(
+              '💿 [RECORDINGS_OVERLAY] Audio file not found: ${c.audioFilePath}');
           return null;
         }
-        final size = await File(resolved).length();
-        debugPrint('💿 [RECORDINGS_OVERLAY] Found audio file: $resolved (${size} bytes)');
-        final updated =
-            resolved == c.audioFilePath ? c : c.copyWith(audioFilePath: resolved);
+        await File(resolved).length();
+        final updated = resolved == c.audioFilePath
+            ? c
+            : c.copyWith(audioFilePath: resolved);
         return updated;
       }),
     );
     final filtered = results.whereType<Checkpoint>().toList();
-    debugPrint('💿 [RECORDINGS_OVERLAY] Filtered to ${filtered.length} recordings with existing files');
     return filtered;
   }
 }

@@ -60,6 +60,10 @@ if [[ "$DEVICE_TYPE" == "simulator" && -z "$IPHONE_MODEL" ]]; then
   echo "No iPhone model specified, using default: $IPHONE_MODEL"
 fi
 
+if [[ "$DEVICE_TYPE" == "device" && -n "$IPHONE_MODEL" ]]; then
+  echo "ℹ️  Ignoring iPhone model '$IPHONE_MODEL' for physical device deploy."
+fi
+
 # Copy appropriate environment file
 if [[ "$ENVIRONMENT" == "stage" ]]; then
   cp .stage.env .env
@@ -73,39 +77,8 @@ elif [[ "$ENVIRONMENT" == "prod" ]]; then
   echo "Using production entitlements (4tnd.link)"
 fi
 
-# Regenerate samples_manifest.json from samples/ (merges with existing manifest for stable builtin IDs).
-# Run from app/ (same cwd as the rest of this script).
-echo "📂 Scanning built-in samples → samples_manifest.json..."
-python3 sample_scanner.py --samples-dir samples --output-file samples_manifest.json
-
-# Step 1: Find all directories (including empty ones) in samples folder
-ASSET_DIRS=$(find samples/ -type d | sort)
-
-# Step 2: Create temporary file with directory list
-TEMP_ASSETS=$(mktemp)
-echo "$ASSET_DIRS" > "$TEMP_ASSETS"
-
-# Step 3: Use yq to update pubspec.yaml with proper array format
-yq eval '.flutter.assets = []' -i pubspec.yaml
-
-# Step 4: Add each directory individually with trailing slash
-while IFS= read -r asset_dir; do
-  if [[ -n "$asset_dir" && "$asset_dir" != "samples/" ]]; then
-    # Normalize path by removing double slashes and add trailing slash
-    normalized_path=$(echo "$asset_dir" | sed 's|//|/|g')
-    yq eval ".flutter.assets += [\"$normalized_path/\"]" -i pubspec.yaml
-  fi
-done < "$TEMP_ASSETS"
-
-# Step 5: Add .env file to assets if it exists
-yq eval '.flutter.assets += [".env"]' -i pubspec.yaml
-
-yq eval '.flutter.assets += ["icons/"]' -i pubspec.yaml
-# Step 6: Add samples_manifest.json to assets
-yq eval '.flutter.assets += ["samples_manifest.json"]' -i pubspec.yaml
-
-# Clean up temp file
-rm "$TEMP_ASSETS"
+# Regenerate samples_manifest.json and keep pubspec assets aligned with samples/.
+bash scripts/prepare_samples.sh
 
 # Select appropriate SunVox library based on target
 echo "Selecting appropriate SunVox library..."
@@ -123,6 +96,8 @@ fi
 if [[ "$CLEAR_STORAGE" == "clear" ]]; then
   FLUTTER_ARGS+=(--dart-define=CLEAR_STORAGE=true)
   echo "🗑️ Clearing storage on next app launch."
+else
+  echo "💾 Preserving on-device app storage (pass 'clear' to reset)."
 fi
 
 # Step 6:   Generate launcher icons

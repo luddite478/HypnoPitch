@@ -304,13 +304,29 @@ class RecordingState extends ChangeNotifier {
     // Use preview slot (last slot), reserved for preview/recording.
     targetSlot ??= SampleBankState.previewSlot;
     
-    // Calculate duration for memory warning
-    final file = File(_currentRecordingPath!);
-    if (!await file.exists()) {
-      debugPrint('❌ [RECORDING] Recording file does not exist: $_currentRecordingPath');
+    final String wavPath = _currentRecordingPath!;
+    final String? mp3FromState = _convertedMp3Path;
+    final String derivedMp3 =
+        wavPath.endsWith('.wav') ? wavPath.replaceAll('.wav', '.mp3') : wavPath;
+
+    // After [ensureMp3Ready], the WAV is deleted; prefer MP3 when present (same take).
+    String pathToLoad = wavPath;
+    final wavFile = File(wavPath);
+    final mp3File = File(mp3FromState ?? derivedMp3);
+    if (await wavFile.exists()) {
+      pathToLoad = wavPath;
+    } else if (await mp3File.exists()) {
+      pathToLoad = mp3File.path;
+    } else {
+      debugPrint(
+          '❌ [RECORDING] Recording file does not exist (no WAV or MP3): $wavPath',
+      );
       return false;
     }
+
+    final file = File(pathToLoad);
     
+    // Calculate duration for memory warning
     final fileSizeBytes = await file.length();
     final estimatedMemoryMB = fileSizeBytes / (1024 * 1024);
     
@@ -326,7 +342,7 @@ class RecordingState extends ChangeNotifier {
         final displayName = 'Recorded ${DateTime.now().toString().substring(11, 19)}';
         final success = await _sampleBankState.loadRecordedAudio(
           targetSlot, 
-          _currentRecordingPath!,
+          pathToLoad,
           displayName: displayName,
         );
         
@@ -562,6 +578,9 @@ class RecordingState extends ChangeNotifier {
 
       if (mp3Path != null) {
         debugPrint('✅ [RECORDING] Conversion complete: $mp3Path');
+        debugPrint(
+          '📏 [CONVERSION] EBU R128 loudness leveling runs in native WAV→MP3; measured LUFS / peak-limit traces only appear in Xcode or Android logcat, not in this Flutter log.',
+        );
         // Notify that conversion is complete (to update message with MP3 path)
         if (_onConversionComplete != null) {
           _onConversionComplete!(mp3Path);

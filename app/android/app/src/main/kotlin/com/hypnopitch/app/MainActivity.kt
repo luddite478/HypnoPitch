@@ -8,9 +8,13 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val padChannelName = "hypnopitch/pad"
+    private var videoExportChannelHandler: VideoExportChannelHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        videoExportChannelHandler = VideoExportChannelHandler(
+            messenger = flutterEngine.dartExecutor.binaryMessenger
+        )
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, padChannelName)
             .setMethodCallHandler { call, result ->

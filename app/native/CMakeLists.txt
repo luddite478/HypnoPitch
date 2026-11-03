@@ -100,9 +100,13 @@ else()
 endif()
 
 include_directories(miniaudio)
+include_directories(libebur128/ebur128)
 
 # Add SunVox library header directory
 include_directories(sunvox_lib/sunvox_lib/headers)
+
+# libebur128 — EBU R128 loudness (MIT); see libebur128/COPYING
+list(APPEND SEQUENCER_SOURCES libebur128/ebur128/ebur128.c)
 
 # Create sequencer library (includes both sequencer and conversion functionality)
 add_library(sequencer SHARED ${SEQUENCER_SOURCES})

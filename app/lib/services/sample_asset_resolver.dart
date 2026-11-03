@@ -17,6 +17,7 @@ class SampleAssetResolver {
 
   Map<String, dynamic>? _samplesManifestCache;
   Map<String, BuiltInSampleResolution>? _builtInAliasesCache;
+  Map<String, BuiltInSampleResolution>? _builtInPathHintsCache;
   String? _cachedAssetPackPath;
   String? _lastAvailabilityMessage;
   Set<String>? _flutterAssetKeySet;
@@ -40,6 +41,7 @@ class SampleAssetResolver {
     _samplesManifestCache =
         Map<String, dynamic>.from(fullManifest['samples'] as Map);
     _builtInAliasesCache = null;
+    _builtInPathHintsCache = null;
     return _samplesManifestCache!;
   }
 
@@ -50,38 +52,31 @@ class SampleAssetResolver {
     return _builtInAliasesCache!;
   }
 
+  Future<Map<String, BuiltInSampleResolution>>
+      _buildBuiltInPathHintMap() async {
+    if (_builtInPathHintsCache != null) return _builtInPathHintsCache!;
+    final samplesMap = await loadSamplesManifest();
+    _builtInPathHintsCache = buildBuiltInPathHintMapFromManifest(samplesMap);
+    return _builtInPathHintsCache!;
+  }
+
   @visibleForTesting
   static Map<String, BuiltInSampleResolution> buildBuiltInAliasMapFromManifest(
     Map<String, dynamic> samplesMap,
   ) {
     final aliases = <String, BuiltInSampleResolution>{};
     for (final entry in samplesMap.entries) {
-      final canonicalId = entry.key;
       final raw = entry.value;
       if (raw is! Map) continue;
-      final path = raw['path'];
-      if (path is! String || path.isEmpty) continue;
-      final assetKey =
-          raw['asset_key'] is String && (raw['asset_key'] as String).isNotEmpty
-              ? raw['asset_key'] as String
-              : path;
-      final displayName = raw['display_name'] is String &&
-              (raw['display_name'] as String).isNotEmpty
-          ? raw['display_name'] as String
-          : _fallbackDisplayNameFromPath(path);
+      final resolution = _resolutionFromManifestEntry(entry.key, raw);
+      if (resolution == null) continue;
 
       void addAlias(String id, String source) {
         if (id.isEmpty) return;
-        aliases[id] = BuiltInSampleResolution(
-          canonicalId: canonicalId,
-          assetPath: path,
-          assetKey: assetKey,
-          displayName: displayName,
-          aliasSource: source,
-        );
+        aliases[id] = resolution.withAliasSource(source);
       }
 
-      addAlias(canonicalId, 'canonical');
+      addAlias(resolution.canonicalId, 'canonical');
 
       final legacyHash = raw['legacy_hash_12'];
       if (legacyHash is String && legacyHash.isNotEmpty) {
@@ -109,10 +104,82 @@ class SampleAssetResolver {
     return aliases;
   }
 
+  @visibleForTesting
+  static Map<String, BuiltInSampleResolution>
+      buildBuiltInPathHintMapFromManifest(
+    Map<String, dynamic> samplesMap,
+  ) {
+    final direct = <String, BuiltInSampleResolution>{};
+    final duplicateDirect = <String>{};
+    final basenames = <String, BuiltInSampleResolution>{};
+    final duplicateBasenames = <String>{};
+
+    void addDirect(String value, BuiltInSampleResolution resolution) {
+      for (final key in _pathHintVariants(value)) {
+        if (duplicateDirect.contains(key)) continue;
+        final existing = direct[key];
+        if (existing != null &&
+            existing.canonicalId != resolution.canonicalId) {
+          direct.remove(key);
+          duplicateDirect.add(key);
+          continue;
+        }
+        direct[key] = resolution.withAliasSource('path_hint');
+      }
+    }
+
+    void addBasename(String value, BuiltInSampleResolution resolution) {
+      for (final key in _pathHintVariants(p.basename(value))) {
+        if (duplicateBasenames.contains(key)) continue;
+        final existing = basenames[key];
+        if (existing != null &&
+            existing.canonicalId != resolution.canonicalId) {
+          basenames.remove(key);
+          duplicateBasenames.add(key);
+          continue;
+        }
+        basenames[key] = resolution.withAliasSource('basename_hint');
+      }
+    }
+
+    for (final entry in samplesMap.entries) {
+      final raw = entry.value;
+      if (raw is! Map) continue;
+      final resolution = _resolutionFromManifestEntry(entry.key, raw);
+      if (resolution == null) continue;
+
+      final paths = <String>[
+        resolution.assetPath,
+        resolution.assetKey,
+        ..._stringList(raw['legacy_paths']),
+        ..._stringList(raw['legacy_asset_keys']),
+      ];
+      for (final path in paths) {
+        addDirect(path, resolution);
+        addBasename(path, resolution);
+      }
+    }
+
+    return {
+      ...direct,
+      ...basenames,
+    };
+  }
+
   Future<BuiltInSampleResolution?> resolveBuiltInSample(
       String sampleIdOrAlias) async {
     final aliases = await _buildBuiltInAliasMap();
     return aliases[sampleIdOrAlias];
+  }
+
+  Future<BuiltInSampleResolution?> resolveBuiltInSamplePathHint(
+      String filePathHint) async {
+    final pathHints = await _buildBuiltInPathHintMap();
+    for (final key in _pathHintVariants(filePathHint)) {
+      final resolution = pathHints[key];
+      if (resolution != null) return resolution;
+    }
+    return null;
   }
 
   Future<String?> resolveAssetPathFromSampleId(String sampleId) async {
@@ -123,6 +190,81 @@ class SampleAssetResolver {
   static String _fallbackDisplayNameFromPath(String path) {
     final base = p.basenameWithoutExtension(path);
     return base.trim().isEmpty ? p.basename(path) : base;
+  }
+
+  static BuiltInSampleResolution? _resolutionFromManifestEntry(
+    String canonicalId,
+    Map raw,
+  ) {
+    final path = raw['path'];
+    if (path is! String || path.isEmpty) return null;
+    final assetKey =
+        raw['asset_key'] is String && (raw['asset_key'] as String).isNotEmpty
+            ? raw['asset_key'] as String
+            : path;
+    final displayName = raw['display_name'] is String &&
+            (raw['display_name'] as String).isNotEmpty
+        ? raw['display_name'] as String
+        : _fallbackDisplayNameFromPath(path);
+    return BuiltInSampleResolution(
+      canonicalId: canonicalId,
+      assetPath: path,
+      assetKey: assetKey,
+      displayName: displayName,
+      aliasSource: 'manifest',
+    );
+  }
+
+  static List<String> _stringList(Object? value) {
+    if (value is! List) return const [];
+    return value.whereType<String>().where((item) => item.isNotEmpty).toList();
+  }
+
+  static Set<String> _pathHintVariants(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const {};
+    final normalized = trimmed.replaceAll('\\', '/');
+    final variants = <String>{normalized};
+    void addBasenameAliases(String value) {
+      final basename = p.basename(value);
+      if (basename.isEmpty || basename == value) return;
+      variants.add(basename);
+      variants.add('sample_$basename');
+      if (basename.startsWith('sample_') &&
+          basename.length > 'sample_'.length) {
+        variants.add(basename.substring('sample_'.length));
+      }
+    }
+
+    addBasenameAliases(normalized);
+    if (normalized.startsWith('sample_') &&
+        normalized.length > 'sample_'.length) {
+      variants.add(normalized.substring('sample_'.length));
+    } else if (!normalized.contains('/')) {
+      variants.add('sample_$normalized');
+    }
+    if (normalized.startsWith('./')) {
+      variants.add(normalized.substring(2));
+    }
+    try {
+      final decoded = Uri.decodeFull(normalized);
+      variants.add(decoded);
+      addBasenameAliases(decoded);
+      if (decoded.startsWith('sample_') && decoded.length > 'sample_'.length) {
+        variants.add(decoded.substring('sample_'.length));
+      } else if (!decoded.contains('/')) {
+        variants.add('sample_$decoded');
+      }
+    } catch (_) {}
+    if (normalized.contains(' ')) {
+      variants.add(normalized.replaceAll(' ', '%20'));
+    }
+    if (normalized.contains('%')) {
+      try {
+        variants.add(Uri.decodeFull(normalized));
+      } catch (_) {}
+    }
+    return variants.where((item) => item.isNotEmpty).toSet();
   }
 
   Future<bool> ensureBuiltInSamplesReady() async {
@@ -401,4 +543,14 @@ class BuiltInSampleResolution {
     required this.displayName,
     required this.aliasSource,
   });
+
+  BuiltInSampleResolution withAliasSource(String source) {
+    return BuiltInSampleResolution(
+      canonicalId: canonicalId,
+      assetPath: assetPath,
+      assetKey: assetKey,
+      displayName: displayName,
+      aliasSource: source,
+    );
+  }
 }

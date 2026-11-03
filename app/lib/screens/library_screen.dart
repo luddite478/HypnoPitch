@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../services/export/export_visual_tracking_service.dart';
+import '../services/export/sound_waveform_video_export_service.dart';
+import '../services/export/video_export_service.dart';
 import '../services/sample_asset_resolver.dart';
 import '../utils/app_colors.dart';
 import '../utils/audio_duration_probe.dart';
 import '../widgets/library_header_widget.dart';
 import '../widgets/bottom_audio_player.dart';
+import '../models/export_wave_aspect.dart';
 import '../models/library_item.dart';
+import '../models/export_visual_metadata.dart';
 import '../state/audio_player_state.dart';
 import '../state/library_state.dart';
 import '../state/library_samples_state.dart';
@@ -21,7 +27,9 @@ import '../ffi/table_bindings.dart';
 import '../ffi/playback_bindings.dart';
 import '../ffi/sample_bank_bindings.dart';
 import '../utils/local_audio_path.dart';
+import '../utils/share_utils.dart';
 import '../widgets/tutorial_pulse_widget.dart';
+import '../widgets/sequencer_bottom_sheet.dart';
 import 'sequencer_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -37,6 +45,9 @@ class _LibraryScreenState extends State<LibraryScreen>
         AutomaticKeepAliveClientMixin,
         WidgetsBindingObserver {
   late TabController _tabController;
+  late final VideoExportService _videoExportService;
+  late final SoundWaveformVideoExportService _soundWaveformVideoExportService;
+  late final ExportVisualTrackingService _exportVisualTrackingService;
   bool _isCallbackActive = false;
   bool _isOpeningPattern = false;
   final Map<String, String> _builtInSampleTempPaths = {};
@@ -47,6 +58,9 @@ class _LibraryScreenState extends State<LibraryScreen>
   @override
   void initState() {
     super.initState();
+    _videoExportService = VideoExportService();
+    _soundWaveformVideoExportService = SoundWaveformVideoExportService();
+    _exportVisualTrackingService = ExportVisualTrackingService();
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_onLibraryTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -372,193 +386,296 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Widget _buildLibraryTab() {
-    return Consumer3<LibraryState, AudioPlayerState, AppState>(
-      builder: (context, libraryState, audioPlayer, appState, _) {
-        if (libraryState.isLoading && !libraryState.hasLoaded) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    return ColoredBox(
+      color: AppColors.sequencerSurfaceRaised,
+      child: Consumer3<LibraryState, AudioPlayerState, AppState>(
+        builder: (context, libraryState, audioPlayer, appState, _) {
+          if (libraryState.isLoading && !libraryState.hasLoaded) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-        if (libraryState.library.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Your library is empty',
-                  style: TextStyle(
-                    color: AppColors.sequencerLightText,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+          if (libraryState.library.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Your library is empty',
+                    style: TextStyle(
+                      color: AppColors.sequencerLightText,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Add audio recordings from the sequencer',
-                  style: TextStyle(
-                    color: AppColors.sequencerLightText,
-                    fontSize: 12,
+                  const SizedBox(height: 8),
+                  Text(
+                    'Add audio recordings from the sequencer',
+                    style: TextStyle(
+                      color: AppColors.sequencerLightText,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.only(top: 2),
-          itemCount: libraryState.library.length,
-          itemBuilder: (context, index) {
-            final item = libraryState.library[index];
-            final isPlaying = audioPlayer.currentlyPlayingItemId == item.id &&
-                audioPlayer.isPlaying;
-            final isLatestRecordingStep = appState.activeTutorialStep ==
-                TutorialStep.sequencerLibraryLatestRecordingHint;
-            final isLatestItem = index == 0;
-            final showLatestRecordingSharePointer = isLatestRecordingStep &&
-                isLatestItem &&
-                appState.showLibraryLatestRecordingSharePointer;
-
-            return Container(
-              height: 60,
-              margin: const EdgeInsets.only(bottom: 2),
-              decoration: BoxDecoration(
-                color: isPlaying
-                    ? AppColors.sequencerAccent.withOpacity(0.1)
-                    : AppColors.sequencerSurfaceRaised,
-                border: Border(
-                  bottom: BorderSide(
-                    color: showLatestRecordingSharePointer
-                        ? AppColors.sequencerAccent
-                        : AppColors.sequencerBorder,
-                    width: showLatestRecordingSharePointer ? 1.2 : 0.5,
-                  ),
-                ),
+                ],
               ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () => _playLibraryItem(item),
-                  onLongPress: () => _showRemoveDialog(item),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.music_note,
-                          color: AppColors.sequencerText,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                item.name,
-                                style: TextStyle(
-                                  color: AppColors.sequencerText,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (item.duration != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  _formatDuration(item.duration!),
-                                  style: TextStyle(
-                                    color: AppColors.sequencerLightText,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Builder(
-                          builder: (buttonContext) => TutorialPulseWidget(
-                            enabled: showLatestRecordingSharePointer,
-                            borderRadius: BorderRadius.circular(10),
-                            child: IconButton(
-                              key: showLatestRecordingSharePointer
-                                  ? appState
-                                      .libraryLatestRecordingShareTutorialKey
-                                  : null,
-                              icon: Icon(
-                                Icons.share,
-                                color: showLatestRecordingSharePointer
-                                    ? AppColors.sequencerAccent
-                                    : AppColors.sequencerLightText,
-                                size: 20,
-                              ),
-                              onPressed: () {
-                                if (showLatestRecordingSharePointer) {
-                                  appState
-                                      .markLibraryLatestRecordingShareAction();
-                                }
-                                _shareLibraryItem(item, buttonContext);
-                              },
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 40,
-                                minHeight: 40,
-                              ),
-                            ),
-                          ),
-                        ),
-                        PopupMenuButton<String>(
-                          icon: Icon(
-                            Icons.more_vert,
-                            color: AppColors.sequencerLightText,
-                            size: 20,
-                          ),
-                          padding: EdgeInsets.zero,
-                          color: AppColors.sequencerSurfaceRaised,
-                          onSelected: (value) {
-                            if (value == 'open_pattern') {
-                              _openLinkedPattern(item);
-                            } else if (value == 'delete') {
-                              _showRemoveDialog(item);
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            PopupMenuItem(
-                              value: 'open_pattern',
-                              child: Text(
-                                'Open Pattern',
-                                style: TextStyle(
-                                  color: AppColors.sequencerText,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Text(
-                                'Delete',
-                                style: TextStyle(
-                                  color: AppColors.sequencerAccent,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+            );
+          }
+
+          final groupedEntries = <_LibraryRecordingListEntry>[];
+          DateTime? previousDate;
+          for (final item in libraryState.library) {
+            final itemDate = DateTime(
+              item.createdAt.year,
+              item.createdAt.month,
+              item.createdAt.day,
+            );
+            if (previousDate == null || !_isSameDay(previousDate, itemDate)) {
+              groupedEntries.add(
+                _LibraryRecordingListEntry.header(
+                  _formatRecordingDayHeader(itemDate),
+                ),
+              );
+              previousDate = itemDate;
+            }
+            groupedEntries.add(_LibraryRecordingListEntry.item(item));
+          }
+
+          final latestItemId = libraryState.library.isNotEmpty
+              ? libraryState.library.first.id
+              : '';
+
+          return ListView.builder(
+            padding: EdgeInsets.zero,
+            itemCount: groupedEntries.length,
+            itemBuilder: (context, index) {
+              final entry = groupedEntries[index];
+              if (entry.isHeader) {
+                return _buildRecordingDateHeader(entry.headerLabel!);
+              }
+
+              final item = entry.libraryItem!;
+              final isPlaying = audioPlayer.currentlyPlayingItemId == item.id &&
+                  audioPlayer.isPlaying;
+              final isLatestRecordingStep = appState.activeTutorialStep ==
+                  TutorialStep.sequencerLibraryLatestRecordingHint;
+              final isLatestItem = item.id == latestItemId;
+              final showLatestRecordingSharePointer = isLatestRecordingStep &&
+                  isLatestItem &&
+                  appState.showLibraryLatestRecordingSharePointer;
+
+              return Container(
+                height: 60,
+                decoration: BoxDecoration(
+                  color: isPlaying
+                      ? AppColors.sequencerAccent.withOpacity(0.1)
+                      : AppColors.sequencerSurfaceRaised,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: showLatestRecordingSharePointer
+                          ? AppColors.sequencerAccent
+                          : AppColors.sequencerBorder,
+                      width: showLatestRecordingSharePointer ? 1.2 : 0.5,
                     ),
                   ),
                 ),
-              ),
-            );
-          },
-        );
-      },
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => _playLibraryItem(item),
+                    onLongPress: () => _showRemoveDialog(item),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.music_note,
+                            color: AppColors.sequencerText,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  item.name,
+                                  style: TextStyle(
+                                    color: AppColors.sequencerText,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (item.duration != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _formatDuration(item.duration!),
+                                    style: TextStyle(
+                                      color: AppColors.sequencerLightText,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Builder(
+                            builder: (buttonContext) => TutorialPulseWidget(
+                              enabled: showLatestRecordingSharePointer,
+                              borderRadius: BorderRadius.circular(10),
+                              child: IconButton(
+                                key: showLatestRecordingSharePointer
+                                    ? appState
+                                        .libraryLatestRecordingShareTutorialKey
+                                    : null,
+                                icon: Icon(
+                                  Icons.share,
+                                  color: showLatestRecordingSharePointer
+                                      ? AppColors.sequencerAccent
+                                      : AppColors.sequencerLightText,
+                                  size: 20,
+                                ),
+                                onPressed: () {
+                                  if (showLatestRecordingSharePointer) {
+                                    appState
+                                        .markLibraryLatestRecordingShareAction();
+                                  }
+                                  _shareLibraryItem(item, buttonContext);
+                                },
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 40,
+                                  minHeight: 40,
+                                ),
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            icon: Icon(
+                              Icons.more_vert,
+                              color: AppColors.sequencerLightText,
+                              size: 20,
+                            ),
+                            padding: EdgeInsets.zero,
+                            color: AppColors.sequencerSurfaceRaised,
+                            onSelected: (value) {
+                              if (value == 'open_pattern') {
+                                _openLinkedPattern(item);
+                              } else if (value == 'delete') {
+                                _showRemoveDialog(item);
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'open_pattern',
+                                child: Text(
+                                  'Open Pattern',
+                                  style: TextStyle(
+                                    color: AppColors.sequencerText,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(
+                                  'Delete',
+                                  style: TextStyle(
+                                    color: AppColors.sequencerAccent,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
+  }
+
+  Widget _buildRecordingDateHeader(String label) {
+    return Container(
+      height: 34,
+      decoration: BoxDecoration(
+        color: AppColors.sequencerSurfaceRaised,
+        border: Border(
+          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 1,
+                color: AppColors.sequencerLightText.withOpacity(0.30),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: AppColors.sequencerLightText,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.35,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Container(
+                height: 1,
+                color: AppColors.sequencerLightText.withOpacity(0.30),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  String _formatRecordingDayHeader(DateTime date) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    if (_isSameDay(date, today)) return 'TODAY';
+    if (_isSameDay(date, yesterday)) return 'YESTERDAY';
+
+    const months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[date.month - 1]} ${date.day}, ${date.year}'.toUpperCase();
   }
 
   String _formatDuration(double duration) {
@@ -648,55 +765,256 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Future<void> _shareLibraryItem(
       LibraryItem item, BuildContext buttonContext) async {
-    await _shareAudioFile(
+    await _showShareMenu(
       localPath: item.localPath,
       title: item.name,
+      libraryItem: item,
       buttonContext: buttonContext,
+      durationSeconds: item.duration,
     );
   }
 
+  void _showLibraryMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<String?> _resolveShareableAudioPath(String localPath) async {
+    final resolved = await LocalAudioPath.resolve(localPath);
+    if (resolved == null) {
+      _showLibraryMessage('Audio file not found');
+      return null;
+    }
+    return resolved;
+  }
+
   Future<void> _shareAudioFile({
-    required String localPath,
+    required String resolvedPath,
     required String title,
     required BuildContext buttonContext,
   }) async {
-    try {
-      final resolved = await LocalAudioPath.resolve(localPath);
-      if (resolved == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Audio file not found'),
-              backgroundColor: Colors.red.shade900,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-        return;
-      }
+    if (!buttonContext.mounted) return;
+    final sharePositionOrigin = getSharePositionOrigin(buttonContext);
+    final xFile = XFile(resolvedPath, mimeType: 'audio/mpeg');
+    await Share.shareXFiles(
+      [xFile],
+      subject: title,
+      text: title,
+      sharePositionOrigin: sharePositionOrigin,
+    );
+  }
 
-      final box = buttonContext.findRenderObject() as RenderBox?;
-      final Rect sharePositionOrigin = box == null
-          ? Rect.fromLTWH(0, 0, 100, 100)
-          : box.localToGlobal(Offset.zero) & box.size;
-
-      final xFile = XFile(resolved);
-      await Share.shareXFiles(
-        [xFile],
-        subject: title,
-        text: title,
-        sharePositionOrigin: sharePositionOrigin,
+  Future<void> _renderAndShareVideo({
+    required String resolvedPath,
+    required String title,
+    required LibraryItem? libraryItem,
+    required BuildContext buttonContext,
+    required String visualSourceLabel,
+    double? durationSeconds,
+    String? pickProgressMessage,
+  }) async {
+    if (!Platform.isIOS && !Platform.isAndroid) {
+      _showLibraryMessage(
+        'Video export is currently available on iOS and Android only.',
       );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to share: $e'),
-            backgroundColor: Colors.red.shade900,
-            duration: const Duration(seconds: 2),
-          ),
+      return;
+    }
+
+    try {
+      await context.read<AudioPlayerState>().pause();
+    } catch (_) {}
+
+    ExportVisualMetadata? trackedVisual;
+    try {
+      final peeked =
+          await _soundWaveformVideoExportService.tryPeekCachedPickedSource(
+        audioPath: resolvedPath,
+        durationSeconds: durationSeconds,
+        aspect: kDefaultExportWaveAspectRatio,
+      );
+      late final PickedVideoVisualSource wave;
+      if (peeked != null) {
+        await _soundWaveformVideoExportService.acknowledgeCachedWavePick(peeked);
+        wave = peeked;
+      } else if (pickProgressMessage != null) {
+        final built =
+            await runWithDeferredBlockingProgressDialog<PickedVideoVisualSource>(
+          context: context,
+          message: pickProgressMessage,
+          task: () => _soundWaveformVideoExportService.buildSoundWavePickedSource(
+                audioPath: resolvedPath,
+                durationSeconds: durationSeconds,
+                aspect: kDefaultExportWaveAspectRatio,
+              ),
+        );
+        if (!mounted) return;
+        if (built == null) return;
+        wave = built;
+      } else {
+        wave = await _soundWaveformVideoExportService.buildSoundWavePickedSource(
+          audioPath: resolvedPath,
+          durationSeconds: durationSeconds,
+          aspect: kDefaultExportWaveAspectRatio,
         );
       }
+
+      trackedVisual = await _exportVisualTrackingService.createManagedCopy(
+        visualSource: wave,
+        sourceLabel: visualSourceLabel,
+      );
+      final outputPath = await _videoExportService.exportVideo(
+        audioPath: resolvedPath,
+        visualSource: wave,
+        targetDuration: durationSeconds == null
+            ? null
+            : Duration(milliseconds: (durationSeconds * 1000).round()),
+      );
+      if (!mounted) return;
+      if (outputPath.isEmpty) {
+        return;
+      }
+      if (!buttonContext.mounted) return;
+      await Share.shareXFiles(
+        [XFile(outputPath, mimeType: 'video/mp4')],
+        subject: title,
+        text: title,
+        sharePositionOrigin: getSharePositionOrigin(buttonContext),
+      );
+      await _persistExportVisualForLibraryItem(
+        item: libraryItem,
+        visual: trackedVisual,
+      );
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        try {
+          final file = File(outputPath);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {}
+      });
+    } catch (e) {
+      if (trackedVisual != null) {
+        await _exportVisualTrackingService.deleteIfUnreferenced(trackedVisual);
+      }
+      final msg = e is StateError ? e.message : 'Failed to render video: $e';
+      _showLibraryMessage(msg);
+    }
+  }
+
+  Future<void> _showVideoSourceMenu({
+    required String resolvedPath,
+    required String title,
+    required LibraryItem? libraryItem,
+    required BuildContext buttonContext,
+    double? durationSeconds,
+  }) async {
+    if (!mounted) return;
+    try {
+      await context.read<AudioPlayerState>().pause();
+    } catch (_) {}
+    await _renderAndShareVideo(
+      resolvedPath: resolvedPath,
+      title: title,
+      libraryItem: libraryItem,
+      buttonContext: buttonContext,
+      visualSourceLabel: 'sound_wave',
+      durationSeconds: durationSeconds,
+      pickProgressMessage: 'Rendering video...',
+    );
+  }
+
+  Future<void> _showShareMenu({
+    required String localPath,
+    required String title,
+    required LibraryItem? libraryItem,
+    required BuildContext buttonContext,
+    double? durationSeconds,
+  }) async {
+    try {
+      final resolved = await _resolveShareableAudioPath(localPath);
+      if (resolved == null) return;
+
+      await SequencerBottomSheet.show<void>(
+        context: context,
+        builder: (sheetContext) {
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SequencerBottomSheet.sectionLabel('Share as'),
+                ListTile(
+                  leading: const Icon(Icons.graphic_eq_outlined),
+                  title: const Text('Audio'),
+                  dense: true,
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    await _shareAudioFile(
+                      resolvedPath: resolved,
+                      title: title,
+                      buttonContext: buttonContext,
+                    );
+                  },
+                ),
+                const Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: AppColors.sequencerBorder,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.movie_creation_outlined),
+                  title: const Text('Video'),
+                  dense: true,
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    await _showVideoSourceMenu(
+                      resolvedPath: resolved,
+                      title: title,
+                      libraryItem: libraryItem,
+                      buttonContext: buttonContext,
+                      durationSeconds: durationSeconds,
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      _showLibraryMessage('Failed to share: $e');
+    }
+  }
+
+  Future<void> _persistExportVisualForLibraryItem({
+    required LibraryItem? item,
+    required ExportVisualMetadata visual,
+  }) async {
+    if (item == null) return;
+
+    final libraryState = context.read<LibraryState>();
+    final patternsState = context.read<PatternsState>();
+    final libraryUpdated = await libraryState.updateItemExportVisual(
+      itemId: item.id,
+      exportVisual: visual,
+    );
+
+    var checkpointUpdated = false;
+    if (item.sourcePatternId != null && item.sourceCheckpointId != null) {
+      checkpointUpdated = await patternsState.updateCheckpointExportVisual(
+        patternId: item.sourcePatternId!,
+        checkpointId: item.sourceCheckpointId!,
+        exportVisual: visual,
+      );
+    }
+
+    if (!libraryUpdated && !checkpointUpdated) {
+      await _exportVisualTrackingService.deleteIfUnreferenced(visual);
     }
   }
 
@@ -1505,6 +1823,17 @@ String _formatSampleDurationLine(double durationSeconds) {
   final minutes = (durationSeconds / 60).floor();
   final seconds = (durationSeconds % 60).floor();
   return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+class _LibraryRecordingListEntry {
+  const _LibraryRecordingListEntry.header(this.headerLabel)
+      : libraryItem = null;
+  const _LibraryRecordingListEntry.item(this.libraryItem) : headerLabel = null;
+
+  final String? headerLabel;
+  final LibraryItem? libraryItem;
+
+  bool get isHeader => headerLabel != null;
 }
 
 class _LibraryCustomSampleRow extends StatefulWidget {

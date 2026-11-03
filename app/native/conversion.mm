@@ -24,50 +24,162 @@
 #include <unistd.h>    // POSIX functions
 #include <stdint.h>    // integer types
 #include <math.h>      // math functions
+#include <float.h>
 
 // Define missing functions for iOS/macOS compatibility
 #ifndef bcopy
 #define bcopy(src, dst, len) memmove(dst, src, len)
 #endif
 
+#include "ebur128.h"
 #include "lame.h"
 
 // Conversion state
 static int g_conversion_initialized = 0;
 
-// WAV file header structure
+// EBU R128 integrated loudness target (consumer/music reference; broadcast is often -23 LUFS).
+// Adjust here if product should target a different level.
+static const double kAppRecordedAudioTargetIntegratedLufs = -14.0;
+
+/** Linear headroom multiplier so normalizing does not slam against full scale (helps limit inter-sample overs). */
+static const float kNormalizationLinearHeadroom = 0.999f;
+
+/** Peak below this (linear) is treated as silence for clipping math. */
+static const float kSilencePeakLinear = 1e-12f;
+
+// WAV file header structure (canonical 44-byte header with 16-byte fmt chunk)
 typedef struct {
     char riff[4];           // "RIFF"
-    uint32_t chunk_size;    // File size - 8
+    uint32_t chunk_size;
     char wave[4];           // "WAVE"
     char fmt[4];            // "fmt "
-    uint32_t fmt_chunk_size; // Usually 16
-    uint16_t audio_format;   // 1 = PCM, 3 = IEEE float
-    uint16_t num_channels;   // 1 = mono, 2 = stereo
-    uint32_t sample_rate;    // Sample rate
-    uint32_t byte_rate;      // Bytes per second
-    uint16_t block_align;    // Bytes per sample frame
-    uint16_t bits_per_sample; // Bits per sample
+    uint32_t fmt_chunk_size;
+    uint16_t audio_format;   // 1 = PCM int, 3 = IEEE float
+    uint16_t num_channels;
+    uint32_t sample_rate;
+    uint32_t byte_rate;
+    uint16_t block_align;
+    uint16_t bits_per_sample;
     char data[4];           // "data"
-    uint32_t data_size;     // Data chunk size
+    uint32_t data_size;
 } wav_header_t;
+
+static int validate_wav_header(const wav_header_t* header, int* out_bytes_per_frame) {
+    if (memcmp(header->riff, "RIFF", 4) != 0 || memcmp(header->wave, "WAVE", 4) != 0) {
+        prnt_err("🔴 [CONVERSION] Invalid WAV file format");
+        return -1;
+    }
+    if (header->audio_format != 3 && !(header->audio_format == 1 && header->bits_per_sample == 16)) {
+        prnt_err("🔴 [CONVERSION] Unsupported WAV format: format=%d, bits=%d",
+                 header->audio_format, header->bits_per_sample);
+        return -1;
+    }
+    if (header->num_channels < 1 || header->num_channels > 8) {
+        prnt_err("🔴 [CONVERSION] Unsupported channel count: %u", header->num_channels);
+        return -1;
+    }
+    *out_bytes_per_frame = (header->bits_per_sample / 8) * header->num_channels;
+    return 0;
+}
+
+/**
+ * Converts one buffer of WAV PCM to interleaved float in [-1, 1].
+ */
+static void wav_chunk_to_floats(const wav_header_t* header, const void* wav_buffer, int frames, float* float_out) {
+    const int n = frames * header->num_channels;
+    if (header->audio_format == 3 && header->bits_per_sample == 32) {
+        const float* float_samples = (const float*)wav_buffer;
+        memcpy(float_out, float_samples, sizeof(float) * (size_t)n);
+    } else if (header->audio_format == 1 && header->bits_per_sample == 16) {
+        const int16_t* s = (const int16_t*)wav_buffer;
+        for (int i = 0; i < n; i++) {
+            float_out[i] = (float)s[i] * (1.0f / 32768.0f);
+        }
+    }
+}
+
+/** Updates max_peak with max(abs(x)) across decoded floats. */
+static void update_peak_mag(const wav_header_t* header, const void* wav_buffer, int frames, float* max_peak) {
+    const int n = frames * header->num_channels;
+    if (header->audio_format == 3 && header->bits_per_sample == 32) {
+        const float* float_samples = (const float*)wav_buffer;
+        for (int i = 0; i < n; i++) {
+            float a = fabsf(float_samples[i]);
+            if (a > *max_peak) *max_peak = a;
+        }
+    } else if (header->audio_format == 1 && header->bits_per_sample == 16) {
+        const int16_t* s = (const int16_t*)wav_buffer;
+        for (int i = 0; i < n; i++) {
+            float a = fabsf((float)s[i] * (1.0f / 32768.0f));
+            if (a > *max_peak) *max_peak = a;
+        }
+    }
+}
+
+/**
+ * Replay entire PCM area for EBU integrated loudness; file must be rewound past header afterward for peak scan / encode.
+ */
+static int meter_wav_pcm_ebur128(FILE* wav_file,
+                                 long header_bytes,
+                                 const wav_header_t* header,
+                                 int bytes_per_frame,
+                                 int wav_buffer_size,
+                                 void* wav_buffer,
+                                 float* float_meter_buffer,
+                                 double* out_integrated_lufs) {
+    if (fseek(wav_file, header_bytes, SEEK_SET) != 0) return -1;
+    ebur128_state* st = ebur128_init(header->num_channels, header->sample_rate, EBUR128_MODE_I);
+    if (!st) {
+        prnt_err("🔴 [CONVERSION] ebur128_init failed");
+        return -1;
+    }
+    if (header->num_channels == 1) {
+        ebur128_set_channel(st, 0, EBUR128_DUAL_MONO);
+    }
+
+    while (true) {
+        size_t bytes_read = fread(wav_buffer, 1, (size_t)wav_buffer_size, wav_file);
+        int read_frames = (int)(bytes_read / (size_t)bytes_per_frame);
+        if (read_frames <= 0) break;
+
+        wav_chunk_to_floats(header, wav_buffer, read_frames, float_meter_buffer);
+
+        int err = ebur128_add_frames_float(st, float_meter_buffer, (size_t)read_frames);
+        if (err != EBUR128_SUCCESS) {
+            prnt_err("🔴 [CONVERSION] ebur128_add_frames_float failed (%d)", err);
+            ebur128_destroy(&st);
+            return -1;
+        }
+    }
+
+    double lufs = 0.0;
+    int lg = ebur128_loudness_global(st, &lufs);
+    ebur128_destroy(&st);
+    if (lg != EBUR128_SUCCESS || !isfinite(lufs)) {
+        prnt("[CONVERSION] EBU metering: insufficient valid audio or silence (loudness_global=%d)", lg);
+        *out_integrated_lufs = -HUGE_VAL;
+        return 0;
+    }
+    *out_integrated_lufs = lufs;
+    return 0;
+}
 
 int conversion_init(void) {
     if (g_conversion_initialized) {
         prnt("✅ [CONVERSION] Already initialized");
         return 0;
     }
-    
+
     // Test LAME availability by creating and destroying an encoder
     lame_t test_lame = lame_init();
     if (!test_lame) {
         prnt_err("🔴 [CONVERSION] Failed to initialize test encoder");
         return -1;
     }
-    
+
     lame_close(test_lame);
     g_conversion_initialized = 1;
-    
+
     prnt("✅ [CONVERSION] Initialized successfully");
     return 0;
 }
@@ -77,152 +189,226 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
         prnt_err("🔴 [CONVERSION] Not initialized. Call conversion_init() first");
         return -1;
     }
-    
+
     if (!wav_path || !mp3_path) {
         prnt_err("🔴 [CONVERSION] Invalid file paths");
         return -1;
     }
-    
+
     prnt("🎵 [CONVERSION] Starting conversion: %s -> %s at %d kbps", wav_path, mp3_path, bitrate_kbps);
-    
-    // Open input WAV file
+
     FILE* wav_file = fopen(wav_path, "rb");
     if (!wav_file) {
         prnt_err("🔴 [CONVERSION] Failed to open WAV file: %s", wav_path);
         return -1;
     }
-    
-    // Read and parse WAV header
+
     wav_header_t header;
-    size_t read_size = fread(&header, 1, sizeof(wav_header_t), wav_file);
-    if (read_size != sizeof(wav_header_t)) {
+    size_t header_read = fread(&header, 1, sizeof(wav_header_t), wav_file);
+    if (header_read != sizeof(wav_header_t)) {
         prnt_err("🔴 [CONVERSION] Failed to read WAV header");
         fclose(wav_file);
         return -1;
     }
-    
-    // Validate WAV file
-    if (memcmp(header.riff, "RIFF", 4) != 0 || memcmp(header.wave, "WAVE", 4) != 0) {
-        prnt_err("🔴 [CONVERSION] Invalid WAV file format");
+
+    int bytes_per_frame = 0;
+    if (validate_wav_header(&header, &bytes_per_frame) != 0) {
         fclose(wav_file);
         return -1;
     }
-    
-    // Log WAV file properties
-    prnt("📊 [WAV] Format: %d, Channels: %d, Sample Rate: %d Hz, Bits: %d", 
+
+    const long wav_header_byte_len = sizeof(wav_header_t);
+    prnt("📊 [WAV] Format: %d, Channels: %d, Sample Rate: %d Hz, Bits: %d",
          header.audio_format, header.num_channels, header.sample_rate, header.bits_per_sample);
-    
-    // Open output MP3 file
+
+    const int FRAMES_PER_BUFFER = 4096;
+    const int wav_buffer_size = FRAMES_PER_BUFFER * bytes_per_frame;
+    const int MP3_BUFFER_SIZE = 8192;
+
+    void* wav_buffer = malloc((size_t)wav_buffer_size);
+    float* float_meter_buffer =
+        (float*)malloc(sizeof(float) * (size_t)FRAMES_PER_BUFFER * (size_t)header.num_channels);
+    short int* pcm_buffer =
+        (short int*)malloc((size_t)FRAMES_PER_BUFFER * (size_t)header.num_channels * sizeof(short int));
+    unsigned char* mp3_buffer = (unsigned char*)malloc(MP3_BUFFER_SIZE);
+
+    if (!wav_buffer || !float_meter_buffer || !pcm_buffer || !mp3_buffer) {
+        prnt_err("🔴 [CONVERSION] Failed to allocate buffers");
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
+        fclose(wav_file);
+        return -1;
+    }
+
+    double measured_lufs = -HUGE_VAL;
+    int meter_rc = meter_wav_pcm_ebur128(wav_file,
+                                         wav_header_byte_len,
+                                         &header,
+                                         bytes_per_frame,
+                                         wav_buffer_size,
+                                         wav_buffer,
+                                         float_meter_buffer,
+                                         &measured_lufs);
+    if (meter_rc != 0) {
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
+        fclose(wav_file);
+        return -1;
+    }
+
+    double loud_lin = 1.0;
+    if (isfinite(measured_lufs)) {
+        loud_lin = pow(10.0, (kAppRecordedAudioTargetIntegratedLufs - measured_lufs) / 20.0);
+        prnt("📏 [CONVERSION] EBU integrated %.2f LUFS → target %.1f LUFS (linear %.5f)",
+             measured_lufs, kAppRecordedAudioTargetIntegratedLufs, loud_lin);
+    } else {
+        prnt("[CONVERSION] Skipping EBU normalization (silent or invalid metering)");
+    }
+
+    float peak_max_abs = 0.0f;
+    if (fseek(wav_file, wav_header_byte_len, SEEK_SET) != 0) {
+        prnt_err("🔴 [CONVERSION] WAV seek failed before peak scan");
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
+        fclose(wav_file);
+        return -1;
+    }
+    while (true) {
+        size_t bytes_read = fread(wav_buffer, 1, (size_t)wav_buffer_size, wav_file);
+        int rf = (int)(bytes_read / (size_t)bytes_per_frame);
+        if (rf <= 0) break;
+        update_peak_mag(&header, wav_buffer, rf, &peak_max_abs);
+    }
+
+    float loud_gain = (float)loud_lin;
+    float final_gain = loud_gain;
+    if (peak_max_abs > kSilencePeakLinear) {
+        float clip_cap = kNormalizationLinearHeadroom / peak_max_abs;
+        if (final_gain > clip_cap) {
+            final_gain = clip_cap;
+            prnt("📏 [CONVERSION] Peak limit: max_abs=%.5f capped gain (was lin %.5f)", peak_max_abs, loud_gain);
+        }
+    }
+
     FILE* mp3_file = fopen(mp3_path, "wb");
     if (!mp3_file) {
         prnt_err("🔴 [CONVERSION] Failed to create MP3 file: %s", mp3_path);
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
         fclose(wav_file);
         return -1;
     }
-    
-    // Initialize LAME encoder
+
     lame_t lame = lame_init();
     if (!lame) {
         prnt_err("🔴 [CONVERSION] Failed to initialize encoder");
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
         fclose(wav_file);
         fclose(mp3_file);
         return -1;
     }
-    
-    // Configure LAME encoder with WAV file properties
+
     lame_set_in_samplerate(lame, header.sample_rate);
     lame_set_num_channels(lame, header.num_channels);
     lame_set_brate(lame, bitrate_kbps);
-    
-    // Set mode based on channel count
+
     if (header.num_channels == 1) {
         lame_set_mode(lame, MONO);
     } else {
         lame_set_mode(lame, STEREO);
     }
-    
-    lame_set_quality(lame, 2); // 0=best (very slow), 9=worst, 2=high quality
-    lame_set_bWriteVbrTag(lame, 0); // Disable VBR tag for CBR
-    
+
+    lame_set_quality(lame, 2);
+    lame_set_bWriteVbrTag(lame, 0);
+
     if (lame_init_params(lame) < 0) {
         prnt_err("🔴 [CONVERSION] Failed to initialize encoder parameters");
         lame_close(lame);
-        fclose(wav_file);
-        fclose(mp3_file);
-        return -1;
-    }
-    
-    // Calculate buffer sizes based on WAV format
-    const int FRAMES_PER_BUFFER = 4096;
-    const int bytes_per_frame = (header.bits_per_sample / 8) * header.num_channels;
-    const int wav_buffer_size = FRAMES_PER_BUFFER * bytes_per_frame;
-    const int MP3_BUFFER_SIZE = 8192;
-    
-    // Allocate buffers
-    void* wav_buffer = malloc(wav_buffer_size);
-    short int* pcm_buffer = (short int*)malloc(FRAMES_PER_BUFFER * header.num_channels * sizeof(short int));
-    unsigned char* mp3_buffer = (unsigned char*)malloc(MP3_BUFFER_SIZE);
-    
-    if (!wav_buffer || !pcm_buffer || !mp3_buffer) {
-        prnt_err("🔴 [CONVERSION] Failed to allocate buffers");
         free(wav_buffer);
+        free(float_meter_buffer);
         free(pcm_buffer);
         free(mp3_buffer);
-        lame_close(lame);
         fclose(wav_file);
         fclose(mp3_file);
         return -1;
     }
-    
+
+    if (fseek(wav_file, wav_header_byte_len, SEEK_SET) != 0) {
+        prnt_err("🔴 [CONVERSION] WAV seek failed before encode");
+        lame_close(lame);
+        free(wav_buffer);
+        free(float_meter_buffer);
+        free(pcm_buffer);
+        free(mp3_buffer);
+        fclose(wav_file);
+        fclose(mp3_file);
+        return -1;
+    }
+
     size_t total_samples_processed = 0;
     int read_frames = 0;
     int write_bytes = 0;
-    
-    // Convert WAV to MP3
+
     do {
-        // Read WAV data
-        size_t bytes_read = fread(wav_buffer, 1, wav_buffer_size, wav_file);
-        read_frames = (int)(bytes_read / bytes_per_frame);
-        
+        size_t bytes_read = fread(wav_buffer, 1, (size_t)wav_buffer_size, wav_file);
+        read_frames = (int)(bytes_read / (size_t)bytes_per_frame);
+
         if (read_frames == 0) {
-            // Flush remaining data
             write_bytes = lame_encode_flush(lame, mp3_buffer, MP3_BUFFER_SIZE);
         } else {
-            // Convert audio format to 16-bit signed int for LAME
             if (header.audio_format == 3 && header.bits_per_sample == 32) {
-                // IEEE float (32-bit) - what miniaudio outputs
                 float* float_samples = (float*)wav_buffer;
                 for (int i = 0; i < read_frames * header.num_channels; i++) {
-                    // Convert float (-1.0 to 1.0) to 16-bit signed int (-32768 to 32767)
-                    float sample = float_samples[i];
-                    if (sample > 1.0f) sample = 1.0f;
-                    if (sample < -1.0f) sample = -1.0f;
+                    float sample = float_samples[i] * final_gain;
+                    if (sample > 1.0f)
+                        sample = 1.0f;
+                    else if (sample < -1.0f)
+                        sample = -1.0f;
                     pcm_buffer[i] = (short int)(sample * 32767.0f);
                 }
             } else if (header.audio_format == 1 && header.bits_per_sample == 16) {
-                // Already 16-bit signed int - direct copy
-                memcpy(pcm_buffer, wav_buffer, read_frames * header.num_channels * sizeof(short int));
+                const int16_t* samps = (const int16_t*)wav_buffer;
+                for (int i = 0; i < read_frames * header.num_channels; i++) {
+                    float sample = ((float)samps[i]) * (1.0f / 32768.0f) * final_gain;
+                    if (sample > 1.0f)
+                        sample = 1.0f;
+                    else if (sample < -1.0f)
+                        sample = -1.0f;
+                    pcm_buffer[i] = (short int)(sample * 32767.0f);
+                }
             } else {
-                prnt_err("🔴 [CONVERSION] Unsupported WAV format: format=%d, bits=%d", 
+                prnt_err("🔴 [CONVERSION] Unsupported WAV format: format=%d, bits=%d",
                          header.audio_format, header.bits_per_sample);
                 break;
             }
-            
-            // Encode to MP3
+
             if (header.num_channels == 1) {
-                write_bytes = lame_encode_buffer(lame, pcm_buffer, NULL, read_frames, mp3_buffer, MP3_BUFFER_SIZE);
+                write_bytes =
+                    lame_encode_buffer(lame, pcm_buffer, NULL, read_frames, mp3_buffer, MP3_BUFFER_SIZE);
             } else {
-                write_bytes = lame_encode_buffer_interleaved(lame, pcm_buffer, read_frames, mp3_buffer, MP3_BUFFER_SIZE);
+                write_bytes = lame_encode_buffer_interleaved(
+                    lame, pcm_buffer, read_frames, mp3_buffer, MP3_BUFFER_SIZE);
             }
-            
+
             total_samples_processed += read_frames;
         }
-        
+
         if (write_bytes < 0) {
             prnt_err("🔴 [CONVERSION] Encoding error: %d", write_bytes);
             break;
         }
-        
+
         if (write_bytes > 0) {
             size_t written = fwrite(mp3_buffer, 1, (size_t)write_bytes, mp3_file);
             if (written != (size_t)write_bytes) {
@@ -230,37 +416,35 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
                 break;
             }
         }
-        
+
     } while (read_frames != 0);
-    
-    // Cleanup
+
     free(wav_buffer);
+    free(float_meter_buffer);
     free(pcm_buffer);
     free(mp3_buffer);
     lame_close(lame);
     fclose(wav_file);
     fclose(mp3_file);
-    
-    // Calculate duration
-    double duration_seconds = (double)total_samples_processed / header.sample_rate;
-    
+
+    double duration_seconds = (double)total_samples_processed / (double)header.sample_rate;
     prnt("✅ [CONVERSION] Conversion completed successfully");
-    prnt("📊 [CONVERSION] Processed %zu samples (%.2f seconds) at %d Hz", 
+    prnt("📊 [CONVERSION] Processed %zu samples (%.2f seconds) at %d Hz",
          total_samples_processed, duration_seconds, header.sample_rate);
-    
+
     return 0;
 }
 
 int conversion_get_file_size(const char* file_path) {
     if (!file_path) return -1;
-    
+
     FILE* file = fopen(file_path, "rb");
     if (!file) return -1;
-    
+
     fseek(file, 0, SEEK_END);
     long size = ftell(file);
     fclose(file);
-    
+
     return (int)size;
 }
 
@@ -277,4 +461,4 @@ void conversion_cleanup(void) {
         g_conversion_initialized = 0;
         prnt("✅ [CONVERSION] Cleanup completed");
     }
-} 
+}

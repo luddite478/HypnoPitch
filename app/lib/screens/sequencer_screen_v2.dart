@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +12,7 @@ import '../widgets/sequencer/v1/top_multitask_panel_widget.dart' as v1;
 import '../widgets/sequencer/v1/sequencer_body.dart';
 import '../widgets/sequencer/v1/value_control_overlay.dart';
 import '../widgets/pattern_recordings_overlay.dart';
+import '../widgets/sequencer_bottom_sheet.dart';
 import '../state/patterns_state.dart';
 import '../state/audio_player_state.dart';
 import '../utils/app_colors.dart';
@@ -73,6 +73,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       _sequencerBodyFlex + _editButtonsFlex + _multitaskPanelFlex;
   static const double _navDrawerCornerRadius = 6;
   static const double _navDrawerSideActionIconSize = 24;
+
   /// Fixed slot so Patterns / Library labels share one vertical text start line.
   static const double _navDrawerBottomIconSlotWidth = 40;
 
@@ -1432,6 +1433,19 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     return normalized;
   }
 
+  void _showSequencerSnackBar(
+    String message, {
+    Duration duration = const Duration(seconds: 3),
+  }) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: duration,
+      ),
+    );
+  }
+
   SnapshotService _buildSnapshotService() {
     return SnapshotService(
       tableState: _tableState,
@@ -1442,67 +1456,107 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     );
   }
 
+  Future<Uint8List> _buildProjectArchiveBytes() {
+    final patternName = _patternsStateRef?.activePattern?.name ?? 'Project';
+    return _buildSnapshotService().exportToArchiveBytes(
+      name: patternName,
+      description: 'Manual project export from sequencer drawer',
+    );
+  }
+
+  Future<void> _saveCurrentProjectArchive() async {
+    try {
+      final archiveBytes = await _buildProjectArchiveBytes();
+      if (!mounted) return;
+      await _saveProjectArchiveBytes(archiveBytes);
+    } catch (e) {
+      _showSequencerSnackBar('Failed to export project archive: $e');
+    }
+  }
+
+  Future<void> _shareCurrentProjectArchive({
+    required Rect sharePositionOrigin,
+  }) async {
+    final fileName = _suggestedProjectArchiveFileName();
+    final tempPath =
+        '${Directory.systemTemp.path}${Platform.pathSeparator}$fileName';
+    final file = File(tempPath);
+    try {
+      final archiveBytes = await _buildProjectArchiveBytes();
+      if (!mounted) return;
+      await file.writeAsBytes(archiveBytes);
+      await Share.shareXFiles(
+        [
+          XFile(
+            tempPath,
+            name: fileName,
+            mimeType: 'application/zip',
+          ),
+        ],
+        subject: 'HypnoPitch project',
+        text: 'HypnoPitch project',
+        sharePositionOrigin: sharePositionOrigin,
+      );
+      Future<void>.delayed(const Duration(seconds: 3), () async {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      });
+    } catch (e) {
+      _showSequencerSnackBar('Failed to share project: $e');
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _exportSnapshotFromNavMenu(BuildContext menuContext) async {
     Navigator.of(menuContext).pop();
-    try {
-      final patternName = _patternsStateRef?.activePattern?.name ?? 'Project';
-      final archiveBytes = await _buildSnapshotService().exportToArchiveBytes(
-        name: patternName,
-        description: 'Manual project export from sequencer drawer',
-      );
-      if (!mounted) return;
-
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) {
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.save_alt_outlined),
-                  title: const Text('Save to file'),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    if (!mounted) return;
-                    await _saveProjectArchiveBytes(archiveBytes);
-                  },
-                ),
-                Builder(
-                  builder: (tileContext) {
-                    return ListTile(
-                      leading: const Icon(Icons.share_outlined),
-                      title: const Text('Share'),
-                      onTap: () async {
-                        final box = tileContext.findRenderObject() as RenderBox?;
-                        final sharePositionOrigin = box == null
-                            ? const Rect.fromLTWH(0, 0, 100, 100)
-                            : box.localToGlobal(Offset.zero) & box.size;
-                        Navigator.of(sheetContext).pop();
-                        if (!mounted) return;
-                        await _shareProjectArchiveBytes(
-                          archiveBytes,
-                          sharePositionOrigin: sharePositionOrigin,
-                        );
-                      },
-                    );
-                  },
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to export project archive: $e'),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    }
+    await SequencerBottomSheet.show<void>(
+      context: context,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SequencerBottomSheet.sectionLabel('Portable project'),
+              ListTile(
+                leading: const Icon(Icons.save_alt_outlined),
+                title: const Text('Save to file'),
+                dense: true,
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  if (!mounted) return;
+                  await _saveCurrentProjectArchive();
+                },
+              ),
+              const Divider(
+                height: 1,
+                thickness: 0.5,
+                color: AppColors.sequencerBorder,
+              ),
+              ListTile(
+                leading: const Icon(Icons.share_outlined),
+                title: const Text('Share'),
+                dense: true,
+                onTap: () async {
+                  final RenderBox? box =
+                      sheetContext.findRenderObject() as RenderBox?;
+                  final sharePositionOrigin = box == null
+                      ? const Rect.fromLTWH(0, 0, 100, 100)
+                      : box.localToGlobal(Offset.zero) & box.size;
+                  Navigator.of(sheetContext).pop();
+                  if (!mounted) return;
+                  await _shareCurrentProjectArchive(
+                    sharePositionOrigin: sharePositionOrigin,
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _saveProjectArchiveBytes(Uint8List bytes) async {
@@ -1530,48 +1584,6 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
           duration: const Duration(seconds: 3),
         ),
       );
-    }
-  }
-
-  Future<void> _shareProjectArchiveBytes(
-    Uint8List bytes, {
-    required Rect sharePositionOrigin,
-  }) async {
-    final fileName = _suggestedProjectArchiveFileName();
-    final tempPath =
-        '${Directory.systemTemp.path}${Platform.pathSeparator}$fileName';
-    final file = File(tempPath);
-    try {
-      await file.writeAsBytes(bytes);
-      await Share.shareXFiles(
-        [
-          XFile(
-            tempPath,
-            name: fileName,
-            mimeType: 'application/zip',
-          ),
-        ],
-        subject: 'HypnoPitch project',
-        text: 'HypnoPitch project',
-        sharePositionOrigin: sharePositionOrigin,
-      );
-      // Share can return before the OS finishes copying the file (Android).
-      Future<void>.delayed(const Duration(seconds: 3), () async {
-        try {
-          if (await file.exists()) await file.delete();
-        } catch (_) {}
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to share project: $e'),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-      try {
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
     }
   }
 
@@ -1850,8 +1862,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                                 maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
                                           ],
@@ -1864,8 +1875,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                     child: InkWell(
                                       onTap: () {
                                         HapticFeedback.lightImpact();
-                                        _openLibraryFromNavMenu(
-                                            drawerContext);
+                                        _openLibraryFromNavMenu(drawerContext);
                                       },
                                       borderRadius: BorderRadius.circular(8),
                                       child: Padding(
@@ -1905,8 +1915,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                   fontWeight: FontWeight.w600,
                                                 ),
                                                 maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
                                           ],
@@ -2109,8 +2118,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                                 border: Border.all(
-                                                  color: AppColors
-                                                      .sequencerBorder,
+                                                  color:
+                                                      AppColors.sequencerBorder,
                                                   width: 0.5,
                                                 ),
                                               ),
@@ -2147,12 +2156,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                       },
                                                 child: Padding(
                                                   padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 8),
+                                                      .symmetric(horizontal: 8),
                                                   child: Center(
                                                     child: _buildSectionChain(
-                                                      tableState
-                                                          .sectionsCount,
+                                                      tableState.sectionsCount,
                                                       playbackState,
                                                       allActive: false,
                                                     ),
@@ -2288,14 +2295,12 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                     children: [
                                                       SizedBox(
                                                         width: perButtonWidth,
-                                                        height:
-                                                            perButtonHeight,
+                                                        height: perButtonHeight,
                                                         child:
                                                             _SequencerTapBlinkChild(
                                                           borderRadius:
                                                               BorderRadius
-                                                                  .circular(
-                                                                      2),
+                                                                  .circular(2),
                                                           onTap: appState
                                                                   .isTutorialRunning
                                                               ? null
@@ -2316,9 +2321,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   }
                                                                 },
                                                           child: Center(
-                                                            child:
-                                                                Transform
-                                                                    .rotate(
+                                                            child: Transform
+                                                                .rotate(
                                                               angle: 1.5708,
                                                               child: Icon(
                                                                 Icons.tune,
@@ -2332,8 +2336,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                       ),
                                                       SizedBox(
                                                         width: perButtonWidth,
-                                                        height:
-                                                            perButtonHeight,
+                                                        height: perButtonHeight,
                                                         child: Material(
                                                           color: Colors
                                                               .transparent,
@@ -2346,7 +2349,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               )) {
                                                                 return;
                                                               }
-                                                              HapticFeedback.lightImpact();
+                                                              HapticFeedback
+                                                                  .lightImpact();
                                                               if (isRecording ||
                                                                   isArmed) {
                                                                 appState
@@ -2400,12 +2404,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               alignment:
                                                                   Alignment
                                                                       .center,
-                                                              color:
-                                                                  isRecordButtonActive
-                                                                      ? AppColors
-                                                                          .sequencerPrimaryButton
-                                                                      : Colors
-                                                                          .transparent,
+                                                              color: isRecordButtonActive
+                                                                  ? AppColors
+                                                                      .sequencerPrimaryButton
+                                                                  : Colors
+                                                                      .transparent,
                                                               child:
                                                                   KeyedSubtree(
                                                                 key: appState
@@ -2413,12 +2416,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                 child: Icon(
                                                                   Icons.circle,
                                                                   size: 14,
-                                                                  color:
-                                                                      isRecordButtonActive
-                                                                          ? Colors
-                                                                              .white
-                                                                          : AppColors
-                                                                              .sequencerLightText,
+                                                                  color: isRecordButtonActive
+                                                                      ? Colors
+                                                                          .white
+                                                                      : AppColors
+                                                                          .sequencerLightText,
                                                                 ),
                                                               ),
                                                             ),
@@ -2427,8 +2429,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                       ),
                                                       SizedBox(
                                                         width: perButtonWidth,
-                                                        height:
-                                                            perButtonHeight,
+                                                        height: perButtonHeight,
                                                         child: Material(
                                                           color: Colors
                                                               .transparent,
@@ -2441,7 +2442,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               )) {
                                                                 return;
                                                               }
-                                                              HapticFeedback.lightImpact();
+                                                              HapticFeedback
+                                                                  .lightImpact();
                                                               if (isPlaying) {
                                                                 playbackState
                                                                     .stop();
@@ -2491,12 +2493,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                       : Icons
                                                                           .play_arrow,
                                                                   size: 20,
-                                                                  color:
-                                                                      isPlaying
-                                                                          ? Colors
-                                                                              .white
-                                                                          : AppColors
-                                                                              .sequencerLightText,
+                                                                  color: isPlaying
+                                                                      ? Colors
+                                                                          .white
+                                                                      : AppColors
+                                                                          .sequencerLightText,
                                                                 ),
                                                               ),
                                                             ),

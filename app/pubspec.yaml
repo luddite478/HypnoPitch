@@ -1,7 +1,7 @@
 description: HypnoPitch — pattern sequencer and audio app.
 environment:
   sdk: '>=3.4.4 <4.0.0'
-version: 1.1.6+34
+version: 1.1.7+35
 flutter:
   assets:
     - samples/Acoustic/
@@ -54,12 +54,15 @@ dependencies:
   share_plus: ^7.2.2
   shared_preferences: ^2.2.2
   just_audio: ^0.9.36
+  image_picker: ^1.1.2
   crypto: ^3.0.5
   wheel_chooser: ^1.1.2
   uuid: ^4.5.1
   permission_handler: ^11.3.1
   url_launcher: ^6.3.2
   archive: ^4.0.9
+  photo_manager: ^3.9.0
+  video_player: ^2.9.2
 name: hypnopitch
 publish_to: none
 dev_dependencies:

@@ -144,6 +144,9 @@ else
   echo "==> SKIP_VERSION_BUMP=1 — leaving pubspec version unchanged"
 fi
 
+echo "==> Prepare built-in sample manifest and Flutter assets"
+bash "$SCRIPT_DIR/scripts/prepare_samples.sh"
+
 if [[ "$RUN_GOOGLE" -eq 1 ]]; then
   echo "==> Google Play (Fastlane android build_prod)"
   ( cd "$SCRIPT_DIR/android" && bundle exec fastlane build_prod )

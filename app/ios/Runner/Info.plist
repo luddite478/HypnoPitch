@@ -32,10 +32,14 @@
 	<true/>
 	<key>NSDocumentPickerUsageDescription</key>
 	<string>This app needs access to files to select audio files for playback.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>This app uses the camera so you can capture photos or videos for shared music videos.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record your voice along with patterns to create audio tracks.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>This app may access your photo library when you choose images or media files to import.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>This app may add media to your photo library when you choose to save exported content.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>
