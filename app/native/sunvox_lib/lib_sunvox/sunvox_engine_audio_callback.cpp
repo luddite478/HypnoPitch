@@ -30,9 +30,18 @@ IN THE SOFTWARE.
 #include "sunvox_engine.h"
 
 // ===== REHORSED MODIFICATION: Use unified logging system =====
+#ifndef NATIVE_LOG_LEVEL
+#define NATIVE_LOG_LEVEL 1 // No informational logging in the realtime render path.
+#endif
 #include "../../../log.h"
 #undef LOG_TAG
 #define LOG_TAG "SUNVOX_ENGINE"
+#ifdef OS_IOS
+// Optional host observer; normal hosts need not supply this symbol.
+extern "C" void hypnopitch_mic_loop_boundary(int frame_offset) __attribute__((weak_import));
+extern "C" void hypnopitch_mic_pattern_boundary(int frame_offset, int pattern, int next_pattern) __attribute__((weak_import));
+#endif
+extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, int loop) __attribute__((weak));
 // ===== END MODIFICATION =====
 void sunvox_send_user_command( sunvox_user_cmd* cmd, sunvox_engine* s ) 
 {
@@ -2308,6 +2317,10 @@ static bool sunvox_render_piece_of_sound_level2(
 			    
 			    if( new_line_counter >= s->pats_info[ pnum ].x + s->pats[ pnum ]->lines )
 			    {
+#ifdef OS_IOS
+                                if( hypnopitch_mic_loop_boundary )
+                                    hypnopitch_mic_loop_boundary(s->level1_offset + ptr);
+#endif
 				// ===== REHORSED MODIFICATION: Pattern loop counting =====
 				
 				// Check if pattern has a loop limit (0 = infinite)
@@ -2359,7 +2372,14 @@ static bool sunvox_render_piece_of_sound_level2(
 				{
 				    s->single_pattern_play = s->next_single_pattern_play;
 				}
-				new_line_counter = s->pats_info[ s->single_pattern_play ].x;
+#ifdef OS_IOS
+                                if( hypnopitch_mic_pattern_boundary )
+                                    hypnopitch_mic_pattern_boundary(s->level1_offset + ptr, pnum, s->single_pattern_play);
+#endif
+				// At the end of the sequence single_pattern_play can become -1.
+                                // Keep the end position for the timeline's normal stop/wrap path.
+                                if( s->single_pattern_play >= 0 )
+                                    new_line_counter = s->pats_info[ s->single_pattern_play ].x;
 			    }
 			}
 		    }
@@ -2584,7 +2604,10 @@ static bool sunvox_render_piece_of_sound_level2(
 			int pat_ptr = ( s->line_counter - pat_info->x ) * pat->data_xsize;
 			for( int track = 0; track < pat->channels; track++ )
 			{
-			    sunvox_handle_command( ptr, &pat->data[ pat_ptr ], s->net, pat_num, track, s );
+                            const int repeat = (unsigned)pat_num < SUNVOX_MAX_PATTERN_LOOP_TRACKING ? s->pattern_current_loop[pat_num] : 0;
+                            if( !hypnopitch_cell_should_trigger ||
+                                hypnopitch_cell_should_trigger(pat_num, track, s->line_counter - pat_info->x, repeat) )
+			        sunvox_handle_command( ptr, &pat->data[ pat_ptr ], s->net, pat_num, track, s );
 			    pat_ptr++;
 			}
 			if( !s->playing ) break;

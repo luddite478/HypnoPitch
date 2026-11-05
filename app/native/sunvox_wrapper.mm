@@ -40,6 +40,7 @@ extern "C" {
 #define SUNVOX_CHANNELS 2                // Stereo
 #define SUNVOX_OUTPUT_MODULE 0           // Output module is always 0
 #define SUNVOX_BASE_NOTE 60              // Middle C (C4)
+#include "mic_song_capture.h"
 
 // Master bus: all layer sums feed this chain; tail connects to SUNVOX_OUTPUT_MODULE.
 #define MAX_MASTER_EFFECT_MODULES 8
@@ -90,8 +91,26 @@ static int g_master_return_amp = -1;
 static int g_master_final_amp = -1;
 static int g_layer_eq_mod[MAX_LAYERS_PER_SECTION];
 static int g_layer_post_eq_amp[MAX_LAYERS_PER_SECTION];
+static int g_layer_gain_mod[MAX_LAYERS_PER_SECTION];
+static int g_layer_distortion_mod[MAX_LAYERS_PER_SECTION];
+static int g_master_gain_mod = -1, g_master_distortion_mod = -1;
 static int g_song_mode = 0; // 0 = loop mode, 1 = song mode
 static int g_current_section = 0; // Current section for loop mode
+
+int sunvox_wrapper_section_for_pattern(int pattern) {
+    if (pattern < 0) return -1;
+    for (int section = 0; section < MAX_SECTIONS; ++section)
+        if (g_section_patterns[section] == pattern) return section;
+    return -1;
+}
+
+extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, int loop) {
+    if (!g_song_mode || loop == 0) return 1;
+    const int section = sunvox_wrapper_section_for_pattern(pattern);
+    if (section < 0) return 1;
+    const Cell* cell = table_get_cell(table_get_section_start_step(section) + line, track);
+    return !cell || mic_cell_should_trigger(true, cell->play_once != 0, loop);
+}
 static int g_updating_timeline = 0; // Recursion guard for update_timeline
 
 static int clamp_0_255(int v) {
@@ -197,8 +216,26 @@ static int sunvox_wrapper_is_cell_audible(int section, int col) {
     return 1;
 }
 
-// Create master effect modules and wire: per-layer sums -> EQ -> final amp -> output.
-// Call with slot locked. On failure returns -1 (caller should unlock and abort init).
+// Create a neutral gain/saturation pair. Call with the slot locked.
+static int create_drive_chain(const char* name, int* gain, int* distortion) {
+    char module_name[48];
+    snprintf(module_name, sizeof(module_name), "%sGain", name);
+    *gain = sv_new_module(SUNVOX_SLOT, "Amplifier", module_name, 90, 50, 0);
+    snprintf(module_name, sizeof(module_name), "%sDistortion", name);
+    *distortion = sv_new_module(SUNVOX_SLOT, "Distortion", module_name, 100, 50, 0);
+    if (*gain < 0 || *distortion < 0) return -1;
+    sv_set_module_ctl_value(SUNVOX_SLOT, *gain, 0, 256, 0);
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 0, 128, 0); // unity output
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 1, 9, 0); // saturation4
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 2, 0, 0); // neutral
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 3, 16, 0);
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 4, 44100, 0); // no rate reduction
+    sv_set_module_ctl_value(SUNVOX_SLOT, *distortion, 5, 0, 0);
+    return sv_connect_module(SUNVOX_SLOT, *gain, *distortion) < 0 ? -1 : 0;
+}
+
+// Master sums -> EQ -> gain -> distortion -> stop-fade amp -> output.
+// Call with the slot locked; failure aborts initialization.
 static int connect_master_effect_chain(void) {
     g_master_effect_module_count = 0;
 
@@ -225,7 +262,11 @@ static int connect_master_effect_chain(void) {
     g_master_effect_modules[g_master_effect_module_count++] = final_amp_mod;
     g_master_final_amp = final_amp_mod;
 
-    int result = sv_connect_module(SUNVOX_SLOT, eq_mod, final_amp_mod);
+    if (create_drive_chain("Master", &g_master_gain_mod, &g_master_distortion_mod) != 0) return -1;
+    g_master_effect_modules[g_master_effect_module_count++] = g_master_gain_mod;
+    g_master_effect_modules[g_master_effect_module_count++] = g_master_distortion_mod;
+    int result = sv_connect_module(SUNVOX_SLOT, eq_mod, g_master_gain_mod);
+    if (result >= 0) result = sv_connect_module(SUNVOX_SLOT, g_master_distortion_mod, final_amp_mod);
     if (result < 0) {
         prnt_err("❌ [SUNVOX] Failed to connect master EQ %d to final amp %d: %d", eq_mod, final_amp_mod, result);
         return -1;
@@ -300,6 +341,10 @@ static int connect_layer_reverb_graph(void) {
         g_layer_post_eq_amp[layer] = layer_vol;
         set_layer_volume_level(layer, 255);
 
+        char drive_name[24];
+        snprintf(drive_name, sizeof(drive_name), "L%d", layer);
+        if (create_drive_chain(drive_name, &g_layer_gain_mod[layer], &g_layer_distortion_mod[layer]) != 0) return -1;
+
         char send_name[32];
         snprintf(send_name, sizeof(send_name), "L%dSend", layer);
         int send_amp = sv_new_module(SUNVOX_SLOT, "Amplifier", send_name, 300, 120 + layer * 140, 0);
@@ -319,8 +364,9 @@ static int connect_layer_reverb_graph(void) {
             }
         }
 
-        // Layer EQ → per-layer volume → [master EQ (dry) and send_amp (wet tap)].
-        if (sv_connect_module(SUNVOX_SLOT, layer_eq, layer_vol) < 0 ||
+        // Layer EQ → gain → distortion → volume → [master EQ (dry), send (wet)].
+        if (sv_connect_module(SUNVOX_SLOT, layer_eq, g_layer_gain_mod[layer]) < 0 ||
+            sv_connect_module(SUNVOX_SLOT, g_layer_distortion_mod[layer], layer_vol) < 0 ||
             sv_connect_module(SUNVOX_SLOT, layer_vol, master_eq) < 0 ||
             sv_connect_module(SUNVOX_SLOT, layer_vol, send_amp) < 0) {
             prnt_err("❌ [SUNVOX] Failed to wire layer dry/wet taps L%d", layer);
@@ -361,9 +407,14 @@ int sunvox_wrapper_init(void) {
     // Initialize SunVox in OFFLINE mode (USER_AUDIO_CALLBACK)
     // This disables SunVox's built-in audio - we'll manage it ourselves via miniaudio
     // This prevents double audio consumption and enables clean recording
-    uint32_t flags = SV_INIT_FLAG_USER_AUDIO_CALLBACK | 
-                     SV_INIT_FLAG_AUDIO_FLOAT32 | 
-                     SV_INIT_FLAG_ONE_THREAD;
+    // Rendering, FFI edits and the polling/fade workers use different threads.
+    // ONE_THREAD disables the locks those callers rely on.
+    uint32_t flags = SV_INIT_FLAG_USER_AUDIO_CALLBACK |
+                     SV_INIT_FLAG_AUDIO_FLOAT32;
+#ifndef __APPLE__
+    // Other platforms still use their existing prebuilt library in this iOS demo.
+    flags |= SV_INIT_FLAG_ONE_THREAD;
+#endif
     
     int result = sv_init(NULL, SUNVOX_SAMPLE_RATE, SUNVOX_CHANNELS, flags);
     if (result < 0) {
@@ -436,10 +487,12 @@ int sunvox_wrapper_init(void) {
     g_master_reverb_mod = -1;
     g_master_return_amp = -1;
     g_master_final_amp = -1;
+    g_master_gain_mod = g_master_distortion_mod = -1;
     for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
         g_layer_send_amp[l] = -1;
         g_layer_eq_mod[l] = -1;
         g_layer_post_eq_amp[l] = -1;
+        g_layer_gain_mod[l] = g_layer_distortion_mod[l] = -1;
         for (int i = 0; i < MAX_SAMPLE_SLOTS; i++) {
             g_sampler_modules[l][i] = -1; // No module yet
         }
@@ -553,9 +606,11 @@ void sunvox_wrapper_cleanup(void) {
     g_master_reverb_mod = -1;
     g_master_return_amp = -1;
     g_master_final_amp = -1;
+    g_master_gain_mod = g_master_distortion_mod = -1;
     for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
         g_layer_eq_mod[l] = -1;
         g_layer_post_eq_amp[l] = -1;
+        g_layer_gain_mod[l] = g_layer_distortion_mod[l] = -1;
         g_layer_send_amp[l] = -1;
         for (int s = 0; s < MAX_SAMPLE_SLOTS; s++) {
             g_sampler_modules[l][s] = -1;
@@ -589,6 +644,28 @@ extern "C" void sunvox_wrapper_set_final_output_gain(float gain01) {
     int level = (int)(gain01 * 255.0f);
     sv_lock_slot(SUNVOX_SLOT);
     sv_set_module_ctl_value(SUNVOX_SLOT, g_master_final_amp, SV_AMP_CTL_VOL, clamp_0_255(level), 0);
+    sv_unlock_slot(SUNVOX_SLOT);
+}
+
+void sunvox_wrapper_set_master_drive(float gain_db, float distortion) {
+    if (!g_sunvox_initialized || g_master_gain_mod < 0 || g_master_distortion_mod < 0) return;
+    sv_lock_slot(SUNVOX_SLOT);
+    sv_set_module_ctl_value(SUNVOX_SLOT, g_master_gain_mod, 0, bus_gain_controller(gain_db), 0);
+    sv_set_module_ctl_value(SUNVOX_SLOT, g_master_distortion_mod, 2, bus_distortion_controller(distortion), 0);
+    sv_unlock_slot(SUNVOX_SLOT);
+}
+
+void sunvox_wrapper_apply_section_layer_drive(int section) {
+    if (!g_sunvox_initialized || section < 0 || section >= table_get_sections_count()) return;
+    const TableState* table = table_state_get_ptr();
+    sv_lock_slot(SUNVOX_SLOT);
+    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer) {
+        const BusDriveSettings drive = table->section_layer_drive[section][layer];
+        if (g_layer_gain_mod[layer] >= 0)
+            sv_set_module_ctl_value(SUNVOX_SLOT, g_layer_gain_mod[layer], 0, bus_gain_controller(drive.gain_db), 0);
+        if (g_layer_distortion_mod[layer] >= 0)
+            sv_set_module_ctl_value(SUNVOX_SLOT, g_layer_distortion_mod[layer], 2, bus_distortion_controller(drive.distortion), 0);
+    }
     sv_unlock_slot(SUNVOX_SLOT);
 }
 
@@ -646,9 +723,10 @@ void sunvox_wrapper_apply_section_layer_volume(int section_index) {
         set_layer_volume_level(layer, level);
     }
     sv_unlock_slot(SUNVOX_SLOT);
+    sunvox_wrapper_apply_section_layer_drive(section_index);
 }
 
-// Snap per-layer send / volume / EQ to the next section's table values. The
+// Snap per-layer send / volume / drive / EQ to the next section's table values. The
 // shared master Reverb is not touched (see `g_master_reverb_mod` comment), so
 // its tail rings through the switch undisturbed. No ramp: the new section's
 // first line must start on time — fading layer volume in from 0 is audible as
@@ -731,6 +809,20 @@ int sunvox_wrapper_load_sample(int sample_slot, const char* file_path) {
 }
 
 // Unload a sample from a SunVox sampler module
+int sunvox_wrapper_load_unused_sample(int sample_slot, const char* file_path) {
+    if (!g_sunvox_initialized || sample_slot < 0 || sample_slot >= MAX_SAMPLE_SLOTS - 1 ||
+        sample_bank_is_loaded(sample_slot)) return -1;
+    // Modules and graph were allocated at init. Each Sampler protects its own
+    // chunk loading with a mutex; rendering try-locks that *unused* module.
+    // Do not hold the global slot lock while decoding a WAV.
+    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer) {
+        int module = get_sampler_module_for_layer_slot(layer, sample_slot);
+        if (module < 0 || sv_sampler_load(SUNVOX_SLOT, module, file_path, -1) < 0) return -1;
+    }
+    int preview = get_preview_dry_sampler_for_slot(sample_slot);
+    return preview >= 0 ? sv_sampler_load(SUNVOX_SLOT, preview, file_path, -1) : -1;
+}
+
 void sunvox_wrapper_unload_sample(int sample_slot) {
     if (!g_sunvox_initialized) return;
     

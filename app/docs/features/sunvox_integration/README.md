@@ -37,7 +37,8 @@ For detailed information on specific features, please refer to the following doc
 - **[pitch.md](./pitch.md)**: Details the real-time pitch shifting system in SunVox (Sampler / note-based pitching).
 - **[recording.md](./recording.md)**: Describes the architecture for real-time audio recording to a WAV file.
 
-### 🎛️ Effects System (Future)
+### 🎛️ Effects System
+- **[gain_distortion.md](./gain_distortion.md)**: Implemented layer/master GAIN and DIST controls, native state, routing, persistence, and validation.
 - **[PER_CELL_EFFECTS_PLAN.md](./PER_CELL_EFFECTS_PLAN.md)**: Implementation sketch for reusable column voices, per-cell effect settings, shared reverb/delay sends and tails across sections.
 - **[effects_implementation_guide.md](./effects_implementation_guide.md)**: Comprehensive guide covering effect architectures (column-based chains vs presets), implementation details, and recommendations
 

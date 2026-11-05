@@ -33,6 +33,10 @@ final class NativePlaybackState extends ffi.Struct {
 
   @ffi.Int32()
   external int current_section_loop;
+  @ffi.Float()
+  external double master_gain_db;
+  @ffi.Float()
+  external double master_distortion;
 }
 
 // Native PlaybackRegion structure (if needed)
@@ -46,6 +50,12 @@ final class PlaybackRegion extends ffi.Struct {
 
 /// FFI bindings for native playback functions
 class PlaybackBindings {
+  late final playbackSetMasterDrive = NativeLibrary.instance.lookupFunction<
+      ffi.Void Function(ffi.Float, ffi.Float, ffi.Int32),
+      void Function(double, double, int)>('playback_set_master_drive');
+  late final playbackSetSectionLayerDrive = NativeLibrary.instance.lookupFunction<
+      ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float, ffi.Int32),
+      void Function(int, int, double, double, int)>('playback_set_section_layer_drive');
   PlaybackBindings() {
     final lib = NativeLibrary.instance;
 

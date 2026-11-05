@@ -22,6 +22,8 @@ void sunvox_wrapper_cleanup(void);
 // file_path: path to audio file
 // Returns 0 on success, negative on error
 int sunvox_wrapper_load_sample(int sample_slot, const char* file_path);
+// Worker-only: destination must have no cell references or live voices.
+int sunvox_wrapper_load_unused_sample(int sample_slot, const char* file_path);
 
 // Unload a sample from a SunVox sampler module
 void sunvox_wrapper_unload_sample(int sample_slot);
@@ -44,6 +46,7 @@ void sunvox_wrapper_sync_section(int section_index);
 // Sync single cell to SunVox pattern
 // Called when a single cell changes
 void sunvox_wrapper_sync_cell(int step, int col);
+int sunvox_wrapper_section_for_pattern(int pattern);
 
 // Set playback mode (updates timeline accordingly)
 // current_loop: which loop to use in loop mode (0 = first loop, 1 = second, etc.)
@@ -124,6 +127,8 @@ void sunvox_wrapper_set_master_eq_band(int band, int gain_0_512);
 // Tail gain at the end of master chain (0..1), after all FX and EQ.
 // Used for click-free transport stop fades.
 void sunvox_wrapper_set_final_output_gain(float gain01);
+void sunvox_wrapper_set_master_drive(float gain_db, float distortion);
+void sunvox_wrapper_apply_section_layer_drive(int section);
 
 // Debug: Dump all pattern information
 void sunvox_wrapper_debug_dump_patterns(const char* context);

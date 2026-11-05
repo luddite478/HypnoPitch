@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A0D10AEC202611040000000B /* ios_mic_nkf.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC202611040000000C /* ios_mic_nkf.mm */; };
+		A0D10AEC2026110400000009 /* ios_mic_vocals.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC202611040000000A /* ios_mic_vocals.mm */; };
+		A0D10AEC2026110400000007 /* ios_mic_dtln.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110400000008 /* ios_mic_dtln.mm */; };
+		A0D10AEC2026110400000001 /* ios_mic_echo_only.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110400000002 /* ios_mic_echo_only.mm */; };
+		A0D10AEC2026110400000003 /* LocalVQEAECFrontend.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110400000004 /* LocalVQEAECFrontend.cpp */; };
+		A0D10AEC2026110400000005 /* Accelerate.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110400000006 /* Accelerate.framework */; };
+		A0D10AEC2026110300000003 /* ios_mic_neural.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110300000004 /* ios_mic_neural.mm */; };
+		A0D10AEC2026110300000007 /* CoreML.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110300000008 /* CoreML.framework */; };
+		A0D10AEC2026110300000001 /* ios_mic_recording.mm in Sources */ = {isa = PBXBuildFile; fileRef = A0D10AEC2026110300000002 /* ios_mic_recording.mm */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -79,6 +88,16 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A0D10AEC202611040000000C /* ios_mic_nkf.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_nkf.mm; path = ../native/ios_mic_nkf.mm; sourceTree = "<group>"; };
+		A0D10AEC202611040000000A /* ios_mic_vocals.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_vocals.mm; path = ../native/ios_mic_vocals.mm; sourceTree = "<group>"; };
+		A0D10AEC2026110400000008 /* ios_mic_dtln.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_dtln.mm; path = ../native/ios_mic_dtln.mm; sourceTree = "<group>"; };
+		A0D10AEC2026110400000002 /* ios_mic_echo_only.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_echo_only.mm; path = ../native/ios_mic_echo_only.mm; sourceTree = "<group>"; };
+		A0D10AEC2026110400000004 /* LocalVQEAECFrontend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = LocalVQEAECFrontend.cpp; path = ../native/third_party/localvqe_aec/LocalVQEAECFrontend.cpp; sourceTree = "<group>"; };
+		A0D10AEC2026110400000006 /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
+		A0D10AEC2026110300000004 /* ios_mic_neural.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_neural.mm; path = ../native/ios_mic_neural.mm; sourceTree = "<group>"; };
+		A0D10AEC2026110300000006 /* NeuralMicModels */ = {isa = PBXFileReference; lastKnownFileType = folder; path = NeuralMicModels; sourceTree = "<group>"; };
+		A0D10AEC2026110300000008 /* CoreML.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreML.framework; path = System/Library/Frameworks/CoreML.framework; sourceTree = SDKROOT; };
+		A0D10AEC2026110300000002 /* ios_mic_recording.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = ios_mic_recording.mm; path = ../native/ios_mic_recording.mm; sourceTree = "<group>"; };
 		0CC849E078AD7C896DE57656 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		123AF50FDB79E098493413AD /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -159,6 +178,8 @@
 				55433E372DF4041800D2AA40 /* AudioToolbox.framework in Frameworks */,
 				55433E352DF4040A00D2AA40 /* CoreAudio.framework in Frameworks */,
 				55433E3F2DF40A7F00D2AA40 /* AVFoundation.framework in Frameworks */,
+				A0D10AEC2026110300000007 /* CoreML.framework in Frameworks */,
+				A0D10AEC2026110400000005 /* Accelerate.framework in Frameworks */,
 				ABEA471F108E7F3748C9D60E /* Pods_Runner.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -212,6 +233,14 @@
 			children = (
 				5571F8E82DF77A000025EF91 /* table.mm */,
 				5571F8EA2DF77A010025EF91 /* playback_sunvox.mm */,
+				A0D10AEC2026110300000002 /* ios_mic_recording.mm */,
+				A0D10AEC2026110300000004 /* ios_mic_neural.mm */,
+				A0D10AEC2026110400000002 /* ios_mic_echo_only.mm */,
+				A0D10AEC2026110400000008 /* ios_mic_dtln.mm */,
+				A0D10AEC202611040000000C /* ios_mic_nkf.mm */,
+				A0D10AEC202611040000000A /* ios_mic_vocals.mm */,
+				A0D10AEC2026110400000004 /* LocalVQEAECFrontend.cpp */,
+				A0D10AEC2026110300000006 /* NeuralMicModels */,
 				CAFE00002024010100000001 /* sunvox_wrapper.mm */,
 				CAFE00012024010100000002 /* sunvox_wrapper.h */,
 				BEEF00002DEFACED00000001 /* preview.mm */,
@@ -291,6 +320,8 @@
 				55433E362DF4041800D2AA40 /* AudioToolbox.framework */,
 				55433E342DF4040A00D2AA40 /* CoreAudio.framework */,
 				55433E3E2DF40A7F00D2AA40 /* AVFoundation.framework */,
+				A0D10AEC2026110300000008 /* CoreML.framework */,
+				A0D10AEC2026110400000006 /* Accelerate.framework */,
 				CAFE00042024010200000001 /* libsunvox.a */,
 				73E120A8D599DE8BD3ED5AE9 /* Pods_Runner.framework */,
 				0CC849E078AD7C896DE57656 /* Pods_RunnerTests.framework */,
@@ -330,6 +361,7 @@
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
+				A0D10AEC2026110500000001 /* Bundle Microphone Models */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				89995496396309C96A3B2871 /* [CP] Embed Pods Frameworks */,
@@ -405,6 +437,19 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A0D10AEC2026110500000001 /* Bundle Microphone Models */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Bundle Microphone Models";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/../tools/bundle_mic_models.py\" --output \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/NeuralMicModels\"";
+			showEnvVarsInLog = 0;
+		};
 		3B06AD1E1E4923F5004D2608 /* Thin Binary */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -547,6 +592,13 @@
 			files = (
 				5571F8E72DF77A000025EF91 /* table.mm in Sources */,
 				5571F8E92DF77A010025EF91 /* playback_sunvox.mm in Sources */,
+				A0D10AEC2026110300000001 /* ios_mic_recording.mm in Sources */,
+				A0D10AEC2026110300000003 /* ios_mic_neural.mm in Sources */,
+				A0D10AEC2026110400000001 /* ios_mic_echo_only.mm in Sources */,
+				A0D10AEC2026110400000007 /* ios_mic_dtln.mm in Sources */,
+				A0D10AEC202611040000000B /* ios_mic_nkf.mm in Sources */,
+				A0D10AEC2026110400000009 /* ios_mic_vocals.mm in Sources */,
+				A0D10AEC2026110400000003 /* LocalVQEAECFrontend.cpp in Sources */,
 				CAFE00012024010100000001 /* sunvox_wrapper.mm in Sources */,
 				BEEF00012DEFACED00000001 /* preview.mm in Sources */,
 				REC00012024120100000001 /* recording.mm in Sources */,

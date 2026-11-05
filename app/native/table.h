@@ -2,6 +2,7 @@
 #define TABLE_H
 
 #include <stdint.h>
+#include "bus_drive.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,6 +41,7 @@ typedef struct {
     int sample_slot;            // -1 = empty, 0..MAX_SAMPLE_SLOTS-1 = sample index
     CellSettings settings;      // audio settings
     int is_processing;          // 1 while preprocessing is queued for resolved pitch for this cell
+    int play_once;              // Song section recording: sustain through repeats without retriggering
 } Cell;
 
 // Section structure - each section can have different number of steps
@@ -88,6 +90,7 @@ typedef struct {
     Cell* table_ptr;                // &table[0][0]
     Section* sections_ptr;          // &sections[0]
     Layer* layers_ptr;              // &layers[0][0]
+    BusDriveSettings* layer_drive_ptr; // &section_layer_drive[0][0]
 
     // Canonical storage (arrays are static, pointers above reference these)
     Cell table[MAX_SEQUENCER_STEPS][MAX_SEQUENCER_COLS];
@@ -97,6 +100,7 @@ typedef struct {
     SectionLayerEq section_layer_eq[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
     // Per-section, per-layer output level after layer EQ (0..255; 255 = unity).
     uint8_t section_layer_volume[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
+    BusDriveSettings section_layer_drive[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
 } TableState;
 
 // Table management functions
@@ -108,6 +112,8 @@ Cell* table_get_cell(int step, int col);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void table_set_cell(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_cell_ex(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record, int play_once);
 
 // New: set only cell settings (volume/pitch/pan)
 __attribute__((visibility("default"))) __attribute__((used))
@@ -200,6 +206,9 @@ void table_set_section_layer_volume(int section, int layer, int level, int undo_
 
 __attribute__((visibility("default"))) __attribute__((used))
 int table_get_section_layer_volume(int section, int layer);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record);
 
 // Getters for table dimensions
 __attribute__((visibility("default"))) __attribute__((used))

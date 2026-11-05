@@ -16,6 +16,7 @@
 
 #ifdef __APPLE__
 #import <AVFoundation/AVFoundation.h>
+#include "ios_mic_recording.h"
 #endif
 
 // Include miniaudio for audio device (header only, NO implementation - that's in miniaudio_impl.mm)
@@ -137,6 +138,33 @@ static void audio_callback(ma_device* device, void* output, const void* input, m
     // pOutput contains pattern playback for speakers.
 }
 
+#ifdef __APPLE__
+static void stop_fade_cancel_and_restore_unity(void);
+int playback_suspend_device_for_mic(void) {
+    if (!g_initialized || g_sequencer_playing || recording_is_active()) return -1;
+    stop_fade_cancel_and_restore_unity();
+    sunvox_wrapper_stop();
+    if (g_audio_device_initialized) ma_device_stop(&g_audio_device);
+    return 0;
+}
+
+void playback_resume_device_after_mic(void) {
+    @autoreleasepool {
+        AVAudioSession* session = [AVAudioSession sharedInstance];
+        [session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault
+                    options:AVAudioSessionCategoryOptionMixWithOthers | AVAudioSessionCategoryOptionDefaultToSpeaker error:nil];
+        [session setActive:YES error:nil];
+    }
+    if (g_audio_device_initialized) ma_device_start(&g_audio_device);
+}
+
+void playback_render_voice(float* output, int frames) {
+    // Exactly one hardware callback owns SunVox while Mic test is enabled.
+    if (sv_audio_callback(output, frames, 0, sv_get_ticks()) < 0)
+        memset(output, 0, frames * 2 * sizeof(float));
+}
+#endif
+
 // Polling timer for state sync
 static pthread_t g_poll_thread;
 static int g_poll_thread_running = 0;
@@ -256,6 +284,8 @@ int playback_init(void) {
     g_playback_state.bpm = 120;
     g_current_step = -1;
     g_playback_state.song_mode = 0;
+    g_playback_state.master_gain_db = 0;
+    g_playback_state.master_distortion = 0;
     g_playback_state.current_section = 0;
     g_playback_state.current_section_loop = 0;
     g_playback_state.region_start = 0;
@@ -300,7 +330,8 @@ int playback_init(void) {
         AVAudioSession* session = [AVAudioSession sharedInstance];
         NSError* avErr = nil;
         [session setCategory:AVAudioSessionCategoryPlayAndRecord
-                 withOptions:AVAudioSessionCategoryOptionMixWithOthers |
+                        mode:AVAudioSessionModeDefault
+                     options:AVAudioSessionCategoryOptionMixWithOthers |
                              AVAudioSessionCategoryOptionDefaultToSpeaker
                        error:&avErr];
         if (avErr) {
@@ -387,6 +418,9 @@ int playback_init(void) {
 // Cleanup playback system
 void playback_cleanup(void) {
     if (!g_initialized) return;
+#ifdef __APPLE__
+    mic_recording_shutdown();
+#endif
     
     prnt("🧹 [PLAYBACK] Cleaning up playback system");
     
@@ -499,6 +533,9 @@ int playback_start(int bpm, int start_step) {
 
 // Stop sequencer playback
 void playback_stop(void) {
+#ifdef __APPLE__
+    mic_recording_stop();
+#endif
     prnt_debug("⏹️ [PLAYBACK STOP] === STOP CALLED ===");
     prnt_debug("⏹️ [PLAYBACK STOP] Stack trace would show caller (if available)");
     
@@ -777,6 +814,8 @@ void playback_apply_state(const PlaybackState* state) {
     g_playback_state.song_mode = state->song_mode;
     g_playback_state.current_section = state->current_section;
     g_playback_state.current_section_loop = state->current_section_loop;
+    g_playback_state.master_gain_db = bus_gain_db(state->master_gain_db);
+    g_playback_state.master_distortion = bus_distortion(state->master_distortion);
     for (int i = 0; i < MAX_SECTIONS; i++) {
         g_playback_state.sections_loops_num_storage[i] = state->sections_loops_num_storage[i];
     }
@@ -786,6 +825,8 @@ void playback_apply_state(const PlaybackState* state) {
     // Update SunVox settings
     sunvox_wrapper_set_bpm(g_playback_state.bpm);
     sunvox_wrapper_set_region(g_playback_state.region_start, g_playback_state.region_end);
+    sunvox_wrapper_set_master_drive(g_playback_state.master_gain_db, g_playback_state.master_distortion);
+    sunvox_wrapper_apply_section_layer_drive(g_playback_state.current_section);
 }
 
 // Dummy implementations for compatibility
@@ -938,6 +979,23 @@ float playback_get_section_layer_volume(int section, int layer) {
     if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return 1.0f;
     int vol = table_get_section_layer_volume(section, layer);
     return (float)vol / 255.0f;
+}
+
+void playback_set_master_drive(float gain_db, float distortion, int undo_record) {
+    if (!g_initialized) return;
+    state_write_begin();
+    g_playback_state.master_gain_db = bus_gain_db(gain_db);
+    g_playback_state.master_distortion = bus_distortion(distortion);
+    state_write_end();
+    sunvox_wrapper_set_master_drive(g_playback_state.master_gain_db, g_playback_state.master_distortion);
+    if (undo_record) UndoRedoManager_record();
+}
+
+void playback_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record) {
+    if (!g_initialized) return;
+    table_set_section_layer_drive(section, layer, gain_db, distortion, 0);
+    if (section == g_playback_state.current_section) sunvox_wrapper_apply_section_layer_drive(section);
+    if (undo_record) UndoRedoManager_record();
 }
 
 // Enhanced playback logging control (for debugging)

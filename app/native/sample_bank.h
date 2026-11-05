@@ -11,6 +11,11 @@ extern "C" {
 #define SAMPLE_MAX_NAME 128
 #define SAMPLE_MAX_ID   128
 
+// Mic demo: decode an unreferenced destination on a worker, then publish the
+// bounded metadata change on the audio thread before its first note.
+int sample_bank_prepare_mic_decoder(int slot, const char* path);
+void sample_bank_publish_mic(int slot, const char* path, const char* id);
+
 // Forward declarations
 struct ma_decoder;
 

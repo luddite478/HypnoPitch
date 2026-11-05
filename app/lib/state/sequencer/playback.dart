@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:math' as math;
 import 'dart:ffi' as ffi;
 import '../../ffi/playback_bindings.dart';
+import 'bus_drive.dart';
 import 'table.dart';
 import 'sync_profiling_helpers.dart';
 
@@ -68,6 +69,7 @@ import 'sync_profiling_helpers.dart';
 
 /// Simple data class to hold native state snapshot
 class _NativePlaybackState {
+  final BusDriveSettings masterDrive;
   final bool isPlaying;
   final int currentStep;
   final int bpm;
@@ -79,6 +81,7 @@ class _NativePlaybackState {
   final ffi.Pointer<ffi.Int32> sectionsLoopsNum;
 
   const _NativePlaybackState({
+    required this.masterDrive,
     required this.isPlaying,
     required this.currentStep,
     required this.bpm,
@@ -128,6 +131,8 @@ class PlaybackState extends ChangeNotifier {
   final ValueNotifier<bool> isPlayingNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<int> bpmNotifier = ValueNotifier<int>(120);
   final ValueNotifier<double> masterVolumeNotifier = ValueNotifier<double>(1.0);
+  final ValueNotifier<BusDriveSettings> masterDriveNotifier =
+      ValueNotifier(BusDriveSettings.neutral);
   final ValueNotifier<double> masterReverbWetNotifier =
       ValueNotifier<double>(0.0);
   final ValueNotifier<int> masterEqLowDbNotifier = ValueNotifier<int>(0);
@@ -171,6 +176,55 @@ class PlaybackState extends ChangeNotifier {
       debugPrint(
           '❌ [PLAYBACK_STATE] Failed to initialize playback system: $result');
     }
+  }
+
+  /// Read the native master bus settings with a bounded seqlock read.
+  BusDriveSettings getMasterDrive() {
+    final pointer = getPlaybackStatePtr();
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final first = pointer.ref.version;
+      if (first.isOdd) continue;
+      final value = BusDriveSettings.normalized(
+          pointer.ref.master_gain_db, pointer.ref.master_distortion);
+      if (first == pointer.ref.version) return value;
+    }
+    return masterDriveNotifier.value;
+  }
+
+  void setMasterDrive(BusDriveSettings drive, {bool undoRecord = false}) {
+    if (!_initialized) return;
+    final next = BusDriveSettings.normalized(drive.gainDb, drive.distortion);
+    _playback_ffi.playbackSetMasterDrive(
+        next.gainDb, next.distortion, undoRecord ? 1 : 0);
+  }
+
+  BusDriveSettings getSectionLayerDrive(int section, int layer) {
+    if (section < 0 ||
+        section >= _tableState.sectionsCount ||
+        layer < 0 ||
+        layer >= TableState.maxLayersPerSection)
+      return BusDriveSettings.neutral;
+    final pointer = _tableState.getTableStatePtr();
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final first = pointer.ref.version;
+      if (first.isOdd) continue;
+      final view = pointer.ref.layer_drive_ptr;
+      if (view == ffi.nullptr) return BusDriveSettings.neutral;
+      final value =
+          (view + section * TableState.maxLayersPerSection + layer).ref;
+      final result =
+          BusDriveSettings.normalized(value.gainDb, value.distortion);
+      if (first == pointer.ref.version) return result;
+    }
+    return BusDriveSettings.neutral;
+  }
+
+  void setSectionLayerDrive(int section, int layer, BusDriveSettings drive,
+      {bool undoRecord = false}) {
+    if (!_initialized) return;
+    final next = BusDriveSettings.normalized(drive.gainDb, drive.distortion);
+    _playback_ffi.playbackSetSectionLayerDrive(
+        section, layer, next.gainDb, next.distortion, undoRecord ? 1 : 0);
   }
 
   /// Start sequencer playback
@@ -488,6 +542,8 @@ class PlaybackState extends ChangeNotifier {
         continue;
       }
       nativePlaybackState = _NativePlaybackState(
+        masterDrive: BusDriveSettings.normalized(
+            ptr.ref.master_gain_db, ptr.ref.master_distortion),
         isPlaying: ptr.ref.is_playing != 0,
         currentStep: ptr.ref.current_step,
         bpm: ptr.ref.bpm,
@@ -516,6 +572,10 @@ class PlaybackState extends ChangeNotifier {
   /// Update local state and notifiers when native state changes
   void _updateStateFromNative(_NativePlaybackState nativePlaybackState) {
     bool anyChanged = false;
+    if (masterDriveNotifier.value != nativePlaybackState.masterDrive) {
+      masterDriveNotifier.value = nativePlaybackState.masterDrive;
+      anyChanged = true;
+    }
 
     // Check and update each property
     if (_currentStep != nativePlaybackState.currentStep) {
@@ -662,6 +722,7 @@ class PlaybackState extends ChangeNotifier {
     currentSectionLoopNotifier.dispose();
     currentSectionLoopsNumNotifier.dispose();
     masterVolumeNotifier.dispose();
+    masterDriveNotifier.dispose();
     masterReverbWetNotifier.dispose();
     masterEqLowDbNotifier.dispose();
     masterEqMidDbNotifier.dispose();

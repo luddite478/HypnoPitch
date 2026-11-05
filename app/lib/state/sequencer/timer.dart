@@ -7,6 +7,7 @@ import 'playback.dart';
 import 'sample_bank.dart';
 import 'undo_redo.dart';
 import 'sync_frequency_policy.dart';
+import 'mic_recording.dart';
 
 /// Ticker-based timer for efficient native state synchronization
 ///
@@ -19,6 +20,7 @@ class TimerState {
   final PlaybackState playbackState;
   final SampleBankState sampleBankState;
   final UndoRedoState undoRedoState;
+  final MicRecordingState? micRecordingState;
 
   bool _isRunning = false;
   int _frameCount = 0;
@@ -38,6 +40,7 @@ class TimerState {
     required this.playbackState,
     required this.sampleBankState,
     required this.undoRedoState,
+    this.micRecordingState,
   });
 
   void start() {
@@ -75,6 +78,10 @@ class TimerState {
       playbackState.syncPlaybackState();
       playbackWatch.stop();
       _playbackSyncMicros += playbackWatch.elapsedMicroseconds;
+
+      if ((_frameCount % _syncFrequencyPolicy.microphoneCadence) == 0) {
+        micRecordingState?.syncFromNative();
+      }
 
       if ((_frameCount % _syncFrequencyPolicy.tableCadence) == 0) {
         final tableWatch = Stopwatch()..start();

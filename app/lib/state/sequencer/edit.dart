@@ -439,6 +439,7 @@ class EditState extends ChangeNotifier {
           volume: cellData.volume,
           pitch: cellData.pitch,
           pan: cellData.pan,
+          playOnce: cellData.playOnce,
         ));
       }
     }
@@ -494,6 +495,7 @@ class EditState extends ChangeNotifier {
                 volume: clipData.volume,
                 pitch: clipData.pitch,
                 pan: clipData.pan,
+                playOnce: clipData.playOnce,
                 isProcessing: false)
             : const CellData(
                 sampleSlot: -1,
@@ -530,7 +532,7 @@ class EditState extends ChangeNotifier {
           if (clipData.sampleSlot != null) {
             _tableState.setCell(step, col, clipData.sampleSlot!,
                 clipData.volume, clipData.pitch,
-                pan: clipData.pan);
+                pan: clipData.pan, playOnce: clipData.playOnce);
           } else {
             _tableState.clearCell(step, col);
           }
@@ -636,6 +638,7 @@ class CellClipboardData {
   final double volume;
   final double pitch;
   final double pan;
+  final bool playOnce;
 
   const CellClipboardData({
     required this.relativeRow,
@@ -644,5 +647,6 @@ class CellClipboardData {
     required this.volume,
     required this.pitch,
     required this.pan,
+    this.playOnce = false,
   });
 }

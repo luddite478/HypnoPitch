@@ -23,6 +23,9 @@ final class Cell extends ffi.Struct {
 
   @ffi.Int32()
   external int is_processing;
+
+  @ffi.Int32()
+  external int play_once;
 }
 
 // Native Section structure matching C definition
@@ -41,6 +44,13 @@ final class Layer extends ffi.Struct {
 }
 
 // Native PublicTableState structure for seqlock pattern
+final class NativeBusDriveSettings extends ffi.Struct {
+  @ffi.Float()
+  external double gainDb;
+  @ffi.Float()
+  external double distortion;
+}
+
 final class NativeTableState extends ffi.Struct {
   @ffi.Uint32()
   external int version;
@@ -56,6 +66,7 @@ final class NativeTableState extends ffi.Struct {
   external ffi.Pointer<Cell> table_ptr;
   external ffi.Pointer<Section> sections_ptr;
   external ffi.Pointer<Layer> layers_ptr;
+  external ffi.Pointer<NativeBusDriveSettings> layer_drive_ptr;
 }
 
 /// Data holder for section updates (used for bulk section updates)
@@ -72,6 +83,7 @@ class CellData {
   final double pitch;
   final double pan;
   final bool isProcessing;
+  final bool playOnce;
 
   const CellData({
     required this.sampleSlot,
@@ -79,6 +91,7 @@ class CellData {
     required this.pitch,
     required this.pan,
     required this.isProcessing,
+    this.playOnce = false,
   });
 
   factory CellData.fromPointer(ffi.Pointer<Cell> cellPtr) {
@@ -99,6 +112,7 @@ class CellData {
       pitch: cell.settings.pitch,
       pan: cell.settings.pan,
       isProcessing: cell.is_processing != 0,
+      playOnce: cell.play_once != 0,
     );
   }
 
@@ -113,12 +127,13 @@ class CellData {
         other.volume == volume &&
         other.pitch == pitch &&
         other.pan == pan &&
-        other.isProcessing == isProcessing;
+        other.isProcessing == isProcessing &&
+        other.playOnce == playOnce;
   }
 
   @override
   int get hashCode {
-    return Object.hash(sampleSlot, volume, pitch, pan, isProcessing);
+    return Object.hash(sampleSlot, volume, pitch, pan, isProcessing, playOnce);
   }
 
   @override
@@ -147,9 +162,9 @@ class TableBindings {
     _tableSetCellPtr = lib.lookup<
         ffi.NativeFunction<
             ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Float,
-                ffi.Float, ffi.Float, ffi.Int32)>>('table_set_cell');
+                ffi.Float, ffi.Float, ffi.Int32, ffi.Int32)>>('table_set_cell_ex');
     tableSetCell = _tableSetCellPtr
-        .asFunction<void Function(int, int, int, double, double, double, int)>();
+        .asFunction<void Function(int, int, int, double, double, double, int, int)>();
     _tableSetCellSettingsPtr = lib.lookup<
         ffi.NativeFunction<
             ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float, ffi.Float,
@@ -368,8 +383,8 @@ class TableBindings {
   late final ffi.Pointer<
       ffi.NativeFunction<
           ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Float,
-              ffi.Float, ffi.Float, ffi.Int32)>> _tableSetCellPtr;
-  late final void Function(int, int, int, double, double, double, int) tableSetCell;
+              ffi.Float, ffi.Float, ffi.Int32, ffi.Int32)>> _tableSetCellPtr;
+  late final void Function(int, int, int, double, double, double, int, int) tableSetCell;
   late final ffi.Pointer<
           ffi.NativeFunction<
               ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float,

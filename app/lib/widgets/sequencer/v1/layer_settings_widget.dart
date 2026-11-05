@@ -13,6 +13,7 @@ import '../../../state/app_state.dart';
 import '../../../config/feature_flags.dart';
 import '../../../utils/app_colors.dart';
 import 'generic_slider.dart';
+import 'bus_drive_control.dart';
 import 'offset_controls_widget.dart';
 import 'sequencer_layer_label.dart';
 import 'wheel_select_widget.dart';
@@ -24,6 +25,8 @@ enum LayerSettingsBottomPanel {
   volume,
   eq,
   reverb,
+  gain,
+  distortion,
 }
 
 class LayerSettingsWidget extends StatefulWidget {
@@ -289,14 +292,6 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               onTap: () =>
                   onSelectBottomPanel(LayerSettingsBottomPanel.eq),
             ),
-            _buildMasterStyleHeaderButton(
-              label: 'RVB',
-              height: masterHeaderButtonHeight,
-              fontSize: masterHeaderButtonFontSize,
-              selected: bottomPanel == LayerSettingsBottomPanel.reverb,
-              onTap: () =>
-                  onSelectBottomPanel(LayerSettingsBottomPanel.reverb),
-            ),
             if (enableMicrophoneIntegration) ...[
               ..._buildMicHeaderWidgets(
                 buttonHeight: buttonHeight,
@@ -305,6 +300,28 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                 micState: micState,
               ),
             ],
+            _buildMasterStyleHeaderButton(
+              label: 'GAIN',
+              height: masterHeaderButtonHeight,
+              fontSize: masterHeaderButtonFontSize,
+              selected: bottomPanel == LayerSettingsBottomPanel.gain,
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.gain),
+            ),
+            _buildMasterStyleHeaderButton(
+              label: 'DIST',
+              height: masterHeaderButtonHeight,
+              fontSize: masterHeaderButtonFontSize,
+              selected: bottomPanel == LayerSettingsBottomPanel.distortion,
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.distortion),
+            ),
+            _buildMasterStyleHeaderButton(
+              label: 'RVB',
+              height: masterHeaderButtonHeight,
+              fontSize: masterHeaderButtonFontSize,
+              selected: bottomPanel == LayerSettingsBottomPanel.reverb,
+              onTap: () =>
+                  onSelectBottomPanel(LayerSettingsBottomPanel.reverb),
+            ),
           ],
         ),
       ),
@@ -686,6 +703,18 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     required LayerSettingsBottomPanel bottomPanel,
   }) {
     switch (bottomPanel) {
+      case LayerSettingsBottomPanel.gain:
+      case LayerSettingsBottomPanel.distortion:
+        final section = tableState.uiSelectedSection;
+        final layer = tableState.uiSelectedLayer;
+        return BusDriveControl(
+          gain: bottomPanel == LayerSettingsBottomPanel.gain,
+          settings: playbackState.getSectionLayerDrive(section, layer),
+          height: height,
+          contextLabel: 'Section ${section + 1} · L${layer + 1}',
+          onChanged: (value, commit) => playbackState.setSectionLayerDrive(
+              section, layer, value, undoRecord: commit),
+        );
       case LayerSettingsBottomPanel.volume:
         return _buildLayerVolumePanel(
           tableState: tableState,

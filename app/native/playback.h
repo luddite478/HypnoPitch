@@ -111,6 +111,8 @@ typedef struct {
     int* sections_loops_num;        // &sections_loops_num_storage[0]
     int current_section;            // current section being played
     int current_section_loop;       // current loop within section (0-based)
+    float master_gain_db;
+    float master_distortion;
 
     // Canonical storage
     int sections_loops_num_storage[MAX_SECTIONS];
@@ -139,6 +141,11 @@ void playback_set_region(int start, int end);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_set_mode(int song_mode);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_set_master_drive(float gain_db, float distortion, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record);
 
 // Section loops management
 __attribute__((visibility("default"))) __attribute__((used))

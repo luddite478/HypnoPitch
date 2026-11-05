@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../state/sequencer/bus_drive.dart';
 import 'package:flutter/material.dart'; // For Color class
 import '../sample_reference_resolver.dart';
 import '../../state/sequencer/table.dart';
@@ -546,6 +547,7 @@ class SnapshotImporter {
 
           // Set slot and settings
           _tableState.setCell(step, col, sampleSlot, volume, pitch,
+              playOnce: cellData['play_once'] == true,
               pan: pan,
               undoRecord: false);
           cellsImported++;
@@ -612,6 +614,7 @@ class SnapshotImporter {
 
       // Import master FX (v2 nested block preferred; legacy keys fallback).
       final masterFx = playbackData['master_fx'] as Map<String, dynamic>?;
+      _playbackState.setMasterDrive(BusDriveSettings.fromJson(masterFx?['drive']));
       final eqDb = masterFx?['eq_db'] as Map<String, dynamic>?;
       final volume01 = ((masterFx?['volume01'] ??
                   playbackData['master_volume01'] ??
@@ -724,6 +727,12 @@ class SnapshotImporter {
 
   bool _importLayerFxState(Map<String, dynamic> tableData) {
     try {
+      // Missing settings in an old project must not inherit the last project's drive.
+      for (var section = 0; section < _tableState.sectionsCount; section++) {
+        for (var layer = 0; layer < TableState.maxLayersPerSection; layer++) {
+          _playbackState.setSectionLayerDrive(section, layer, BusDriveSettings.neutral);
+        }
+      }
       final layerFx = tableData['layer_fx'] as Map<String, dynamic>?;
       if (layerFx == null) return true; // Optional block for backward compatibility.
 
@@ -745,6 +754,8 @@ class SnapshotImporter {
           }
           final layerValue = layerEntry.value as Map<String, dynamic>?;
           if (layerValue == null) continue;
+          _playbackState.setSectionLayerDrive(section, layer,
+              BusDriveSettings.fromJson(layerValue['drive']));
 
           final reverb = layerValue['reverb'] as Map<String, dynamic>?;
           final eqDb = layerValue['eq_db'] as Map<String, dynamic>?;

@@ -469,9 +469,10 @@ class TableState extends ChangeNotifier {
 
   /// CRUD operations (delegate to native and update UI)
   void setCell(int step, int col, int sampleSlot, double volume, double pitch,
-      {double pan = -1.0, bool undoRecord = true}) {
+      {double pan = -1.0, bool undoRecord = true, bool? playOnce}) {
     _table_ffi.tableSetCell(
-        step, col, sampleSlot, volume, pitch, pan, undoRecord ? 1 : 0);
+        step, col, sampleSlot, volume, pitch, pan, undoRecord ? 1 : 0,
+        playOnce == null ? -1 : (playOnce ? 1 : 0));
     // debugPrint('✏️ [TABLE_STATE] Set cell [$step, $col]: slot=$sampleSlot, vol=${volume.toStringAsFixed(2)}');
   }
 
@@ -566,7 +567,7 @@ class TableState extends ChangeNotifier {
     if (nextPan >= 0.0) nextPan = nextPan.clamp(0.0, 1.0);
 
     _table_ffi.tableSetCell(step, col, current.sample_slot, nextVolume,
-        nextPitch, nextPan, undoRecord ? 1 : 0);
+        nextPitch, nextPan, undoRecord ? 1 : 0, -1);
     debugPrint(
         '🎚️ [TABLE_STATE] Set cell settings [$step, $col]: vol=${nextVolume.toStringAsFixed(2)}, pitch=${nextPitch.toStringAsFixed(2)}, pan=${nextPan.toStringAsFixed(2)}');
   }
@@ -614,7 +615,7 @@ class TableState extends ChangeNotifier {
         final isLast = (r == numRows - 1) && (c == _maxCols - 1);
         _table_ffi.tableSetCell(
             step, c, cell.sampleSlot, cell.volume, cell.pitch, cell.pan,
-            isLast ? 1 : 0);
+            isLast ? 1 : 0, cell.playOnce ? 1 : 0);
       }
     }
     debugPrint(
@@ -851,7 +852,8 @@ class TableState extends ChangeNotifier {
             current.volume == cell.settings.volume &&
             current.pitch == cell.settings.pitch &&
             current.pan == cell.settings.pan &&
-            current.isProcessing == (cell.is_processing != 0);
+            current.isProcessing == (cell.is_processing != 0) &&
+            current.playOnce == (cell.play_once != 0);
         if (!sameAsCurrent) {
           notifier.value = CellData.fromPointer(cellPtr);
         }
@@ -970,6 +972,7 @@ class TableState extends ChangeNotifier {
           setCell(targetStep, col, sourceCell.sample_slot,
               sourceCell.settings.volume, sourceCell.settings.pitch,
               pan: sourceCell.settings.pan,
+              playOnce: sourceCell.play_once != 0,
               undoRecord: false);
         } else {
           clearCell(targetStep, col, undoRecord: false);

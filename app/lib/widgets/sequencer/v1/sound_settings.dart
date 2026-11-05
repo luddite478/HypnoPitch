@@ -9,13 +9,18 @@ import '../../../state/sequencer/sample_bank.dart';
 import '../../../state/sequencer/sample_browser.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/sequencer/playback.dart';
+import '../../../state/sequencer/mic_recording.dart';
 import '../../../state/app_state.dart';
 import '../../../ffi/table_bindings.dart' show CellData;
 // musical notes handled elsewhere if needed
 import 'generic_slider.dart';
+import 'bus_drive_control.dart';
+import '../../../state/sequencer/bus_drive.dart';
 import '../../../state/sequencer/slider_overlay.dart';
 import 'wheel_select_widget.dart';
 import 'sample_selection_widget.dart';
+import 'microphone_sample_settings_overlay.dart';
+import 'microphone_recording_status.dart';
 import '../../tutorial_pulse_widget.dart';
 
 // Pitch conversion utilities
@@ -82,7 +87,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.cell,
       title: 'Cell Settings',
-      headerButtons: ['VOL', 'KEY', 'PAN'],
+      headerButtons: ['VOL', 'PITCH', 'PAN'],
       closeAction: _noop,
       noDataMessage: 'Tap a cell with a sample to configure',
       noDataIcon: Icons.grid_off,
@@ -94,7 +99,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.sample,
       title: 'Sample Settings',
-      headerButtons: ['VOL', 'KEY'],
+      headerButtons: ['VOL', 'PITCH'],
       closeAction: _noop,
       noDataMessage: 'Select a sample to configure',
       noDataIcon: Icons.music_off,
@@ -106,7 +111,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.master,
       title: 'Master Settings',
-      headerButtons: ['VOL', 'BPM', 'EQ', 'RVB'],
+      headerButtons: ['VOL', 'BPM', 'EQ', 'GAIN', 'DIST', 'RVB'],
       closeAction: _noop,
       noDataMessage: 'Master controls not available',
       noDataIcon: Icons.settings,
@@ -180,6 +185,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // Optional: the microphone-to-cell engine is currently available on iOS.
+    final mic = widget.type == SettingsType.cell
+        ? context.watch<MicRecordingState?>()
+        : null;
     return Consumer4<TableState, SampleBankState, EditState, PlaybackState>(
       builder: (context, tableState, sampleBankState, editState, playbackState,
           child) {
@@ -248,7 +257,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                             editState,
                             playbackState,
                             currentIndex,
-                            allSimilarCells);
+                            allSimilarCells,
+                            mic);
                       },
                     ),
                   ),
@@ -261,6 +271,14 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     flex: (_sliderTileHeightPercent * 100).round(),
                     child: () {
                       if (widget.type == SettingsType.cell) {
+                        if (mic != null &&
+                            mic.microphoneMode &&
+                            editState.selectedCells.length == 1 &&
+                            (_selectedControl == 'REC' ||
+                                mic.busy ||
+                                mic.phase == 8)) {
+                          return _buildMicrophoneStatus(mic);
+                        }
                         return (hasData && currentIndex != null)
                             ? _buildActiveControl(
                                 tableState,
@@ -594,9 +612,17 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       EditState editState,
       PlaybackState playbackState,
       int? currentIndex,
-      _AllSimilarCells? allSimilarCells) {
+      _AllSimilarCells? allSimilarCells,
+      MicRecordingState? mic) {
     final appState = context.watch<AppState>();
     final cellInfo = _resolveCellSelectionInfo(tableState, currentIndex);
+    final canUseMic = mic != null &&
+        cellInfo != null &&
+        editState.selectedCells.length == 1;
+    final micMode = canUseMic && mic.microphoneMode;
+    final headerButtons = micMode
+        ? const ['VOL', 'SETTINGS', 'PITCH', 'PAN']
+        : widget.headerButtons;
     return Align(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
@@ -625,25 +651,82 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
               Padding(
                 padding: const EdgeInsets.only(right: 8.0),
                 child: SizedBox(
-                  width: 132,
-                  child: _buildCellSampleSelectorButton(
-                    headerHeight: headerHeight,
-                    fontSize: labelFontSize,
-                    sampleBankState: sampleBankState,
-                    cellInfo: cellInfo,
-                    allSimilarCells: allSimilarCells,
+                  width: micMode ? 64 : 132,
+                  child: micMode
+                      ? _buildSettingsButton(
+                          'SAMPLE',
+                          false,
+                          headerHeight * 0.7,
+                          labelFontSize,
+                          false,
+                          mic.busy
+                              ? null
+                              : () {
+                                  mic.selectSampleMode();
+                                  setState(() => _selectedControl = 'VOL');
+                                })
+                      : _buildCellSampleSelectorButton(
+                          headerHeight: headerHeight,
+                          fontSize: labelFontSize,
+                          sampleBankState: sampleBankState,
+                          cellInfo: cellInfo,
+                          allSimilarCells: allSimilarCells,
+                        ),
+                ),
+              ),
+            if (canUseMic) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: SizedBox(
+                  width: 52,
+                  child: _buildSettingsButton(
+                    'MIC',
+                    micMode,
+                    headerHeight * 0.7,
+                    labelFontSize,
+                    false,
+                    mic.busy
+                        ? null
+                        : () {
+                            setState(() => _selectedControl = 'REC');
+                            if (!micMode) {
+                              unawaited(mic.selectMicrophoneMode());
+                            }
+                          },
                   ),
                 ),
               ),
+              if (micMode)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: SizedBox(
+                    width: 52,
+                    child: _buildSettingsButton(
+                      'REC',
+                      mic.armed || mic.recording,
+                      headerHeight * 0.7,
+                      labelFontSize,
+                      false,
+                      mic.busy
+                          ? null
+                          : () {
+                              setState(() => _selectedControl = 'REC');
+                              mic.toggleArmed();
+                            },
+                      activeColor: Colors.redAccent,
+                    ),
+                  ),
+                ),
+            ],
             // Header buttons from the configuration
-            ...widget.headerButtons.map((buttonName) {
+            ...headerButtons.map((buttonName) {
               final shouldPulseButton =
                   widget.type == SettingsType.cell &&
                       appState.activeTutorialStep ==
                           TutorialStep.sequencerCellParamsHint &&
                       ((buttonName == 'VOL' &&
                               appState.showCellParamsVolumePointer) ||
-                          (buttonName == 'KEY' &&
+                          (buttonName == 'PITCH' &&
                               appState.showCellParamsKeyPointer));
               final tutorialButtonKey =
                   widget.type == SettingsType.cell &&
@@ -651,7 +734,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                               TutorialStep.sequencerCellParamsHint
                       ? (buttonName == 'VOL'
                           ? appState.cellParamsVolumeButtonTutorialKey
-                          : (buttonName == 'KEY'
+                          : (buttonName == 'PITCH'
                               ? appState.cellParamsKeyButtonTutorialKey
                               : null))
                       : null;
@@ -660,13 +743,17 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     right: 8.0), // Spacing between buttons
                 child: SizedBox(
                   key: tutorialButtonKey,
-                  width: 80, // Fixed width for each button
+                  width: micMode && buttonName != 'SETTINGS' ? 64 : 80,
                   child: _buildSettingsButton(
                       buttonName,
                       _selectedControl == buttonName,
                       headerHeight * 0.7,
                       labelFontSize,
                       shouldPulseButton, () {
+                    if (buttonName == 'SETTINGS' && mic != null) {
+                      _showMicrophoneSettings(mic, playbackState);
+                      return;
+                    }
                     setState(() {
                       _selectedControl = buttonName;
                     });
@@ -724,6 +811,51 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     );
   }
 
+  Widget _buildMicrophoneStatus(MicRecordingState mic) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([mic.levelNotifier, mic.secondsNotifier]),
+      builder: (context, _) {
+        final message = mic.calibrating
+            ? 'STAY QUIET · calibrating one loop · keep phone still'
+            : mic.recording
+                ? '${mic.model == 7 ? 'SING NOW · ' : ''}Recording ${mic.seconds.toStringAsFixed(1)}s · Stop to save'
+                : (mic.message ?? 'Press REC to arm, then Play to record');
+        return MicrophoneRecordingStatus(
+          message: message,
+          level: mic.level,
+          recording: mic.recording,
+          calibrating: mic.calibrating,
+        );
+      },
+    );
+  }
+
+  void _showMicrophoneSettings(MicRecordingState mic, PlaybackState playback) {
+    // Read the bundled profile once; progress polling only updates selection
+    // and whether changing it is allowed.
+    final availableModels = MicrophoneSampleSettingsOverlay.modelLabels.keys
+        .where(mic.isModelAvailable)
+        .toList();
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (_) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: mic),
+          ChangeNotifierProvider.value(value: playback),
+        ],
+        child: Consumer2<MicRecordingState, PlaybackState>(
+          builder: (_, mic, playback, __) => MicrophoneSampleSettingsOverlay(
+            model: mic.model,
+            availableModels: availableModels,
+            canChangeModel: !mic.busy && !playback.isPlaying,
+            onModelChanged: mic.setModel,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildActiveControl(
       TableState tableState,
       SampleBankState sampleBankState,
@@ -744,7 +876,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         case 'VOL':
           return _buildVolumeControl(tableState, sampleBankState, editState,
               index, height, padding, fontSize, allSimilarCells);
-        case 'KEY':
+        case 'PITCH':
           return _buildPitchControl(tableState, sampleBankState, editState,
               index, height, padding, fontSize, allSimilarCells);
         case 'PAN':
@@ -766,6 +898,18 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   Widget _buildMasterControl(PlaybackState sequencer, String controlType,
       double height, double padding, double fontSize) {
     switch (controlType) {
+      case 'GAIN':
+      case 'DIST':
+        return ValueListenableBuilder<BusDriveSettings>(
+          valueListenable: sequencer.masterDriveNotifier,
+          builder: (_, settings, __) => BusDriveControl(
+            gain: controlType == 'GAIN',
+            settings: settings,
+            height: height,
+            contextLabel: 'Master',
+            onChanged: (value, commit) => sequencer.setMasterDrive(value, undoRecord: commit),
+          ),
+        );
       case 'BPM':
         return _buildBPMControl(sequencer, height, padding, fontSize);
       case 'VOL':
@@ -1415,12 +1559,13 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       double height,
       double fontSize,
       bool pulseHighlight,
-      VoidCallback? onTap) {
+      VoidCallback? onTap,
+      {Color? activeColor}) {
     final button = Container(
       height: height,
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.sequencerAccent
+            ? activeColor ?? AppColors.sequencerAccent
             : AppColors.sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
@@ -1445,7 +1590,9 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           label,
           style: TextStyle(
             color: isSelected
-                ? AppColors.sequencerPageBackground
+                ? (activeColor == null
+                    ? AppColors.sequencerPageBackground
+                    : Colors.white)
                 : AppColors.sequencerText,
             fontSize: fontSize,
             fontWeight: FontWeight.w600,
@@ -1454,18 +1601,26 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         ),
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap == null
-          ? null
-          : () {
-              HapticFeedback.lightImpact();
-              onTap();
-            },
-      child: TutorialPulseWidget(
-        enabled: pulseHighlight,
-        borderRadius: BorderRadius.circular(2),
-        child: button,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      enabled: onTap != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                onTap();
+              },
+        child: Opacity(
+          opacity: onTap == null && !isSelected ? 0.5 : 1,
+          child: TutorialPulseWidget(
+            enabled: pulseHighlight,
+            borderRadius: BorderRadius.circular(2),
+            child: button,
+          ),
+        ),
       ),
     );
   }
@@ -1959,7 +2114,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             }
           },
           onChangeStart: () {
-            // No preview on start - let onPanChanged handle it, same as KEY.
+            // No preview on start - let onPanChanged handle it, same as PITCH.
           },
           onChangeEnd: () {
             playback.stopPreview();

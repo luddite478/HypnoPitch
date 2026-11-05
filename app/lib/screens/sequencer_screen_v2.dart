@@ -41,6 +41,8 @@ import '../services/snapshot/snapshot_table_validator.dart';
 import '../services/cache/working_state_cache_service.dart';
 import '../state/app_state.dart';
 import '../config/debug_flags.dart';
+import '../config/feature_flags.dart';
+import '../state/sequencer/mic_recording.dart';
 
 class SequencerScreenV2 extends StatefulWidget {
   final Map<String, dynamic>? initialSnapshot;
@@ -93,6 +95,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   late final SectionSettingsState _sectionSettingsState;
   late final SliderOverlayState _sliderOverlayState;
   late final UndoRedoState _undoRedoState;
+  MicRecordingState? _micRecording;
 
   // Start covered to avoid one-frame flicker before bootstrap begins.
   bool _isInitialLoading = true;
@@ -151,6 +154,15 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     _microphoneState = MicrophoneState();
     _recordingWaveformState = RecordingWaveformState();
     _editState = EditState(_tableState, _uiSelectionState);
+    if (Platform.isIOS && enableMicSampleRecording) {
+      _micRecording = MicRecordingState(
+        table: _tableState,
+        playback: _playbackState,
+        samples: _sampleBankState,
+        edit: _editState,
+        library: context.read<LibrarySamplesState>(),
+      );
+    }
     _sectionSettingsState = SectionSettingsState();
     _sliderOverlayState = SliderOverlayState();
 
@@ -166,6 +178,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
     // Initialize timer with dependencies
     _timerState = TimerState(
+      micRecordingState: _micRecording,
       tableState: _tableState,
       playbackState: _playbackState,
       sampleBankState: _sampleBankState,
@@ -293,6 +306,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _onBeforeActivePatternSwitch() async {
+    await _micRecording?.cancelAndWait();
     if (!_bootstrapComplete || _loadedPatternId == null || _suppressAutoSave) {
       return;
     }
@@ -910,6 +924,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       audioPlayer.stop();
     } catch (_) {}
 
+    _micRecording?.dispose();
     _timerState.dispose();
     _sampleBrowserState.dispose();
     _multitaskPanelState.dispose();
@@ -933,6 +948,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      if (state != AppLifecycleState.inactive) _micRecording?.suspend();
       // App going to background or being closed - force immediate save
       Log.d('App leaving foreground - forcing auto-save', 'SEQUENCER_V2');
       _autoSaveTimer?.cancel();
@@ -952,6 +968,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     final tutorialStep = appState.activeTutorialStep;
     return MultiProvider(
       providers: [
+        if (_micRecording != null) ChangeNotifierProvider.value(value: _micRecording!),
         ChangeNotifierProvider.value(value: _tableState),
         ChangeNotifierProvider.value(value: _playbackState),
         ChangeNotifierProvider.value(value: _sampleBankState),
@@ -975,7 +992,17 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
         body: Stack(
           children: [
             // Sequencer view only (thread view removed)
-            _buildSequencerView(),
+            if (_micRecording == null)
+              _buildSequencerView()
+            else
+              ListenableBuilder(
+                listenable: _micRecording!,
+                builder: (_, child) => AbsorbPointer(
+                  absorbing: _micRecording!.lockEditor,
+                  child: child,
+                ),
+                child: _buildSequencerView(),
+              ),
             // After bootstrap so grid anchors exist and Yes does not race load.
             if (appState.showTutorialPromptThisSession &&
                 tutorialStep == TutorialStep.none &&
@@ -989,10 +1016,16 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
               left: 0,
               right: 0,
               bottom: 0,
-              child: _buildFloatingPlaybackBar(
-                tutorialStep: tutorialStep,
-                appState: appState,
-              ),
+              child: _micRecording == null
+                  ? _buildFloatingPlaybackBar(
+                      tutorialStep: tutorialStep, appState: appState)
+                  : ListenableBuilder(
+                      listenable: _micRecording!,
+                      builder: (_, child) => AbsorbPointer(
+                          absorbing: _micRecording!.transportBlocked, child: child),
+                      child: _buildFloatingPlaybackBar(
+                          tutorialStep: tutorialStep, appState: appState),
+                    ),
             ),
 
             // Value slider dim over playback bar (must be above bar in z-order;
@@ -1996,9 +2029,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   child: const v1.MultitaskPanelWidget(),
                 ),
               ),
-              const SizedBox(
-                  height:
-                      _floatingPlaybackBarHeight), // Keep panel stacked above floating playback bar
+              const SizedBox(height: _floatingPlaybackBarHeight),
             ],
           ),
         ),
@@ -2349,6 +2380,18 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               )) {
                                                                 return;
                                                               }
+                                                              if (_micRecording
+                                                                      ?.enabled ==
+                                                                  true) {
+                                                                ScaffoldMessenger.of(
+                                                                        context)
+                                                                    .showSnackBar(
+                                                                  const SnackBar(
+                                                                      content: Text(
+                                                                          'Use REC in the cell panel to arm the microphone. Play records and Stop saves. Select SAMPLE while stopped to record a full mix.')),
+                                                                );
+                                                                return;
+                                                              }
                                                               HapticFeedback
                                                                   .lightImpact();
                                                               if (isRecording ||
@@ -2434,7 +2477,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                           color: Colors
                                                               .transparent,
                                                           child: InkWell(
-                                                            onTap: () {
+                                                            enableFeedback:
+                                                                _micRecording?.enabled != true,
+                                                            onTap: () async {
                                                               if (!appState
                                                                   .canInteractWithTutorialTarget(
                                                                 TutorialInteractionTarget
@@ -2442,16 +2487,31 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               )) {
                                                                 return;
                                                               }
-                                                              HapticFeedback
-                                                                  .lightImpact();
+                                                              // Mechanical feedback can reach the built-in mic.
+                                                              if (_micRecording
+                                                                      ?.enabled !=
+                                                                  true) {
+                                                                HapticFeedback
+                                                                    .lightImpact();
+                                                              }
                                                               if (isPlaying) {
                                                                 playbackState
                                                                     .stop();
                                                                 appState
                                                                     .markStopAction();
                                                               } else {
-                                                                playbackState
-                                                                    .start();
+                                                                if (_micRecording !=
+                                                                    null) {
+                                                                  final started =
+                                                                      await _micRecording!
+                                                                          .startPlayback();
+                                                                  if (!started) {
+                                                                    return;
+                                                                  }
+                                                                } else {
+                                                                  playbackState
+                                                                      .start();
+                                                                }
                                                                 appState
                                                                     .markPlayAction();
                                                                 appState

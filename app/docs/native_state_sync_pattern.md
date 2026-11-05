@@ -199,6 +199,31 @@ class TimerState {
 
 ## Implementation Steps
 
+### Microphone-to-cell integration
+
+The current microphone UI follows this pattern too:
+
+- `native/ios_mic_recording.h`: `MicRecordingNativeState` has the versioned FFI prefix,
+  borrowed path/error views and canonical callback/worker atomics in one module
+  object. A single worker publishes the coherent prefix while running; stopped
+  commands publish only when that worker is absent. Audio callbacks never wait
+  for the UI or acquire a UI-state writer lock.
+- `lib/ffi/mic_recording_bindings.dart`: mirrors the native prefix, caches its borrowed
+  pointer, groups reads into one bounded three-attempt seqlock read and owns the
+  command bindings. Dart does not free native state or its string views.
+- `lib/state/sequencer/mic_recording.dart`: holds the UI projection and library
+  publication workflow; level/elapsed-time `ValueNotifier`s update the status
+  controller independently. Broader listeners are notified only for changed
+  control/status fields.
+- `TimerState` invokes `syncFromNative()` using `SyncFrequencyPolicy`; microphone
+  state has no independent periodic UI poller. Capture cuts and Song section
+  boundaries are driven by native audio-clock markers, never by Flutter ticks.
+
+The older scalar native getters remain available to native diagnostic checks;
+the normal Flutter UI reads the struct prefix rather than polling those getters.
+Cancellation commands return a generation token, and the caller waits for that
+generation's non-cancelling state before switching projects or reusing buffers.
+
 ### Step 1: Define Native State
 ```c
 // In your_module.h

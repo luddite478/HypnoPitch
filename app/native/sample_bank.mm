@@ -30,6 +30,7 @@ static SampleBankState g_sample_bank_state;   // single source of truth
 static ma_decoder g_sample_decoders[MAX_SAMPLE_SLOTS];
 // During snapshot-apply we suppress expensive rescan/sync in setters.
 static int g_sample_bank_apply_mode = 0;
+static bool g_mic_decoder_prepared[MAX_SAMPLE_SLOTS] = {};
 
 static inline void state_write_begin() { g_sample_bank_state.version++; }
 static inline void state_write_end()   { g_sample_bank_state.version++; }
@@ -71,10 +72,35 @@ void sample_bank_init(void) {
     // Do not seed undo/redo baseline here; a single baseline is recorded after all modules init
 }
 
+int sample_bank_prepare_mic_decoder(int slot, const char* path) {
+    if (slot < 0 || slot >= MAX_SAMPLE_SLOTS - 1 || g_sample_bank_state.samples[slot].loaded) return -1;
+    if (g_mic_decoder_prepared[slot]) ma_decoder_uninit(&g_sample_decoders[slot]);
+    g_mic_decoder_prepared[slot] = false;
+    if (ma_decoder_init_file(path, NULL, &g_sample_decoders[slot]) != MA_SUCCESS) return -1;
+    g_mic_decoder_prepared[slot] = true;
+    return 0;
+}
+
+void sample_bank_publish_mic(int slot, const char* path, const char* id) {
+    state_write_begin();
+    Sample* sample = &g_sample_bank_state.samples[slot];
+    snprintf(sample->file_path, sizeof(sample->file_path), "%s", path);
+    snprintf(sample->sample_id, sizeof(sample->sample_id), "%s", id);
+    snprintf(sample->display_name, sizeof(sample->display_name), "Mic take");
+    sample->settings.volume = 1.f; sample->settings.pitch = 1.f;
+    sample->offset_frames = 0; sample->is_processing = 0; sample->loaded = 1;
+    g_mic_decoder_prepared[slot] = false; // Ownership passes to normal bank cleanup.
+    state_recompute_prefix();
+    state_write_end();
+}
+
 void sample_bank_cleanup(void) {
     for (int i = 0; i < MAX_SAMPLE_SLOTS; i++) {
         if (g_sample_bank_state.samples[i].loaded) {
             sample_bank_unload(i);
+        } else if (g_mic_decoder_prepared[i]) {
+            ma_decoder_uninit(&g_sample_decoders[i]);
+            g_mic_decoder_prepared[i] = false;
         }
     }
     prnt("🧹 [SAMPLE_BANK] Cleanup complete");
@@ -99,6 +125,10 @@ int sample_bank_load(int slot, const char* file_path) {
     }
 
     // Initialize decoder for this sample
+    if (g_mic_decoder_prepared[slot]) {
+        ma_decoder_uninit(&g_sample_decoders[slot]);
+        g_mic_decoder_prepared[slot] = false;
+    }
     ma_result result = ma_decoder_init_file(file_path, NULL, &g_sample_decoders[slot]);
     if (result != MA_SUCCESS) {
         prnt_err("❌ [SAMPLE_BANK] Failed to initialize decoder for %s: %d", file_path, result);

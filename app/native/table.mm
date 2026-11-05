@@ -70,6 +70,7 @@ static inline void table_set_cell_defaults(Cell* cell) {
     cell->settings.pitch = DEFAULT_CELL_PITCH;
     cell->settings.pan = DEFAULT_CELL_PAN;
     cell->is_processing = 0;
+    cell->play_once = 0;
 }
 
 static inline uint8_t clamp_u8(int v) {
@@ -153,6 +154,7 @@ void table_init(void) {
             g_table_state.section_layer_eq[s][l].mid_db = 0;
             g_table_state.section_layer_eq[s][l].high_db = 0;
             g_table_state.section_layer_volume[s][l] = 255;
+            g_table_state.section_layer_drive[s][l] = {0.f, 0.f};
         }
     }
 
@@ -162,6 +164,7 @@ void table_init(void) {
     g_table_state.table_ptr = &g_table_state.table[0][0];
     g_table_state.sections_ptr = &g_table_state.sections[0];
     g_table_state.layers_ptr = &g_table_state.layers[0][0];
+    g_table_state.layer_drive_ptr = &g_table_state.section_layer_drive[0][0];
     
     prnt("✅ [TABLE] Table initialized successfully");
 
@@ -180,6 +183,10 @@ Cell* table_get_cell(int step, int col) {
 
 // Set cell data and mark as changed
 void table_set_cell(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record) {
+    table_set_cell_ex(step, col, sample_slot, volume, pitch, pan, undo_record, -1);
+}
+
+void table_set_cell_ex(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record, int play_once) {
     Cell* cell = table_get_cell(step, col);
     if (!cell) return;
     
@@ -190,6 +197,8 @@ void table_set_cell(int step, int col, int sample_slot, float volume, float pitc
     }
     
     // Update cell
+    cell->play_once = play_once >= 0 ? (play_once != 0) :
+        (cell->sample_slot == sample_slot && sample_slot >= 0 ? cell->play_once : 0);
     cell->sample_slot = sample_slot;
     cell->settings.volume = volume;
     cell->settings.pitch = pitch;
@@ -248,6 +257,7 @@ void table_set_cell_sample_slot(int step, int col, int sample_slot, int undo_rec
         prnt_err("❌ [TABLE] Invalid sample_slot: %d", sample_slot);
         return;
     }
+    if (cell->sample_slot != sample_slot || sample_slot < 0) cell->play_once = 0;
     cell->sample_slot = sample_slot;
     table_mark_content_changed();
     prnt("🎵 [TABLE] Set sample slot [%d, %d]: slot=%d", step, col, sample_slot);
@@ -532,6 +542,7 @@ void table_append_section(int steps, int copy_from_section, int undo_record) {
         g_table_state.section_layer_eq[new_index][l].mid_db = 0;
         g_table_state.section_layer_eq[new_index][l].high_db = 0;
         g_table_state.section_layer_volume[new_index][l] = 255;
+        g_table_state.section_layer_drive[new_index][l] = {0.f, 0.f};
     }
 
     // Copy section-layer reverb from template section when requested.
@@ -540,6 +551,7 @@ void table_append_section(int steps, int copy_from_section, int undo_record) {
             g_table_state.section_layer_reverb[new_index][l] = g_table_state.section_layer_reverb[copy_from_section][l];
             g_table_state.section_layer_eq[new_index][l] = g_table_state.section_layer_eq[copy_from_section][l];
             g_table_state.section_layer_volume[new_index][l] = g_table_state.section_layer_volume[copy_from_section][l];
+            g_table_state.section_layer_drive[new_index][l] = g_table_state.section_layer_drive[copy_from_section][l];
         }
     }
 
@@ -638,6 +650,7 @@ void table_delete_section(int section_index, int undo_record) {
             g_table_state.section_layer_reverb[i][l] = g_table_state.section_layer_reverb[i + 1][l];
             g_table_state.section_layer_eq[i][l] = g_table_state.section_layer_eq[i + 1][l];
             g_table_state.section_layer_volume[i][l] = g_table_state.section_layer_volume[i + 1][l];
+            g_table_state.section_layer_drive[i][l] = g_table_state.section_layer_drive[i + 1][l];
         }
     }
     g_table_state.sections_count--;
@@ -653,6 +666,7 @@ void table_delete_section(int section_index, int undo_record) {
         g_table_state.section_layer_eq[g_table_state.sections_count][l].mid_db = 0;
         g_table_state.section_layer_eq[g_table_state.sections_count][l].high_db = 0;
         g_table_state.section_layer_volume[g_table_state.sections_count][l] = 255;
+        g_table_state.section_layer_drive[g_table_state.sections_count][l] = {0.f, 0.f};
     }
 
     state_write_end();
@@ -697,11 +711,13 @@ void table_reorder_section(int from_index, int to_index, int undo_record) {
     SectionLayerReverb moving_layer_reverb[MAX_LAYERS_PER_SECTION];
     SectionLayerEq moving_layer_eq[MAX_LAYERS_PER_SECTION];
     uint8_t moving_layer_volume[MAX_LAYERS_PER_SECTION];
+    BusDriveSettings moving_layer_drive[MAX_LAYERS_PER_SECTION];
     for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
         moving_layers[l] = g_table_state.layers[from_index][l];
         moving_layer_reverb[l] = g_table_state.section_layer_reverb[from_index][l];
         moving_layer_eq[l] = g_table_state.section_layer_eq[from_index][l];
         moving_layer_volume[l] = g_table_state.section_layer_volume[from_index][l];
+        moving_layer_drive[l] = g_table_state.section_layer_drive[from_index][l];
     }
 
     // Allocate temporary buffer for moving section's data
@@ -732,6 +748,7 @@ void table_reorder_section(int from_index, int to_index, int undo_record) {
                 g_table_state.section_layer_reverb[i][l] = g_table_state.section_layer_reverb[i + 1][l];
                 g_table_state.section_layer_eq[i][l] = g_table_state.section_layer_eq[i + 1][l];
                 g_table_state.section_layer_volume[i][l] = g_table_state.section_layer_volume[i + 1][l];
+                g_table_state.section_layer_drive[i][l] = g_table_state.section_layer_drive[i + 1][l];
             }
         }
         // Place moving section at to_index
@@ -741,6 +758,7 @@ void table_reorder_section(int from_index, int to_index, int undo_record) {
             g_table_state.section_layer_reverb[to_index][l] = moving_layer_reverb[l];
             g_table_state.section_layer_eq[to_index][l] = moving_layer_eq[l];
             g_table_state.section_layer_volume[to_index][l] = moving_layer_volume[l];
+            g_table_state.section_layer_drive[to_index][l] = moving_layer_drive[l];
         }
     } else {
         // Moving up: shift sections [to..from-1] down by one
@@ -751,6 +769,7 @@ void table_reorder_section(int from_index, int to_index, int undo_record) {
                 g_table_state.section_layer_reverb[i][l] = g_table_state.section_layer_reverb[i - 1][l];
                 g_table_state.section_layer_eq[i][l] = g_table_state.section_layer_eq[i - 1][l];
                 g_table_state.section_layer_volume[i][l] = g_table_state.section_layer_volume[i - 1][l];
+                g_table_state.section_layer_drive[i][l] = g_table_state.section_layer_drive[i - 1][l];
             }
         }
         // Place moving section at to_index
@@ -760,6 +779,7 @@ void table_reorder_section(int from_index, int to_index, int undo_record) {
             g_table_state.section_layer_reverb[to_index][l] = moving_layer_reverb[l];
             g_table_state.section_layer_eq[to_index][l] = moving_layer_eq[l];
             g_table_state.section_layer_volume[to_index][l] = moving_layer_volume[l];
+            g_table_state.section_layer_drive[to_index][l] = moving_layer_drive[l];
         }
     }
 
@@ -1057,6 +1077,15 @@ int table_get_section_layer_volume(int section, int layer) {
     return (int)g_table_state.section_layer_volume[section][layer];
 }
 
+void table_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record) {
+    if (section < 0 || section >= g_table_state.sections_count || layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
+    state_write_begin();
+    g_table_state.section_layer_drive[section][layer] = {bus_gain_db(gain_db), bus_distortion(distortion)};
+    state_write_end();
+    table_mark_content_changed();
+    if (undo_record) UndoRedoManager_record();
+}
+
 // Return pointer to unified state for Flutter FFI access
 const TableState* table_get_state_ptr(void) { return &g_table_state; }
 
@@ -1133,6 +1162,7 @@ void table_apply_state(const TableState* snap) {
             g_table_state.section_layer_reverb[s][l] = snap->section_layer_reverb[s][l];
             g_table_state.section_layer_eq[s][l] = snap->section_layer_eq[s][l];
             g_table_state.section_layer_volume[s][l] = snap->section_layer_volume[s][l];
+            g_table_state.section_layer_drive[s][l] = snap->section_layer_drive[s][l];
         }
     }
 

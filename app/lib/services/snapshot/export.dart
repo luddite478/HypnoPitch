@@ -149,6 +149,7 @@ class SnapshotExporter {
         final cell = cellPtr.ref;
         row.add({
           'sample_slot': cell.sample_slot,
+          if (cell.play_once != 0) 'play_once': true,
           'settings': {
             'volume': cell.settings.volume,
             'pitch': cell.settings.pitch,
@@ -197,6 +198,7 @@ class SnapshotExporter {
       for (int layer = 0; layer < TableState.maxLayersPerSection; layer++) {
         sectionLayers[layer.toString()] = {
           'volume01': _playbackState.getSectionLayerVolume(section, layer),
+          'drive': _playbackState.getSectionLayerDrive(section, layer).toJson(),
           'reverb': {
             'send01': _playbackState.getSectionLayerReverbSend(section, layer),
             'room01': _playbackState.getSectionLayerReverbRoom(section, layer),
@@ -270,6 +272,7 @@ class SnapshotExporter {
           'sections_loops_num': sectionsLoopsNum,
           // v2 extendable block: full master FX state.
           'master_fx': {
+            'drive': _playbackState.getMasterDrive().toJson(),
             'volume01': _playbackState.masterVolume,
             'reverb_wet01': _playbackState.masterReverbWet,
             'eq_db': {

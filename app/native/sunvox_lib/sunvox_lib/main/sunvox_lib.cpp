@@ -646,9 +646,17 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_get_1au
 #endif
 
 // NEW: Single pattern loop mode
+// Custom transport setters must participate in the host's render lock too.
+// Sundog's mutex is recursive, so callers may already hold sv_lock_slot().
+struct sv_host_edit_guard {
+    int slot;
+    sv_host_edit_guard(int value) : slot(value) { sv_lock_slot(slot); }
+    ~sv_host_edit_guard() { sv_unlock_slot(slot); }
+};
 SUNVOX_EXPORT int sv_set_pattern_loop( int slot, int pattern_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     SVLIB_LOG("🔧 [sv_set_pattern_loop] CALLED with pattern_num=%d (BEFORE: single_pattern=%d, next_single=%d)", 
@@ -687,6 +695,7 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_set_1pa
 SUNVOX_EXPORT int sv_set_pattern_loop_count( int slot, int pat_num, int loops )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate pattern number
@@ -708,6 +717,7 @@ SUNVOX_EXPORT int sv_set_pattern_loop_count( int slot, int pat_num, int loops )
 SUNVOX_EXPORT int sv_set_pattern_sequence( int slot, int* pattern_ids, int count )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate count
@@ -748,6 +758,7 @@ SUNVOX_EXPORT int sv_get_pattern_current_loop( int slot, int pat_num )
 SUNVOX_EXPORT int sv_set_pattern_current_loop( int slot, int pat_num, int loop_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate pattern number
@@ -780,6 +791,7 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_end_1of
 SUNVOX_EXPORT int sv_set_position( int slot, int line_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_set_position( line_num, g_sv[ slot ] );
     return 0;
 }
