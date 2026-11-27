@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../utils/app_colors.dart';
+import 'pattern_recording_preview.dart';
 
 class PatternPreviewWidget extends StatelessWidget {
   final dynamic project; // Can be Pattern or any object with an 'id' field
@@ -217,6 +217,8 @@ class PatternPreviewWidget extends StatelessWidget {
     }
     
     final sampleBankColors = getSampleBankColors(snapshotData);
+    final samples = (source['sample_bank'] as Map<String, dynamic>?)?['samples']
+        as List<dynamic>? ?? const [];
     
     // Use configurable max rows (see maxPatternRows constant above)
     // This allows easy experimentation with row count
@@ -343,7 +345,11 @@ class PatternPreviewWidget extends StatelessWidget {
                                     if (cellData != null) {
                                       final sampleSlot = cellData['sample_slot'] as int? ?? -1;
                                       if (sampleSlot >= 0 && sampleSlot < sampleBankColors.length) {
-                                        cellColor = sampleBankColors[sampleSlot];
+                                        final recording = sampleSlot < samples.length &&
+                                            samples[sampleSlot] is Map<String, dynamic> &&
+                                            samples[sampleSlot]['loaded'] != false &&
+                                            isPreviewRecording(samples[sampleSlot] as Map<String, dynamic>);
+                                        if (!recording) cellColor = sampleBankColors[sampleSlot];
                                       }
                                     }
                                   }
@@ -377,6 +383,19 @@ class PatternPreviewWidget extends StatelessWidget {
                         }),
                       ),
                   
+                  // Recording strips share the grid geometry and existing fades.
+                  Positioned.fill(
+                    child: PatternRecordingPreview(
+                      source: source,
+                      startStep: startStep,
+                      sectionSteps: numSteps,
+                      rows: rowsToShow,
+                      columns: columnsToShow,
+                      colors: sampleBankColors,
+                      layerBoundaries: layerBoundaries,
+                    ),
+                  ),
+
                   // Horizontal fade overlay - fill entire grid area
                   if (enablePatternFadeGradient && needsHorizontalFade)
                     Positioned.fill(

@@ -9,13 +9,21 @@ import '../../../state/sequencer/sample_bank.dart';
 import '../../../state/sequencer/sample_browser.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/sequencer/playback.dart';
+import '../../../state/sequencer/mic_recording.dart';
+import '../../../state/sequencer/mic_take.dart';
 import '../../../state/app_state.dart';
 import '../../../ffi/table_bindings.dart' show CellData;
 // musical notes handled elsewhere if needed
 import 'generic_slider.dart';
+import 'bus_drive_control.dart';
+import 'delay_control.dart';
+import '../../../state/sequencer/delay_settings.dart';
+import '../../../state/sequencer/bus_drive.dart';
 import '../../../state/sequencer/slider_overlay.dart';
 import 'wheel_select_widget.dart';
 import 'sample_selection_widget.dart';
+import 'microphone_sample_settings_overlay.dart';
+import 'microphone_recording_status.dart';
 import '../../tutorial_pulse_widget.dart';
 
 // Pitch conversion utilities
@@ -82,7 +90,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.cell,
       title: 'Cell Settings',
-      headerButtons: ['VOL', 'KEY', 'PAN'],
+      headerButtons: ['VOL', 'PITCH', 'PAN'],
       closeAction: _noop,
       noDataMessage: 'Tap a cell with a sample to configure',
       noDataIcon: Icons.grid_off,
@@ -94,7 +102,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.sample,
       title: 'Sample Settings',
-      headerButtons: ['VOL', 'KEY'],
+      headerButtons: ['VOL', 'PITCH'],
       closeAction: _noop,
       noDataMessage: 'Select a sample to configure',
       noDataIcon: Icons.music_off,
@@ -106,7 +114,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.master,
       title: 'Master Settings',
-      headerButtons: ['VOL', 'BPM', 'EQ', 'RVB'],
+      headerButtons: ['VOL', 'DIST', 'BPM', 'EQ', 'RVB', 'DLY'],
       closeAction: _noop,
       noDataMessage: 'Master controls not available',
       noDataIcon: Icons.settings,
@@ -135,12 +143,12 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   // Preview debounce (ms) for live sound during slider drag (single control point)
   static const int _previewDebounceMs = 40;
 
-  // Debounce timers for pitch changes
-  Timer? _cellPitchDebounceTimer;
-  Timer? _samplePitchDebounceTimer;
+  ({List<({int step, int col})> cells, double ratio})? _pendingCellPitch;
+  ({int slot, double ratio})? _pendingSamplePitch;
   // Processing timers to stop spinner heuristically
   Timer? _processingStopTimer; // fallback (kept in case polling misses)
   Timer? _processingPollTimer;
+
   /// Master EQ: 0 = Low, 1 = Mid, 2 = High (which band the wheel edits).
   int _masterEqBand = 0;
 
@@ -158,8 +166,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     if (widget.type == SettingsType.master) {
       _selectedControl =
           widget.headerButtons.isNotEmpty ? widget.headerButtons.first : 'BPM';
+    } else if (widget.type == SettingsType.cell &&
+        context.read<MicRecordingState?>()?.microphoneMode == true) {
+      _selectedControl = 'REC';
     } else {
       _selectedControl = 'VOL';
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SoundSettingsWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.type != widget.type &&
+        widget.type == SettingsType.cell &&
+        context.read<MicRecordingState?>()?.microphoneMode == true) {
+      _selectedControl = 'REC';
     }
   }
 
@@ -167,8 +188,6 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
 
   @override
   void dispose() {
-    _cellPitchDebounceTimer?.cancel();
-    _samplePitchDebounceTimer?.cancel();
     _processingStopTimer?.cancel();
     _processingPollTimer?.cancel();
     _sampleVolumeDebounceTimer?.cancel();
@@ -180,6 +199,15 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // Optional: the microphone-to-cell engine is currently available on iOS.
+    final mic = widget.type == SettingsType.cell
+        ? context.watch<MicRecordingState?>()
+        : null;
+    if (widget.type == SettingsType.cell &&
+        mic?.microphoneMode != true &&
+        (_selectedControl == 'REC' || _selectedControl == 'MODE')) {
+      _selectedControl = 'VOL';
+    }
     return Consumer4<TableState, SampleBankState, EditState, PlaybackState>(
       builder: (context, tableState, sampleBankState, editState, playbackState,
           child) {
@@ -248,7 +276,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                             editState,
                             playbackState,
                             currentIndex,
-                            allSimilarCells);
+                            allSimilarCells,
+                            mic);
                       },
                     ),
                   ),
@@ -261,6 +290,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     flex: (_sliderTileHeightPercent * 100).round(),
                     child: () {
                       if (widget.type == SettingsType.cell) {
+                        if (mic != null &&
+                            mic.microphoneMode &&
+                            mic.selectedColumn != null &&
+                            _selectedControl == 'MODE' &&
+                            !mic.busy) {
+                          return _buildMicrophoneModes(mic, playbackState);
+                        }
+                        if (mic != null &&
+                            mic.microphoneMode &&
+                            mic.selectedColumn != null &&
+                            (_selectedControl == 'REC' ||
+                                mic.busy ||
+                                mic.phase == 8)) {
+                          return _buildMicrophoneStatus(mic);
+                        }
                         return (hasData && currentIndex != null)
                             ? _buildActiveControl(
                                 tableState,
@@ -415,8 +459,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
 
     if (widget.type == SettingsType.cell && currentIndex != null) {
       if (allSimilarCells != null && allSimilarCells.sampleSlot == null) {
-        final groups = _aggregateSelectedCellsBySample(
-            tableState, allSimilarCells.cells);
+        final groups =
+            _aggregateSelectedCellsBySample(tableState, allSimilarCells.cells);
         final squareSize = (tileHeight * 0.4).clamp(5.0, 12.0);
         final chipStyle = TextStyle(
           color: AppColors.sequencerLightText,
@@ -535,8 +579,9 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         ),
       );
 
-      final bool canPreview =
-          cellData.isNotEmpty && cellData.sampleSlot >= 0;
+      final bool canPreview = cellData.isNotEmpty &&
+          cellData.sampleSlot >= 0 &&
+          context.read<MicRecordingState?>()?.busy != true;
       if (canPreview) {
         return Semantics(
           button: true,
@@ -544,12 +589,12 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _triggerCellLabelPreview(
-                  cell: cellData,
-                  sampleBank: sampleBankState,
-                  step: step,
-                  colAbs: colAbs,
-                  playback: playbackState,
-                ),
+              cell: cellData,
+              sampleBank: sampleBankState,
+              step: step,
+              colAbs: colAbs,
+              playback: playbackState,
+            ),
             child: labelTile,
           ),
         );
@@ -594,9 +639,22 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       EditState editState,
       PlaybackState playbackState,
       int? currentIndex,
-      _AllSimilarCells? allSimilarCells) {
+      _AllSimilarCells? allSimilarCells,
+      MicRecordingState? mic) {
     final appState = context.watch<AppState>();
     final cellInfo = _resolveCellSelectionInfo(tableState, currentIndex);
+    final canUseMic = mic != null &&
+        (mic.microphoneMode
+            ? mic.selectedColumn != null
+            : cellInfo != null &&
+                (editState.selectedCells.length == 1 ||
+                    editState.micLaneSelection != null ||
+                    editState.getSelectedBatchForSettings()?.cells.length ==
+                        1));
+    final micMode = canUseMic && mic.microphoneMode;
+    final headerButtons = micMode
+        ? const ['MODE', 'VOL', 'SETTINGS', 'PITCH', 'PAN']
+        : widget.headerButtons;
     return Align(
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
@@ -623,54 +681,179 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             if (widget.type == SettingsType.cell &&
                 (cellInfo != null || allSimilarCells != null))
               Padding(
-                padding: const EdgeInsets.only(right: 8.0),
-                child: SizedBox(
-                  width: 132,
-                  child: _buildCellSampleSelectorButton(
-                    headerHeight: headerHeight,
-                    fontSize: labelFontSize,
-                    sampleBankState: sampleBankState,
-                    cellInfo: cellInfo,
-                    allSimilarCells: allSimilarCells,
+                padding: const EdgeInsets.only(right: 8),
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (availableWidth * 0.02).clamp(4.0, 10.0),
+                    vertical: math.min(6.0, headerHeight * 0.1),
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.sequencerControlGroup,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: micMode
+                            ? 64
+                            : math.min(
+                                132.0, math.max(88.0, availableWidth * 0.34)),
+                        child: micMode
+                            ? _buildSettingsButton(
+                                'SAMPLE',
+                                false,
+                                headerHeight * 0.7,
+                                labelFontSize,
+                                false,
+                                mic.busy
+                                    ? null
+                                    : () {
+                                        mic.selectSampleMode();
+                                        setState(
+                                            () => _selectedControl = 'VOL');
+                                      },
+                                inactiveColor: AppColors.sequencerMajorControl,
+                                inactiveTextColor:
+                                    AppColors.sequencerMajorControlText,
+                                inactiveBorderColor:
+                                    AppColors.sequencerMajorControlBorder)
+                            : _buildCellSampleSelectorButton(
+                                headerHeight: headerHeight,
+                                fontSize: labelFontSize,
+                                sampleBankState: sampleBankState,
+                                cellInfo: cellInfo,
+                                allSimilarCells: allSimilarCells,
+                              ),
+                      ),
+                      if (canUseMic) ...[
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          width: 52,
+                          child: _buildSettingsButton(
+                            'MIC',
+                            micMode,
+                            headerHeight * 0.7,
+                            labelFontSize,
+                            false,
+                            mic.busy
+                                ? null
+                                : () {
+                                    setState(() => _selectedControl = 'REC');
+                                    if (!micMode) {
+                                      unawaited(mic.selectMicrophoneMode());
+                                    }
+                                  },
+                            activeColor: AppColors.sequencerActionIdle,
+                            activeTextColor: AppColors.sequencerActionIdleText,
+                            inactiveColor: AppColors.sequencerMajorControl,
+                            inactiveTextColor:
+                                AppColors.sequencerMajorControlText,
+                            inactiveBorderColor:
+                                AppColors.sequencerMajorControlBorder,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
+            if (canUseMic &&
+                !(widget.type == SettingsType.cell &&
+                    (cellInfo != null || allSimilarCells != null))) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: SizedBox(
+                  width: 52,
+                  child: _buildSettingsButton(
+                    'MIC',
+                    micMode,
+                    headerHeight * 0.7,
+                    labelFontSize,
+                    false,
+                    mic.busy
+                        ? null
+                        : () {
+                            setState(() => _selectedControl = 'REC');
+                            if (!micMode) {
+                              unawaited(mic.selectMicrophoneMode());
+                            }
+                          },
+                    activeColor: AppColors.sequencerActionIdle,
+                    activeTextColor: AppColors.sequencerActionIdleText,
+                    inactiveColor: AppColors.sequencerMajorControl,
+                    inactiveTextColor: AppColors.sequencerMajorControlText,
+                    inactiveBorderColor: AppColors.sequencerMajorControlBorder,
+                  ),
+                ),
+              ),
+            ],
+            if (canUseMic) ...[
+              if (micMode)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: SizedBox(
+                    width: 52,
+                    child: _buildSettingsButton(
+                      'REC',
+                      mic.armed || mic.recording,
+                      headerHeight * 0.7,
+                      labelFontSize,
+                      false,
+                      mic.busy && !mic.recording
+                          ? null
+                          : () {
+                              setState(() => _selectedControl = 'REC');
+                              mic.toggleArmed();
+                            },
+                      activeColor: mic.recording
+                          ? AppColors.sequencerRecordActive
+                          : AppColors.sequencerRecordArmed,
+                    ),
+                  ),
+                ),
+            ],
             // Header buttons from the configuration
-            ...widget.headerButtons.map((buttonName) {
-              final shouldPulseButton =
-                  widget.type == SettingsType.cell &&
+            ...headerButtons.map((buttonName) {
+              final shouldPulseButton = widget.type == SettingsType.cell &&
+                  appState.activeTutorialStep ==
+                      TutorialStep.sequencerCellParamsHint &&
+                  ((buttonName == 'VOL' &&
+                          appState.showCellParamsVolumePointer) ||
+                      (buttonName == 'PITCH' &&
+                          appState.showCellParamsKeyPointer));
+              final tutorialButtonKey = widget.type == SettingsType.cell &&
                       appState.activeTutorialStep ==
-                          TutorialStep.sequencerCellParamsHint &&
-                      ((buttonName == 'VOL' &&
-                              appState.showCellParamsVolumePointer) ||
-                          (buttonName == 'KEY' &&
-                              appState.showCellParamsKeyPointer));
-              final tutorialButtonKey =
-                  widget.type == SettingsType.cell &&
-                          appState.activeTutorialStep ==
-                              TutorialStep.sequencerCellParamsHint
-                      ? (buttonName == 'VOL'
-                          ? appState.cellParamsVolumeButtonTutorialKey
-                          : (buttonName == 'KEY'
-                              ? appState.cellParamsKeyButtonTutorialKey
-                              : null))
-                      : null;
+                          TutorialStep.sequencerCellParamsHint
+                  ? (buttonName == 'VOL'
+                      ? appState.cellParamsVolumeButtonTutorialKey
+                      : (buttonName == 'PITCH'
+                          ? appState.cellParamsKeyButtonTutorialKey
+                          : null))
+                  : null;
               return Padding(
                 padding: const EdgeInsets.only(
                     right: 8.0), // Spacing between buttons
                 child: SizedBox(
                   key: tutorialButtonKey,
-                  width: 80, // Fixed width for each button
+                  width: micMode && buttonName != 'SETTINGS' ? 64 : 80,
                   child: _buildSettingsButton(
                       buttonName,
                       _selectedControl == buttonName,
                       headerHeight * 0.7,
                       labelFontSize,
-                      shouldPulseButton, () {
-                    setState(() {
-                      _selectedControl = buttonName;
-                    });
-                  }),
+                      shouldPulseButton,
+                      micMode && mic.busy
+                          ? null
+                          : () {
+                              if (buttonName == 'SETTINGS' && mic != null) {
+                                _showMicrophoneSettings(mic, playbackState);
+                                return;
+                              }
+                              setState(() {
+                                _selectedControl = buttonName;
+                              });
+                            }),
                 ),
               );
             }).toList(),
@@ -724,6 +907,103 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     );
   }
 
+  Widget _buildMicrophoneStatus(MicRecordingState mic) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([mic.levelNotifier, mic.secondsNotifier]),
+      builder: (context, _) {
+        final message = mic.calibrating
+            ? 'STAY QUIET · calibrating one loop · keep phone still'
+            : mic.recording
+                ? '${mic.model == 7 ? 'SING NOW · ' : ''}Recording ${mic.seconds.toStringAsFixed(1)}s · Stop to save'
+                : (mic.message ?? 'Press REC to arm, then Play to record');
+        return MicrophoneRecordingStatus(
+          message: message,
+          level: mic.level,
+          recording: mic.recording,
+          calibrating: mic.calibrating,
+          processing: mic.phase >= 3 && mic.phase <= 6,
+          processingProgress: mic.phase == 3 && mic.processingProgress > 0
+              ? mic.processingProgress / 100
+              : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildMicrophoneModes(MicRecordingState mic, PlaybackState playback) {
+    final enabled = (!mic.busy || mic.recording) && !playback.songMode;
+    final selected = playback.songMode ? 2 : mic.loopMode;
+    return LayoutBuilder(builder: (context, constraints) {
+      final width =
+          math.min(100.0, math.max(0.0, (constraints.maxWidth - 16) / 3));
+      final height = math.min(32.0, constraints.maxHeight);
+      return Align(
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final mode in const {
+                2: 'Sub-tracks',
+                0: 'Overwrite',
+                1: 'Overdub'
+              }.entries) ...[
+                if (mode.key != 2) const SizedBox(width: 8),
+                SizedBox(
+                    width: width,
+                    child: Tooltip(
+                      message: playback.songMode
+                          ? 'Song recording uses Sub-tracks. Switch to Loop mode for Overwrite or Overdub.'
+                          : 'New recordings use the selected mode.',
+                      child: _buildSettingsButton(
+                          mode.value,
+                          selected == mode.key,
+                          height,
+                          12,
+                          false,
+                          enabled ? () => mic.setLoopMode(mode.key) : null,
+                          fitLabel: true),
+                    )),
+              ],
+            ],
+          ));
+    });
+  }
+
+  void _showMicrophoneSettings(MicRecordingState mic, PlaybackState playback) {
+    mic.refreshAudioRoutes();
+    // Read the bundled profile once; progress polling only updates selection
+    // and whether changing it is allowed.
+    final availableModels = MicrophoneSampleSettingsOverlay.modelLabels.keys
+        .where(mic.isModelAvailable)
+        .toList();
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (_) => MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: mic),
+          ChangeNotifierProvider.value(value: playback),
+        ],
+        child: Consumer2<MicRecordingState, PlaybackState>(
+          builder: (_, mic, playback, __) => MicrophoneSampleSettingsOverlay(
+            model: mic.model,
+            routeError: mic.phase == 8 ? mic.message : null,
+            availableModels: availableModels,
+            canChangeModel: !mic.busy && !playback.isPlaying,
+            onModelChanged: mic.setModel,
+            wiredInput: mic.wiredInput,
+            wiredOutput: mic.wiredOutput,
+            wiredInputAvailable: mic.wiredInputAvailable,
+            wiredOutputAvailable: mic.wiredOutputAvailable,
+            canChangeRoute: mic.canChangeRoute,
+            onInputChanged: (value) => mic.setAudioRoute(input: value),
+            onOutputChanged: (value) => mic.setAudioRoute(output: value),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildActiveControl(
       TableState tableState,
       SampleBankState sampleBankState,
@@ -744,7 +1024,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         case 'VOL':
           return _buildVolumeControl(tableState, sampleBankState, editState,
               index, height, padding, fontSize, allSimilarCells);
-        case 'KEY':
+        case 'PITCH':
           return _buildPitchControl(tableState, sampleBankState, editState,
               index, height, padding, fontSize, allSimilarCells);
         case 'PAN':
@@ -766,6 +1046,17 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   Widget _buildMasterControl(PlaybackState sequencer, String controlType,
       double height, double padding, double fontSize) {
     switch (controlType) {
+      case 'DIST':
+        return ValueListenableBuilder<BusDriveSettings>(
+          valueListenable: sequencer.masterDriveNotifier,
+          builder: (_, settings, __) => BusDriveControl(
+            settings: settings,
+            height: height,
+            contextLabel: 'Master',
+            onChanged: (value, commit) =>
+                sequencer.setMasterDrive(value, undoRecord: commit),
+          ),
+        );
       case 'BPM':
         return _buildBPMControl(sequencer, height, padding, fontSize);
       case 'VOL':
@@ -774,6 +1065,16 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         return _buildMasterReverbControl(sequencer, height, padding, fontSize);
       case 'EQ':
         return _buildMasterEqControl(sequencer, height, padding, fontSize);
+      case 'DLY':
+        return ValueListenableBuilder<DelaySettings>(
+          valueListenable: sequencer.masterDelayNotifier,
+          builder: (_, settings, __) => DelayControl(
+            settings: settings,
+            contextLabel: 'Master',
+            onChanged: (value, commit) =>
+                sequencer.setMasterDelay(value, undoRecord: commit),
+          ),
+        );
       // case 'COMP':
       //   return _buildPlaceholderControl('COMP', 'Compression settings', height, padding, fontSize);
       // case 'EQ':
@@ -823,8 +1124,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         builder: (context, vol, _) => GenericSlider(
           value: vol,
           min: 0.0,
-          max: 1.0,
-          divisions: 100,
+          max: 2.0,
+          divisions: 200,
           type: SliderType.volume,
           onChanged: (value) => sequencer.setMasterVolume(value),
           height: height,
@@ -879,7 +1180,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     );
   }
 
-  ValueNotifier<int> _masterEqNotifierForBand(PlaybackState sequencer, int band) {
+  ValueNotifier<int> _masterEqNotifierForBand(
+      PlaybackState sequencer, int band) {
     switch (band) {
       case 0:
         return sequencer.masterEqLowDbNotifier;
@@ -899,8 +1201,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
 
   static const List<String> _kMasterEqBandLabels = ['LOW', 'MID', 'HIGH'];
 
-  String _masterEqBandLabel(int band) =>
-      _kMasterEqBandLabels[band.clamp(0, 2)];
+  String _masterEqBandLabel(int band) => _kMasterEqBandLabels[band.clamp(0, 2)];
 
   void _cycleMasterEqBand(int delta) {
     setState(() {
@@ -1206,40 +1507,17 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                         Timer(const Duration(milliseconds: 200), () {
                       sampleBankState.setSampleSettings(index, volume: value);
                     });
-
-                    // Live preview: debounce and restart note
-                    final playback = context.read<PlaybackState>();
-                    _previewDebounceTimer?.cancel();
-                    _previewDebounceTimer =
-                        Timer(Duration(milliseconds: _previewDebounceMs), () {
-                      if (value <= 0.0) {
-                        playback.stopPreview();
-                        return;
-                      }
-                      final pitch =
-                          sampleBankState.getSamplePitchNotifier(index).value;
-                      playback.previewSampleSlot(index,
-                          pitchRatio: pitch, volume01: value);
-                    });
                   },
                   height: height,
                   sliderOverlay: context.read<SliderOverlayState>(),
-                  onChangeStart: (v) {
-                    // Immediate preview start on drag begin
-                    final playback = context.read<PlaybackState>();
-                    if (v <= 0.0) {
-                      playback.stopPreview();
-                      return;
-                    }
-                    final pitch =
-                        sampleBankState.getSamplePitchNotifier(index).value;
-                    playback.previewSampleSlot(index,
-                        pitchRatio: pitch, volume01: v);
+                  onChangeStart: (_) {
+                    _previewDebounceTimer?.cancel();
+                    context.read<PlaybackState>().stopPreview();
                   },
-                  onChangeEnd: (_) {
-                    // Stop sustaining when user ends interaction
-                    final playback = context.read<PlaybackState>();
-                    playback.stopPreview();
+                  onChangeEnd: (value) {
+                    _sampleVolumeDebounceTimer?.cancel();
+                    _sampleVolumeDebounceTimer = null;
+                    sampleBankState.setSampleSettings(index, volume: value);
                   },
                   contextLabel: 'Sample slot ${index + 1}',
                 ),
@@ -1295,34 +1573,47 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                       final ratio =
                           PitchConversion.semitonesToPitchRatio(newSemitones);
 
-                      // Debounce sample pitch commit
-                      _samplePitchDebounceTimer?.cancel();
-                      _samplePitchDebounceTimer =
-                          Timer(const Duration(milliseconds: 250), () {
-                        sampleBankState.setSampleSettings(index, pitch: ratio);
-                      });
+                      _pendingSamplePitch = (slot: index, ratio: ratio);
+                      sampleBankState.setSampleSettings(index,
+                          pitch: ratio, undoRecord: false);
 
-                      // Live preview: immediate restart of note with new pitch
+                      // Audition the default only when no inheriting voice is active.
                       final playback = context.read<PlaybackState>();
                       final vol =
                           sampleBankState.getSampleVolumeNotifier(index).value;
                       _previewDebounceTimer?.cancel();
+                      if (playback.isSampleSoundActive(index)) {
+                        playback.stopPreview();
+                        return;
+                      }
                       _previewDebounceTimer =
                           Timer(Duration(milliseconds: _previewDebounceMs), () {
+                        if (playback.isSampleSoundActive(index)) {
+                          playback.stopPreview();
+                          return;
+                        }
                         if (vol <= 0.0) {
                           playback.stopPreview();
                           return;
                         }
                         playback.previewSampleSlot(index,
-                            pitchRatio: ratio, volume01: vol);
+                            pitchRatio: ratio,
+                            volume01: vol,
+                            stopWhenActive: true);
                       });
                     },
                     onChangeStart: () {
-                      // No preview on start - let onSemitonesChanged handle it
-                      // This prevents double-sound (old pitch then new pitch)
+                      _previewDebounceTimer?.cancel();
+                      context.read<PlaybackState>().stopPreview();
                     },
                     onChangeEnd: () {
-                      // Stop preview when scrolling ends
+                      _previewDebounceTimer?.cancel();
+                      final pending = _pendingSamplePitch;
+                      _pendingSamplePitch = null;
+                      if (pending != null) {
+                        sampleBankState.setSampleSettings(pending.slot,
+                            pitch: pending.ratio);
+                      }
                       final playback = context.read<PlaybackState>();
                       playback.stopPreview();
                     },
@@ -1409,22 +1700,37 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     );
   }
 
-  Widget _buildSettingsButton(
-      String label,
-      bool isSelected,
-      double height,
-      double fontSize,
-      bool pulseHighlight,
-      VoidCallback? onTap) {
+  Widget _buildSettingsButton(String label, bool isSelected, double height,
+      double fontSize, bool pulseHighlight, VoidCallback? onTap,
+      {bool fitLabel = false,
+      Color? activeColor,
+      Color? activeTextColor,
+      Color? inactiveColor,
+      Color? inactiveTextColor,
+      Color? inactiveBorderColor}) {
+    final text = Text(label,
+        style: TextStyle(
+          color: isSelected
+              ? activeTextColor ??
+                  (activeColor == null
+                      ? AppColors.sequencerPageBackground
+                      : Colors.white)
+              : inactiveTextColor ?? AppColors.sequencerText,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.5,
+        ));
     final button = Container(
       height: height,
       decoration: BoxDecoration(
         color: isSelected
-            ? AppColors.sequencerAccent
-            : AppColors.sequencerSurfaceRaised,
+            ? activeColor ?? AppColors.sequencerAccent
+            : inactiveColor ?? AppColors.sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: !isSelected && inactiveBorderColor != null
+              ? inactiveBorderColor
+              : AppColors.sequencerBorder,
           width: 0.5,
         ),
         boxShadow: [
@@ -1441,31 +1747,33 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         ],
       ),
       child: Center(
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected
-                ? AppColors.sequencerPageBackground
-                : AppColors.sequencerText,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.5,
-          ),
-        ),
+        child: fitLabel
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: FittedBox(fit: BoxFit.scaleDown, child: text))
+            : text,
       ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap == null
-          ? null
-          : () {
-              HapticFeedback.lightImpact();
-              onTap();
-            },
-      child: TutorialPulseWidget(
-        enabled: pulseHighlight,
-        borderRadius: BorderRadius.circular(2),
-        child: button,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      enabled: onTap != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                onTap();
+              },
+        child: Opacity(
+          opacity: onTap == null && !isSelected ? 0.5 : 1,
+          child: TutorialPulseWidget(
+            enabled: pulseHighlight,
+            borderRadius: BorderRadius.circular(2),
+            child: button,
+          ),
+        ),
       ),
     );
   }
@@ -1499,15 +1807,22 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     _AllSimilarCells? allSimilarCells,
   }) {
     final appState = context.watch<AppState>();
-    final bool mixedBatchNoCommonSample = allSimilarCells != null &&
-        allSimilarCells.sampleSlot == null;
+    final bool mixedBatchNoCommonSample =
+        allSimilarCells != null && allSimilarCells.sampleSlot == null;
     final int slot = mixedBatchNoCommonSample
         ? -1
         : (allSimilarCells?.sampleSlot ?? cellInfo?.cellData.sampleSlot ?? -1);
     final bool hasSample = slot >= 0;
     String label = 'SELECT SAMPLE';
     if (hasSample) {
-      final slotName = sampleBankState.getSlotName(slot);
+      var slotName = sampleBankState.getSlotName(slot);
+      if (slotName != null &&
+          slotName.contains('%') &&
+          sampleBankState.getSampleData(slot).id?.startsWith('builtin.') ==
+              true) {
+        // Flutter asset keys can escape the filename used by the sample bank.
+        slotName = _decodeSampleAssetLabel(slotName);
+      }
       label = (slotName != null && slotName.trim().isNotEmpty)
           ? _formatCellSampleLabel(slotName)
           : 'SAMPLE ${slot + 1}';
@@ -1528,7 +1843,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         // Open browser in the current sample's folder when available.
         if (hasSample) {
           final slotPath = sampleBankState.getSlotPath(slot);
-          sampleBrowser.navigateToSamplePath(slotPath);
+          sampleBrowser.navigateToSamplePath(
+            slotPath,
+            sampleId: sampleBankState.getSampleData(slot).id,
+          );
         }
 
         if (allSimilarCells != null) {
@@ -1572,20 +1890,17 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         ).then((_) => sampleBrowser.hide());
       },
       child: Container(
-        key: appState.activeTutorialStep == TutorialStep.sequencerSelectSampleHint
+        key: appState.activeTutorialStep ==
+                TutorialStep.sequencerSelectSampleHint
             ? appState.selectSampleTutorialKey
             : null,
         height: headerHeight * 0.7,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: hasSample
-              ? AppColors.sequencerSurfaceRaised
-              : const Color(
-                  0xFFD3D3D3), // Light gray highlight for add-sample action
+          color: AppColors.sequencerActionIdle,
           borderRadius: BorderRadius.circular(2),
           border: Border.all(
-            color:
-                hasSample ? AppColors.sequencerBorder : const Color(0xFFBDBDBD),
+            color: AppColors.sequencerActionIdleBorder,
             width: 0.5,
           ),
           boxShadow: [
@@ -1607,8 +1922,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color:
-                  hasSample ? AppColors.sequencerText : const Color(0xFF3A3A3A),
+              color: AppColors.sequencerActionIdleText,
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -1628,6 +1942,16 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     );
     final normalized = withoutPrefix.trim();
     return normalized.isEmpty ? trimmed : normalized;
+  }
+
+  String _decodeSampleAssetLabel(String name) {
+    try {
+      return Uri.decodeComponent(name);
+    } on ArgumentError {
+      return name;
+    } on FormatException {
+      return name;
+    }
   }
 
   // Helpers
@@ -1660,9 +1984,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           sampleBankState.getSlotName(idx) != null;
       return _HasDataAndIndex(hasData: has, index: idx);
     } else if (type == SettingsType.cell) {
-      final selectedBatch = editState.isInSelectionMode
-          ? editState.getSelectedBatchForSettings()
-          : null;
+      final selectedBatch =
+          (editState.isInSelectionMode || editState.micLaneSelection != null)
+              ? editState.getSelectedBatchForSettings()
+              : null;
       if (selectedBatch != null) {
         // Use the selected anchor cell as slider reference for batch editing.
         final sectionStart =
@@ -1709,8 +2034,12 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         final playback = context.read<PlaybackState>();
         final sliderOverlay = context.read<SliderOverlayState>();
         final sampleBank = context.read<SampleBankState>();
-        final canEditVolume = batchVolumeEditable ||
-            (cell.isNotEmpty && cell.sampleSlot != -1);
+        final canEditVolume =
+            batchVolumeEditable || (cell.isNotEmpty && cell.sampleSlot != -1);
+        final isRecording =
+            context.read<EditState>().micLaneSelection != null ||
+                (cell.sampleSlot >= 0 &&
+                    sampleBank.getSampleData(cell.sampleSlot).micMode >= 0);
         double defaultVol = 1.0;
         if (cell.sampleSlot >= 0) {
           final sd = sampleBank.getSampleData(cell.sampleSlot);
@@ -1729,60 +2058,24 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
               appState.markCellVolumeAdjusted(value);
               appState.markSelectModeVolumeChanged(value);
               _cellVolumeDebounceTimer?.cancel();
-              _cellVolumeDebounceTimer =
-                  Timer(const Duration(milliseconds: 150), () {
-                tableState.setCellSettingsForCells(cellsList, volume: value);
-              });
-
-              // Live preview: debounce and restart note
-              _previewDebounceTimer?.cancel();
-              _previewDebounceTimer =
-                  Timer(Duration(milliseconds: _previewDebounceMs), () {
-                if (value <= 0.0) {
-                  playback.stopPreview();
-                  return;
-                }
-                // Resolve effective pitch from cell/sample for preview semantics
-                final sampleBank = context.read<SampleBankState>();
-                double defaultPitch = 1.0;
-                if (cell.sampleSlot >= 0) {
-                  final sd = sampleBank.getSampleData(cell.sampleSlot);
-                  defaultPitch = (sd.pitch > 0.0) ? sd.pitch : 1.0;
-                }
-                final effPitch = (cell.pitch < 0.0) ? defaultPitch : cell.pitch;
-                final effPan =
-                    (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
-                playback.previewCell(
-                    step: step,
-                    colAbs: colAbs,
-                    pitchRatio: effPitch,
-                    volume01: value,
-                    pan01: effPan);
-              });
+              if (isRecording) {
+                // A moving recording fader must reach the held voice now, not
+                // only after dragging stops. Commit one undo entry on release.
+                tableState.setCellSettingsForCells(cellsList,
+                    volume: value, undoRecord: false);
+              } else {
+                _cellVolumeDebounceTimer =
+                    Timer(const Duration(milliseconds: 150), () {
+                  tableState.setCellSettingsForCells(cellsList, volume: value);
+                });
+              }
             }
           },
           height: height,
           sliderOverlay: sliderOverlay,
-          onChangeStart: (v) {
-            if (v <= 0.0 || !canEditVolume) {
-              playback.stopPreview();
-              return;
-            }
-            final sampleBank = context.read<SampleBankState>();
-            double defaultPitch = 1.0;
-            if (cell.sampleSlot >= 0) {
-              final sd = sampleBank.getSampleData(cell.sampleSlot);
-              defaultPitch = (sd.pitch > 0.0) ? sd.pitch : 1.0;
-            }
-            final effPitch = (cell.pitch < 0.0) ? defaultPitch : cell.pitch;
-            final effPan =
-                (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
-            playback.previewCell(
-                step: step,
-                colAbs: colAbs,
-                pitchRatio: effPitch,
-                volume01: v,
-                pan01: effPan);
+          onChangeStart: (_) {
+            _previewDebounceTimer?.cancel();
+            playback.stopPreview();
           },
           onChangeEnd: (value) {
             // GenericSlider clears its transient thumb position on end; the table
@@ -1836,15 +2129,26 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                 final ratio =
                     PitchConversion.semitonesToPitchRatio(newSemitones);
 
-                // Debounce cell pitch commit
-                _cellPitchDebounceTimer?.cancel();
-                _cellPitchDebounceTimer =
-                    Timer(const Duration(milliseconds: 250), () {
-                  tableState.setCellSettingsForCells(cellsList, pitch: ratio);
-                });
+                final pitchCells = <({int step, int col})>{...cellsList};
+                if (sampleBank.getSampleData(cell.sampleSlot).micMode == 2 &&
+                    tableState.sectionsCount > 1) {
+                  for (final target in cellsList) {
+                    final anchors = micTakeAnchors(tableState, target.col);
+                    final anchor =
+                        anchors.where((a) => a.step == target.step).firstOrNull;
+                    if (anchor != null &&
+                        sampleBank.getSampleData(anchor.slot).micMode == 2) {
+                      pitchCells.addAll(linkedMicTake(anchors, anchor)
+                          .map((a) => (step: a.step, col: a.col)));
+                    }
+                  }
+                }
+                final targets = pitchCells.toList();
+                _pendingCellPitch = (cells: targets, ratio: ratio);
+                tableState.setCellSettingsForCells(targets,
+                    pitch: ratio, undoRecord: false);
 
-                // Live preview: immediate restart of note with new pitch
-                final sampleBank = context.read<SampleBankState>();
+                // Audition only when the selected voices are inactive.
                 // Resolve effective volume
                 double defaultVol = 1.0;
                 if (cell.sampleSlot >= 0) {
@@ -1856,8 +2160,18 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                 final effPan =
                     (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
                 _previewDebounceTimer?.cancel();
+                if (targets
+                    .any((c) => playback.isCellSoundActive(c.step, c.col))) {
+                  playback.stopPreview();
+                  return;
+                }
                 _previewDebounceTimer =
                     Timer(Duration(milliseconds: _previewDebounceMs), () {
+                  if (targets
+                      .any((c) => playback.isCellSoundActive(c.step, c.col))) {
+                    playback.stopPreview();
+                    return;
+                  }
                   if (effVol <= 0.0) {
                     playback.stopPreview();
                     return;
@@ -1867,16 +2181,24 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                       colAbs: colAbs,
                       pitchRatio: ratio,
                       volume01: effVol,
-                      pan01: effPan);
+                      pan01: effPan,
+                      stopWhenActive: true,
+                      activeCells: targets);
                 });
               }
             },
             onChangeStart: () {
-              // No preview on start - let onSemitonesChanged handle it
-              // This prevents double-sound (old pitch then new pitch)
+              _previewDebounceTimer?.cancel();
+              playback.stopPreview();
             },
             onChangeEnd: () {
-              // Stop preview when scrolling ends
+              _previewDebounceTimer?.cancel();
+              final pending = _pendingCellPitch;
+              _pendingCellPitch = null;
+              if (pending != null) {
+                tableState.setCellSettingsForCells(pending.cells,
+                    pitch: pending.ratio);
+              }
               playback.stopPreview();
             },
           );
@@ -1896,9 +2218,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       double height, _AllSimilarCells? allSimilarCells) {
     final visibleCols = tableState.getVisibleCols().length;
     final col = selectedCellIndex % visibleCols;
-    final step =
-        tableState.getSectionStartStep(tableState.uiSelectedSection) +
-            (selectedCellIndex ~/ visibleCols);
+    final step = tableState.getSectionStartStep(tableState.uiSelectedSection) +
+        (selectedCellIndex ~/ visibleCols);
     final colAbs =
         tableState.getLayerStartCol(tableState.uiSelectedLayer) + col;
     final cellNotifier = tableState.getCellNotifier(step, colAbs);
@@ -1911,8 +2232,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         final playback = context.read<PlaybackState>();
         final canEditPan =
             batchPanEditable || (cell.isNotEmpty && cell.sampleSlot != -1);
-        final double pan01 =
-            (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
+        final double pan01 = (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
         final int panSteps = ((pan01 - 0.5) * 200).round().clamp(-100, 100);
         return PanWheelWidget(
           panSteps: panSteps,
@@ -1959,7 +2279,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             }
           },
           onChangeStart: () {
-            // No preview on start - let onPanChanged handle it, same as KEY.
+            // No preview on start - let onPanChanged handle it, same as PITCH.
           },
           onChangeEnd: () {
             playback.stopPreview();
@@ -2014,7 +2334,7 @@ class _CellSampleBrowserDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
     final dialogWidth = screenSize.width * _kDialogWidthFactor;
-    final maxHeight = (screenSize.height * 0.85).clamp(400.0, 800.0);
+    final maxHeight = (screenSize.height * 0.85).clamp(0.0, 800.0);
     final sampleBrowser = context.read<SampleBrowserState>();
 
     return Dialog(
@@ -2046,16 +2366,19 @@ class _CellSampleBrowserDialog extends StatelessWidget {
                     Icon(Icons.library_music,
                         color: AppColors.sequencerAccent, size: 20),
                     const SizedBox(width: 8),
-                    Text(
-                      'SAMPLES',
-                      style: TextStyle(
-                        color: AppColors.sequencerText,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
+                    Expanded(
+                      child: Text(
+                        'SAMPLES',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.sequencerText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.5,
+                        ),
                       ),
                     ),
-                    const Spacer(),
                     IconButton(
                       icon: Icon(Icons.close,
                           color: AppColors.sequencerLightText, size: 20),

@@ -21,9 +21,9 @@ class SnapshotExporter {
     required TableState tableState,
     required PlaybackState playbackState,
     required SampleBankState sampleBankState,
-  }) : _tableState = tableState,
-       _playbackState = playbackState,
-       _sampleBankState = sampleBankState;
+  })  : _tableState = tableState,
+        _playbackState = playbackState,
+        _sampleBankState = sampleBankState;
 
   /// Export current sequencer state to JSON string
   String exportToJson({
@@ -39,12 +39,27 @@ class SnapshotExporter {
         debugPrint(
             '⚠️ [SNAPSHOT_EXPORT] Table sync did not fully stabilize before export (attempt $attempt/$maxAttempts)');
       }
-      final nativeSectionsCount = _tableState.getTableStatePtr().ref.sections_count;
-      final snapshot = _buildSnapshot(
-        name: name,
-        id: id,
-        description: description,
-      );
+      final captured = _tableState
+          .withReadSnapshot(() => _sampleBankState.withReadSnapshot(() {
+                final tableView = _tableState.getTableStatePtr().ref;
+                final bankView = _sampleBankState.getSampleBankStatePtr().ref;
+                return (
+                  sectionsCount: tableView.sections_count,
+                  tableVersion: tableView.version,
+                  bankVersion: bankView.version,
+                  snapshot: _buildSnapshot(
+                      name: name, id: id, description: description),
+                );
+              }));
+      // Native publication can run during serialization. Retry the whole
+      // export if either accepted read result became stale, keeping each
+      // attempt internally consistent and retaining the previous saved file.
+      if (captured.tableVersion != _tableState.nativeReadVersion ||
+          captured.bankVersion != _sampleBankState.nativeReadVersion) {
+        continue;
+      }
+      final nativeSectionsCount = captured.sectionsCount;
+      final snapshot = captured.snapshot;
       final source = snapshot['source'] as Map<String, dynamic>?;
       final table = source?['table'] as Map<String, dynamic>?;
       final exportedSectionsCount = table?['sections_count'];
@@ -142,13 +157,20 @@ class SnapshotExporter {
       totalSteps += section['num_steps'] as int;
     }
 
-    for (int step = 0; step < totalSteps && step < _tableState.maxSteps; step++) {
+    for (int step = 0;
+        step < totalSteps && step < _tableState.maxSteps;
+        step++) {
       final row = <Map<String, dynamic>>[];
       for (int col = 0; col < _tableState.maxCols; col++) {
         final cellPtr = _tableState.getCellPointer(step, col);
         final cell = cellPtr.ref;
         row.add({
           'sample_slot': cell.sample_slot,
+          if (cell.play_once != 0) 'play_once': true,
+          if (cell.mic_pass_count > 0) 'mic_start_frame': cell.mic_start_frame,
+          if (cell.mic_pass_count > 0) 'mic_pass_count': cell.mic_pass_count,
+          if (cell.mic_pass_count > 0)
+            'mic_section_frames': cell.mic_section_frames,
           'settings': {
             'volume': cell.settings.volume,
             'pitch': cell.settings.pitch,
@@ -197,11 +219,13 @@ class SnapshotExporter {
       for (int layer = 0; layer < TableState.maxLayersPerSection; layer++) {
         sectionLayers[layer.toString()] = {
           'volume01': _playbackState.getSectionLayerVolume(section, layer),
+          'drive': _playbackState.getSectionLayerDrive(section, layer).toJson(),
           'reverb': {
             'send01': _playbackState.getSectionLayerReverbSend(section, layer),
             'room01': _playbackState.getSectionLayerReverbRoom(section, layer),
             'damp01': _playbackState.getSectionLayerReverbDamp(section, layer),
           },
+          'delay': _playbackState.getSectionLayerDelay(section, layer).toJson(),
           'eq_db': {
             'low': _playbackState.getSectionLayerEqBandDb(section, layer, 0),
             'mid': _playbackState.getSectionLayerEqBandDb(section, layer, 1),
@@ -244,7 +268,8 @@ class SnapshotExporter {
     // Seqlock reader pattern
     while (true) {
       final v1 = playbackPtr.ref.version;
-      if ((v1 & 1) != 0) { // Odd = writer active
+      if ((v1 & 1) != 0) {
+        // Odd = writer active
         if (++tries >= maxTries) {
           debugPrint('⚠️ [SNAPSHOT_EXPORT] Failed to read playback state');
           return _getDefaultPlaybackState();
@@ -254,7 +279,8 @@ class SnapshotExporter {
 
       final sectionsLoopsNum = <int>[];
       final loopsPtr = playbackPtr.ref.sections_loops_num;
-      for (int i = 0; i < 64; i++) { // MAX_SECTIONS = 64
+      for (int i = 0; i < 64; i++) {
+        // MAX_SECTIONS = 64
         sectionsLoopsNum.add(loopsPtr.elementAt(i).value);
       }
 
@@ -270,8 +296,10 @@ class SnapshotExporter {
           'sections_loops_num': sectionsLoopsNum,
           // v2 extendable block: full master FX state.
           'master_fx': {
+            'drive': _playbackState.getMasterDrive().toJson(),
             'volume01': _playbackState.masterVolume,
             'reverb_wet01': _playbackState.masterReverbWet,
+            'delay': _playbackState.getMasterDelay().toJson(),
             'eq_db': {
               'low': _playbackState.masterEqLowDbNotifier.value,
               'mid': _playbackState.masterEqMidDbNotifier.value,
@@ -305,6 +333,7 @@ class SnapshotExporter {
       'master_fx': {
         'volume01': 1.0,
         'reverb_wet01': 0.0,
+        'delay': {'division': 1, 'feedback': 25, 'amount': 0},
         'eq_db': {
           'low': 0,
           'mid': 0,
@@ -331,7 +360,8 @@ class SnapshotExporter {
     // Seqlock reader pattern
     while (true) {
       final v1 = sampleBankPtr.ref.version;
-      if ((v1 & 1) != 0) { // Odd = writer active
+      if ((v1 & 1) != 0) {
+        // Odd = writer active
         if (++tries >= maxTries) {
           debugPrint('⚠️ [SNAPSHOT_EXPORT] Failed to read sample bank state');
           return _getDefaultSampleBankState();
@@ -344,7 +374,7 @@ class SnapshotExporter {
       for (int i = 0; i < maxSlots; i++) {
         final samplePtr = samplesPtr + i;
         final sampleData = SampleData.fromPointer(samplePtr);
-        
+
         // Build sample entry
         final sampleEntry = <String, dynamic>{
           'loaded': sampleData.loaded,
@@ -355,13 +385,22 @@ class SnapshotExporter {
           'sample_id': sampleData.id,
           'file_path': sampleData.filePath,
           'display_name': sampleData.displayName,
+          if (sampleData.micMode >= 0) 'mic_mode': sampleData.micMode,
+          if (sampleData.micMode >= 0)
+            'mic_pass_count': sampleData.micPassCount,
+          if (sampleData.micMode >= 0)
+            'mic_period_frames': sampleData.micPeriodFrames,
+          if (sampleData.micMode >= 0)
+            'mic_total_frames': sampleData.micTotalFrames,
+          if (sampleData.micSourcePath != null)
+            'mic_source_path': sampleData.micSourcePath,
         };
-        
+
         // Always include project-specific color (for all slots, loaded or not)
         final color = i < uiColors.length ? uiColors[i] : uiColors[0];
         final hexColor = _colorToHex(color);
         sampleEntry['color'] = hexColor;
-        
+
         samples.add(sampleEntry);
       }
 
@@ -437,18 +476,17 @@ class SnapshotExporter {
   }
 
   String _formatSlotList(List<int> slots) {
-    return slots
-        .map((slot) {
-          final label = slot < 26 ? String.fromCharCode(65 + slot) : '${slot + 1}';
-          return '$label($slot)';
-        })
-        .join(', ');
+    return slots.map((slot) {
+      final label = slot < 26 ? String.fromCharCode(65 + slot) : '${slot + 1}';
+      return '$label($slot)';
+    }).join(', ');
   }
-  
+
   /// Convert Color to hex string (e.g., #FF5733)
   String _colorToHex(Color color) {
     return '#${color.red.toRadixString(16).padLeft(2, '0')}'
-           '${color.green.toRadixString(16).padLeft(2, '0')}'
-           '${color.blue.toRadixString(16).padLeft(2, '0')}'.toUpperCase();
+            '${color.green.toRadixString(16).padLeft(2, '0')}'
+            '${color.blue.toRadixString(16).padLeft(2, '0')}'
+        .toUpperCase();
   }
 }

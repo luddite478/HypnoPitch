@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../../../utils/log.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 import '../../../utils/app_colors.dart';
-import '../../../utils/audio_duration_probe.dart';
+import '../../../services/sample_asset_resolver.dart';
+import '../../../utils/log.dart';
 import '../../../state/sequencer/sample_browser.dart';
 import '../../../state/sequencer/sample_bank.dart';
-import '../../../state/sequencer/playback.dart';
 import '../../../state/sequencer/table.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/app_state.dart';
@@ -37,6 +37,7 @@ Future<void> _selectSampleForCurrentTarget(
   // Resolve by sample id into a dedicated slot (or reuse same-id slot).
   if (targetStep != null) {
     resolvedSlot = await sampleBankState.loadSampleForCell(sampleId);
+    if (!context.mounted) return;
     if (resolvedSlot == null) {
       if (!sampleBankState.hasFreeDedicatedSlot) {
         showSampleLimitDialog = true;
@@ -53,7 +54,9 @@ Future<void> _selectSampleForCurrentTarget(
       final tableState = context.read<TableState>();
       final editState = context.read<EditState>();
       final abs = editState.getSelectedAbsoluteCells();
-      if (editState.isInSelectionMode && abs.length > 1) {
+      if (editState.isInSelectionMode &&
+          abs.length > 1 &&
+          editState.micLaneSelection == null) {
         tableState.runCellBatchEdit(() {
           for (final c in abs) {
             tableState.setCell(c.step, c.col, slot, -1.0, -1.0);
@@ -69,6 +72,7 @@ Future<void> _selectSampleForCurrentTarget(
     if (slot >= 0 && slot < SampleBankState.maxSampleSlots) {
       Log.d('Loading sample id=$sampleId into explicit bank slot $slot');
       final success = await sampleBankState.loadSample(slot, sampleId);
+      if (!context.mounted) return;
       if (success) {
         resolvedSlot = slot;
       }
@@ -174,611 +178,539 @@ Future<void> _selectSampleForCurrentTarget(
   }
 }
 
-class SampleSelectionWidget extends StatelessWidget {
+class SampleSelectionWidget extends StatefulWidget {
   const SampleSelectionWidget({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Consumer2<SampleBrowserState, SampleBankState>(
-      builder: (context, sampleBrowserState, sampleBankState, child) {
-        return Container(
-          color: AppColors.sequencerSurfaceBase,
-          child: _buildContent(context, sampleBrowserState, sampleBankState),
-        );
-      },
-    );
-  }
-
-  Widget _buildContent(BuildContext context, SampleBrowserState browserState,
-      SampleBankState sampleBankState) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Navigation bar (back button + current path)
-        _buildNavBar(context, browserState),
-        // Grid / list of items
-        Expanded(
-          child: _buildItemList(context, browserState, sampleBankState),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildNavBar(BuildContext context, SampleBrowserState browserState) {
-    return Consumer<SampleBrowserState>(
-      builder: (context, state, _) {
-        final hasPath = state.currentPath.isNotEmpty;
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
-            ),
-          ),
-          child: Row(
-            children: [
-              if (hasPath)
-                GestureDetector(
-                  onTap: () => state.navigateBack(),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfaceRaised,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                          color: AppColors.sequencerBorder, width: 1),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.arrow_back,
-                            color: AppColors.sequencerText, size: 16),
-                        const SizedBox(width: 4),
-                        Text(
-                          'BACK',
-                          style: TextStyle(
-                            color: AppColors.sequencerText,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (hasPath) const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  state.currentPath.isEmpty
-                      ? 'samples/'
-                      : 'samples/${state.currentPath.join('/')}/',
-                  style: TextStyle(
-                    color: AppColors.sequencerLightText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0.3,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildItemList(BuildContext context, SampleBrowserState browserState,
-      SampleBankState sampleBankState) {
-    if (browserState.isLoading) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.folder_open,
-                color: AppColors.sequencerLightText, size: 24),
-            const SizedBox(height: 8),
-            Text(
-              'Loading samples...',
-              style: TextStyle(
-                color: AppColors.sequencerLightText,
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (browserState.currentItems.isEmpty) {
-      final message = browserState.assetErrorMessage ?? 'No samples found';
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.folder_open,
-                color: AppColors.sequencerLightText, size: 24),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: TextStyle(
-                color: AppColors.sequencerLightText,
-                fontSize: 12,
-                fontWeight: FontWeight.w400,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Consumer<SampleBrowserState>(
-      builder: (context, state, _) {
-        final items = state.currentItems;
-        final folders = items.where((i) => i.isFolder).toList();
-        final files = items.where((i) => !i.isFolder).toList();
-
-        // Pure-file directory → list view with tap-to-play + SELECT button
-        if (folders.isEmpty && files.isNotEmpty) {
-          return _buildFileList(context, files, state, sampleBankState);
-        }
-
-        // Mixed or folder-only → 2-column grid
-        return _buildFolderGrid(context, items, state, sampleBankState);
-      },
-    );
-  }
-
-  // ─── File list (pure-file directory) ───────────────────────────────────────
-
-  Widget _buildFileList(
-    BuildContext context,
-    List<SampleItem> files,
-    SampleBrowserState browserState,
-    SampleBankState sampleBankState,
-  ) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(8),
-      itemCount: files.length,
-      itemBuilder: (context, index) {
-        final item = files[index];
-        return _FileListTile(
-            item: item,
-            browserState: browserState,
-            sampleBankState: sampleBankState);
-      },
-    );
-  }
-
-  // ─── Folder / mixed grid ───────────────────────────────────────────────────
-
-  Widget _buildFolderGrid(
-    BuildContext context,
-    List<SampleItem> items,
-    SampleBrowserState browserState,
-    SampleBankState sampleBankState,
-  ) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final spacing = constraints.maxWidth * 0.02;
-        return GridView.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: spacing,
-            mainAxisSpacing: spacing,
-            childAspectRatio: 2.0,
-          ),
-          itemCount: items.length,
-          padding: EdgeInsets.all(spacing),
-          itemBuilder: (context, index) {
-            final item = items[index];
-            return _GridTile(
-                item: item,
-                browserState: browserState,
-                sampleBankState: sampleBankState);
-          },
-        );
-      },
-    );
-  }
+  State<SampleSelectionWidget> createState() => _SampleSelectionWidgetState();
 }
 
-/// Same chrome as [PatternRecordingsOverlay] recording rows: play column, info,
-/// single action (SELECT) instead of add-to-library + menu, plus progress bar.
-class _SampleBrowserAudioTile extends StatefulWidget {
-  const _SampleBrowserAudioTile({
-    required this.item,
-    required this.browserState,
-    required this.sampleBankState,
-  });
+class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
+  static const _rowExtent = 50.0;
+  static const _listPadding = 8.0;
 
-  final SampleItem item;
-  final SampleBrowserState browserState;
-  final SampleBankState sampleBankState;
-
-  @override
-  State<_SampleBrowserAudioTile> createState() =>
-      _SampleBrowserAudioTileState();
-}
-
-class _SampleBrowserAudioTileState extends State<_SampleBrowserAudioTile> {
-  double? _durationSec;
-  double _progress = 0;
-  DateTime? _previewStart;
-  Timer? _progressTimer;
-  int? _lastHandledGeneration;
-  bool _listening = false;
+  final _scrollController = ScrollController(keepScrollOffset: false);
+  AudioPlayer? _player;
+  Future<void> _previewCommands = Future.value();
+  int _previewRequest = 0;
+  String? _previewPath;
+  bool _previewActive = false;
+  bool _previewFailed = false;
+  bool _assigning = false;
 
   @override
   void initState() {
     super.initState();
-    widget.browserState.addListener(_onBrowserChanged);
-    _listening = true;
-    _loadDuration();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _onBrowserChanged();
+      if (!mounted) return;
+      final browser = context.read<SampleBrowserState>();
+      final selected = browser.currentItems.indexWhere(
+        (item) => item.path == browser.targetSamplePath,
+      );
+      if (selected >= 0) _revealRow(selected, animate: false);
     });
   }
 
   @override
   void dispose() {
-    _progressTimer?.cancel();
-    if (_listening) {
-      widget.browserState.removeListener(_onBrowserChanged);
-    }
+    _previewRequest++;
+    final player = _player;
+    if (player != null) unawaited(player.dispose());
+    _scrollController.dispose();
     super.dispose();
   }
 
-  @override
-  void didUpdateWidget(covariant _SampleBrowserAudioTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.browserState != widget.browserState) {
-      oldWidget.browserState.removeListener(_onBrowserChanged);
-      widget.browserState.addListener(_onBrowserChanged);
-    }
-    if (oldWidget.item.path != widget.item.path ||
-        oldWidget.item.isCustom != widget.item.isCustom) {
-      _durationSec = null;
-      _loadDuration();
-    }
-  }
-
-  Future<void> _loadDuration() async {
-    final sec = await AudioDurationProbe.secondsForSampleBrowserPath(
-      path: widget.item.path,
-      isCustom: widget.item.isCustom,
-    );
-    if (!mounted) return;
-    setState(() => _durationSec = sec);
-  }
-
-  void _onBrowserChanged() {
-    final id = widget.browserState.previewingSampleId;
-    final gen = widget.browserState.previewGeneration;
-    final isThis = id == widget.item.sampleId;
-
-    if (!isThis) {
-      if (_progressTimer != null || _progress > 0) {
-        _progressTimer?.cancel();
-        _progressTimer = null;
-        _lastHandledGeneration = null;
-        setState(() {
-          _progress = 0;
-          _previewStart = null;
-        });
-      }
-      return;
-    }
-
-    if (_lastHandledGeneration != gen) {
-      _lastHandledGeneration = gen;
-      _previewStart = DateTime.now();
-      _progressTimer?.cancel();
-      _progressTimer =
-          Timer.periodic(const Duration(milliseconds: 40), _tickProgress);
-      setState(() => _progress = 0);
-    }
-  }
-
-  void _tickProgress(Timer timer) {
-    if (!mounted) return;
-    final start = _previewStart;
-    if (start == null) return;
-    const fallbackSec = 3.0;
-    final total = (_durationSec != null && _durationSec! > 0)
-        ? _durationSec!
-        : fallbackSec;
-    final elapsed = DateTime.now().difference(start).inMilliseconds / 1000.0;
-    final p = (elapsed / total).clamp(0.0, 1.0);
-    if (p >= 1.0) {
-      timer.cancel();
-      _progressTimer = null;
-      if (!mounted) return;
-      final playbackState = context.read<PlaybackState>();
-      widget.browserState.stopActiveSamplePreview(playbackState);
+  Future<void> _runPreviewCommand(
+    int request,
+    Future<void> Function() command,
+  ) async {
+    try {
+      await command();
+    } catch (error) {
+      Log.d('Sample preview failed: $error');
+      if (!mounted || request != _previewRequest) return;
       setState(() {
-        _progress = 0;
-        _previewStart = null;
+        _previewActive = false;
+        _previewFailed = true;
       });
-      return;
     }
-    setState(() => _progress = p);
+  }
+
+  void _playPreview(SampleItem item) {
+    final request = ++_previewRequest;
+    setState(() {
+      _previewPath = item.path;
+      _previewActive = true;
+      _previewFailed = false;
+    });
+
+    // Serialize player loads/stops. A newer tap can invalidate a load before
+    // it reaches play, and playback itself does not hold up the next command.
+    _previewCommands = _previewCommands.then((_) async {
+      if (request != _previewRequest) return;
+      await _runPreviewCommand(request, () async {
+        final player = _player ??= AudioPlayer(
+          handleAudioSessionActivation: false,
+          handleInterruptions: false,
+        );
+        await player.stop();
+        if (request != _previewRequest) return;
+
+        final path = item.isCustom
+            ? item.path
+            : await SampleAssetResolver.instance.copyAssetToTempFile(
+                item.path,
+                prefix: 'preview_${item.sampleId}_',
+              );
+        if (request != _previewRequest) return;
+        if (path == null) throw StateError('Sample is unavailable');
+
+        await player.setFilePath(path);
+        if (request != _previewRequest) return;
+        unawaited(_runPreviewCommand(request, () async {
+          await player.play();
+          if (mounted && request == _previewRequest) _stopPreview();
+        }));
+      });
+    });
+  }
+
+  void _stopPreview() {
+    if (!_previewActive && !_previewFailed) return;
+    final request = ++_previewRequest;
+    setState(() {
+      _previewActive = false;
+      _previewFailed = false;
+    });
+
+    _previewCommands = _previewCommands.then((_) async {
+      if (request != _previewRequest) return;
+      final player = _player;
+      if (player != null) await _runPreviewCommand(request, player.stop);
+    });
+  }
+
+  void _revealRow(int index, {bool animate = true}) {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions) return;
+    final rowTop = _listPadding + index * _rowExtent;
+    final rowBottom = rowTop + _rowExtent;
+    var target = position.pixels;
+    if (rowTop < target) {
+      target = rowTop - _listPadding;
+    } else if (rowBottom > target + position.viewportDimension) {
+      target = rowBottom - position.viewportDimension + _listPadding;
+    }
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == position.pixels) return;
+    if (animate) {
+      unawaited(_scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+      ));
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
+
+  Future<void> _assignSample(
+    SampleBrowserState browser,
+    SampleItem item,
+  ) async {
+    if (_assigning) return;
+    _stopPreview();
+    setState(() => _assigning = true);
+    try {
+      await _selectSampleForCurrentTarget(
+        context,
+        browserState: browser,
+        sampleBankState: context.read<SampleBankState>(),
+        item: item,
+      );
+    } finally {
+      if (mounted) setState(() => _assigning = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final playbackState = context.read<PlaybackState>();
-    final id = widget.browserState.previewingSampleId;
-    final isThisPreview = id == widget.item.sampleId;
-    final showProgressBar =
-        isThisPreview && (_progress > 0 || _progressTimer != null);
-    final isActivelyPreviewing = isThisPreview && _progress < 1.0;
+    final browser = context.watch<SampleBrowserState>();
+    final items = browser.currentItems;
+    final files = items.where((item) => !item.isFolder).toList();
+    final selectedPath = _previewPath ?? browser.targetSamplePath;
+    final selectedIndex = files.indexWhere((item) => item.path == selectedPath);
+    final nextIndex = selectedIndex + 1;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availableWidth = constraints.maxWidth;
-        final isVerySmall = availableWidth < 350;
+    void previewAt(int index) {
+      final item = files[index];
+      _playPreview(item);
+      _revealRow(items.indexOf(item));
+    }
 
-        return Container(
-          decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
-            borderRadius: BorderRadius.circular(1.0),
-            border: Border.all(
-              color: AppColors.sequencerBorder,
-              width: 0.5,
+    void openFolder(SampleItem item) {
+      _stopPreview();
+      browser.navigateToFolder(item.name, folderKey: item.folderKey);
+    }
+
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _stopPreview();
+      },
+      child: ColoredBox(
+        color: AppColors.sequencerSurfaceBase,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildNavBar(browser),
+            if (!browser.isLoading && files.isNotEmpty)
+              _buildPreviewControls(
+                onPrevious: selectedIndex > 0 && !_assigning
+                    ? () => previewAt(selectedIndex - 1)
+                    : null,
+                onPlay: !_assigning
+                    ? () => previewAt(selectedIndex < 0 ? 0 : selectedIndex)
+                    : null,
+                onNext: nextIndex < files.length && !_assigning
+                    ? () => previewAt(nextIndex)
+                    : null,
+              ),
+            Expanded(
+              child: browser.isLoading || items.isEmpty
+                  ? _buildMessage(
+                      browser.isLoading
+                          ? 'Loading samples...'
+                          : browser.assetErrorMessage ?? 'No samples found',
+                    )
+                  : files.isEmpty
+                      ? _buildFolderGrid(items, openFolder)
+                      : ListView.builder(
+                          key: ValueKey(browser.currentPath.join('/')),
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(_listPadding),
+                          itemExtent: _rowExtent,
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: item.isFolder
+                                  ? _FolderTile(
+                                      item: item,
+                                      onTap: () => openFolder(item),
+                                      compact: true,
+                                    )
+                                  : _SampleRow(
+                                      name: item.name,
+                                      selected: item.path == selectedPath,
+                                      onPreview: _assigning
+                                          ? null
+                                          : () => _playPreview(item),
+                                      onSelect: _assigning
+                                          ? null
+                                          : () => _assignSample(browser, item),
+                                    ),
+                            );
+                          },
+                        ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavBar(SampleBrowserState browser) {
+    final hasPath = browser.currentPath.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+        ),
+      ),
+      child: Row(
+        children: [
+          if (hasPath)
+            IconButton(
+              tooltip: 'Parent folder',
+              onPressed: () {
+                _stopPreview();
+                browser.navigateBack();
+              },
+              icon: const Icon(Icons.arrow_back, size: 18),
+              color: AppColors.sequencerText,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 36),
+            ),
+          Expanded(
+            child: Text(
+              hasPath
+                  ? 'samples/${browser.currentPath.join('/')}/'
+                  : 'samples/',
+              style: const TextStyle(
+                color: AppColors.sequencerLightText,
+                fontSize: 11,
+                letterSpacing: 0.3,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreviewControls({
+    required VoidCallback? onPrevious,
+    required VoidCallback? onPlay,
+    required VoidCallback? onNext,
+  }) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.sequencerSurfaceRaised,
+        border: Border(
+          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+        ),
+      ),
+      child: Column(
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 162),
+              child: Row(
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfaceRaised,
-                      border: Border(
-                        right: BorderSide(
-                          color: AppColors.sequencerBorder,
-                          width: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: IconButton(
-                      onPressed: widget.item.sampleId == null
-                          ? null
-                          : () async {
-                              if (isActivelyPreviewing) {
-                                widget.browserState
-                                    .stopActiveSamplePreview(playbackState);
-                              } else {
-                                await widget.browserState.previewSample(
-                                  widget.item,
-                                  widget.sampleBankState,
-                                  playbackState,
-                                );
-                              }
-                            },
-                      icon: Icon(
-                        isActivelyPreviewing
-                            ? Icons.stop_rounded
-                            : Icons.play_arrow,
-                        size: 22,
-                      ),
-                      color: AppColors.sequencerAccent,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
+                  _previewButton(
+                      'Previous sample', Icons.skip_previous, onPrevious),
+                  _previewButton(
+                    _previewActive ? 'Stop preview' : 'Play sample',
+                    _previewActive ? Icons.stop_rounded : Icons.play_arrow,
+                    _previewActive ? _stopPreview : onPlay,
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: isVerySmall ? 6 : 8,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        widget.item.name,
-                        style: TextStyle(
-                          fontSize: isVerySmall ? 13 : 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.sequencerText,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(
-                          color: AppColors.sequencerBorder,
-                          width: 0.5,
-                        ),
-                      ),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: widget.item.sampleId == null
-                            ? null
-                            : () async {
-                                await _selectSampleForCurrentTarget(
-                                  context,
-                                  browserState: widget.browserState,
-                                  sampleBankState: widget.sampleBankState,
-                                  item: widget.item,
-                                );
-                              },
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minWidth: 72,
-                            maxHeight: 44,
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'SELECT',
-                            style: TextStyle(
-                              fontSize: isVerySmall ? 11 : 12,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              color: AppColors.sequencerAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _previewButton('Next sample', Icons.skip_next, onNext),
                 ],
               ),
-              if (showProgressBar)
-                Container(
-                  height: 3,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: AppColors.sequencerBorder,
-                        width: 0.5,
-                      ),
-                    ),
-                  ),
-                  child: Stack(
-                    children: [
-                      Container(
-                        color: AppColors.sequencerSurfaceRaised,
-                      ),
-                      FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: _progress.clamp(0.0, 1.0),
-                        child: Container(
-                          color: AppColors.sequencerAccent,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
           ),
-        );
+          if (_previewFailed)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: Text(
+                'Unable to preview sample',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppColors.sequencerText, fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewButton(String label, IconData icon, VoidCallback? action) {
+    return Expanded(
+      child: IconButton(
+        tooltip: label,
+        onPressed: action,
+        icon: Icon(icon),
+        iconSize: 22,
+        color: AppColors.sequencerText,
+        disabledColor: AppColors.sequencerText.withValues(alpha: 0.35),
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
+
+  Widget _buildMessage(String message) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.folder_open,
+                color: AppColors.sequencerLightText, size: 24),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.sequencerLightText,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFolderGrid(
+    List<SampleItem> folders,
+    ValueChanged<SampleItem> onOpen,
+  ) {
+    return GridView.builder(
+      key: ValueKey(folders.first.path),
+      padding: const EdgeInsets.all(8),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        childAspectRatio: 2,
+      ),
+      itemCount: folders.length,
+      itemBuilder: (context, index) {
+        final item = folders[index];
+        return _FolderTile(item: item, onTap: () => onOpen(item));
       },
     );
   }
 }
 
-// ─── File list tile (Takes-style row) ──────────────────────────────────────
-
-class _FileListTile extends StatelessWidget {
-  const _FileListTile({
-    required this.item,
-    required this.browserState,
-    required this.sampleBankState,
+class _SampleRow extends StatelessWidget {
+  const _SampleRow({
+    required this.name,
+    required this.selected,
+    required this.onPreview,
+    required this.onSelect,
   });
 
-  final SampleItem item;
-  final SampleBrowserState browserState;
-  final SampleBankState sampleBankState;
+  final String name;
+  final bool selected;
+  final VoidCallback? onPreview;
+  final VoidCallback? onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: _SampleBrowserAudioTile(
-        item: item,
-        browserState: browserState,
-        sampleBankState: sampleBankState,
+    final background = selected
+        ? Color.alphaBlend(AppColors.sequencerAccent.withValues(alpha: 0.28),
+            AppColors.sequencerSurfaceBase)
+        : AppColors.sequencerSurfaceBase;
+    return Material(
+      color: background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(1),
+        side: const BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Semantics(
+                selected: selected,
+                child: InkWell(
+                  onTap: onPreview,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.sequencerText,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: (constraints.maxWidth / 2).clamp(0.0, 72.0),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                        color: AppColors.sequencerBorder, width: 0.5),
+                  ),
+                ),
+                child: InkWell(
+                  onTap: onSelect,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'SELECT',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                            color: AppColors.sequencerAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-// ─── Grid tile (folder or file) ────────────────────────────────────────────
-
-class _GridTile extends StatelessWidget {
-  const _GridTile({
+class _FolderTile extends StatelessWidget {
+  const _FolderTile({
     required this.item,
-    required this.browserState,
-    required this.sampleBankState,
+    required this.onTap,
+    this.compact = false,
   });
 
   final SampleItem item;
-  final SampleBrowserState browserState;
-  final SampleBankState sampleBankState;
+  final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    if (!item.isFolder) {
-      return Padding(
-        padding: const EdgeInsets.all(2),
-        child: Center(
-          child: _SampleBrowserAudioTile(
-            item: item,
-            browserState: browserState,
-            sampleBankState: sampleBankState,
-          ),
-        ),
-      );
-    }
+    const icon = Icon(Icons.folder, color: AppColors.sequencerAccent);
+    final label = Text(
+      item.name,
+      style: const TextStyle(
+        color: AppColors.sequencerText,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      maxLines: compact ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: compact ? TextAlign.start : TextAlign.center,
+    );
 
-    return GestureDetector(
-      onTap: () =>
-          browserState.navigateToFolder(item.name, folderKey: item.folderKey),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: AppColors.sequencerBorder,
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.sequencerShadow,
-              blurRadius: 2,
-              offset: const Offset(0, 1),
-            ),
-          ],
-        ),
-        child: LayoutBuilder(
-          builder: (context, tileConstraints) {
-            final iconSize = tileConstraints.maxHeight * 0.4;
-            final fontSize = tileConstraints.maxWidth * 0.08;
-
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
+    return Material(
+      color: AppColors.sequencerSurfaceRaised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: const BorderSide(color: AppColors.sequencerBorder),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: compact
+              ? Row(
+                  children: [
+                    icon,
+                    const SizedBox(width: 8),
+                    Expanded(child: label)
+                  ],
+                )
+              : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.folder,
-                      color: AppColors.sequencerAccent,
-                      size: iconSize.clamp(20.0, 40.0),
-                    ),
-                    const SizedBox(height: 4),
-                    Flexible(
-                      child: Text(
-                        item.name,
-                        style: TextStyle(
-                          color: AppColors.sequencerText,
-                          fontSize: fontSize.clamp(8.0, 14.0),
-                          fontWeight: FontWeight.w500,
-                        ),
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    const Flexible(child: FittedBox(child: icon)),
+                    Flexible(child: label),
                   ],
                 ),
-              ),
-            );
-          },
         ),
       ),
     );

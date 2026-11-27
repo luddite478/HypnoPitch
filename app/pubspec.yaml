@@ -1,30 +1,23 @@
 description: HypnoPitch — pattern sequencer and audio app.
 environment:
   sdk: '>=3.4.4 <4.0.0'
-version: 1.1.7+35
+version: 1.1.10+39
+
 flutter:
   assets:
+    - samples/
     - samples/Acoustic/
-    - samples/Acoustic/Orchestral/
     - samples/Drums/
-    - samples/Drums/Acoustic/
-    - samples/Drums/Acoustic/Cymbals/
-    - samples/Drums/Acoustic/Cymbals/China/
-    - samples/Drums/Acoustic/Cymbals/Crash/
-    - samples/Drums/Acoustic/Cymbals/Hi Hat/
-    - samples/Drums/Acoustic/Cymbals/Ride Cymbal/
-    - samples/Drums/Acoustic/Cymbals/Splash/
-    - samples/Drums/Acoustic/Kick/
-    - samples/Drums/Acoustic/Snare/
-    - samples/Drums/Acoustic/Toms/
-    - samples/Drums/Electronic/
-    - samples/Drums/Electronic/Cymbals/
-    - samples/Drums/Electronic/Cymbals/Crash/
-    - samples/Drums/Electronic/Cymbals/Cymbal/
-    - samples/Drums/Electronic/Cymbals/Hi-Hat/
-    - samples/Drums/Electronic/Kick/
-    - samples/Drums/Electronic/Snare/
-    - samples/Drums/Electronic/Toms/
+    - samples/Drums/Cymbals/
+    - samples/Drums/Cymbals/China/
+    - samples/Drums/Cymbals/Crash/
+    - samples/Drums/Cymbals/Hi Hat/
+    - samples/Drums/Cymbals/Ride/
+    - samples/Drums/Cymbals/Splash/
+    - samples/Drums/Kick/
+    - samples/Drums/Perc/
+    - samples/Drums/Snare/
+    - samples/Drums/Toms/
     - samples/Noise/
     - samples/Noise/Clicks/
     - samples/Noise/Other/

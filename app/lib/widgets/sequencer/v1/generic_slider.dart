@@ -27,6 +27,7 @@ enum SliderType {
   steps,
   /// Same thumb/format as [volume] (0–100); distinct label for value overlay.
   reverb,
+  distortion,
 }
 
 // Custom thumb shape that displays the current value
@@ -142,6 +143,8 @@ class _GenericSliderState extends State<GenericSlider> {
         return 'PAN';
       case SliderType.reverb:
         return 'REVERB';
+      case SliderType.distortion:
+        return 'DISTORTION';
       case SliderType.pitch:
         return 'PITCH';
       case SliderType.bpm:
@@ -155,6 +158,7 @@ class _GenericSliderState extends State<GenericSlider> {
     switch (widget.type) {
       case SliderType.volume:
       case SliderType.reverb:
+      case SliderType.distortion:
         final volumePercent = (value * 100).round();
         return '$volumePercent';
       case SliderType.pan:
@@ -261,4 +265,4 @@ class _GenericSliderState extends State<GenericSlider> {
       ),
     );
   }
-} 
+}

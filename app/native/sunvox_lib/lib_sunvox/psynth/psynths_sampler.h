@@ -8,6 +8,9 @@ typedef int32_t SMPPTR; //must be signed; byte number OR frame number; max sampl
 int sampler_load( const char* filename, sfs_file f, int mod_num, psynth_net* net, int sample_num, bool load_unsupported_files_as_raw );
 
 int sampler_par( psynth_net* net, int mod_num, int smp_num, int par_num, int par_val, int set );
+// Host resource preparation; caller excludes rendering and sample replacement.
+int sampler_has_active_voices( psynth_net* net, int mod_num );
+int sampler_voice_position( psynth_net* net, int mod_num, int pattern, int track, int line );
 /*
 Set/get sample parameter:
   0 - Loop begin: 0 ... (sample_length - 1);

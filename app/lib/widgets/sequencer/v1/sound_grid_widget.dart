@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior, kPrimaryButton;
+import '../../../state/sequencer/undo_redo.dart';
 import '../../../utils/log.dart';
 import 'package:provider/provider.dart';
 import 'dart:async';
+import 'dart:ffi' hide Size;
 import 'dart:math' as math;
 import '../../../state/sequencer/table.dart';
 import '../../../state/sequencer/sample_bank.dart';
 import '../../../state/sequencer/playback.dart';
+import '../../../state/sequencer/mic_recording.dart';
+import '../../../state/sequencer/mic_recording_grid_fill.dart';
+import '../../../state/sequencer/mic_lane_asset.dart';
 import '../../../state/sequencer/recording.dart';
 import '../../../state/sequencer/recording_waveform.dart';
 import '../../../state/sequencer/microphone.dart';
@@ -22,6 +28,63 @@ import '../../../config/debug_flags.dart';
 import 'line_mic_waveform_widget.dart';
 import '../../tutorial_pulse_widget.dart';
 import 'sequencer_layer_label.dart';
+import 'microphone_editor_lock.dart';
+import 'subtrack_column_fill.dart';
+import '../../../state/sequencer/mic_lane_layout.dart';
+import '../../../state/sequencer/mic_take.dart';
+
+class _MicLaneVisual {
+  final int anchorStep, slot, mode, passes, steps;
+  final List<MicLanePart> parts;
+  final MicLaneLayout layout;
+  final int sectionStart;
+  final int firstFrame, periodFrames;
+  final MicLaneSongProjection? songProjection;
+  final bool continuesBefore, continuesAfter;
+  const _MicLaneVisual(
+      this.anchorStep,
+      this.slot,
+      this.mode,
+      this.passes,
+      this.steps,
+      this.parts,
+      this.layout,
+      this.sectionStart,
+      this.firstFrame,
+      this.periodFrames,
+      {this.songProjection,
+      this.continuesBefore = false,
+      this.continuesAfter = false});
+  List<MicLaneSpan> get selectionSpans {
+    final projection = songProjection;
+    if (projection == null) return layout.spans;
+    final ranges = projection.slices
+        .map((s) => (start: s.row, end: s.row + s.steps))
+        .toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+    final merged = <({double start, double end})>[];
+    for (final range in ranges) {
+      if (merged.isNotEmpty && range.start <= merged.last.end) {
+        final last = merged.removeLast();
+        merged.add((start: last.start, end: math.max(last.end, range.end)));
+      } else {
+        merged.add(range);
+      }
+    }
+    return merged
+        .map((r) => (
+              startRow: r.start,
+              steps: r.end - r.start,
+              sourceStart: 0.0,
+              sourceEnd: 1.0
+            ))
+        .toList();
+  }
+
+  bool contains(int step) =>
+      songProjection?.contains(step - sectionStart) ??
+      layout.contains(step - sectionStart);
+}
 
 // Custom ScrollPhysics to retain position when content changes
 class PositionRetainedScrollPhysics extends ScrollPhysics {
@@ -185,7 +248,272 @@ class _SoundGridRowLayoutMetrics {
 }
 
 class _SampleGridWidgetState extends State<SampleGridWidget> {
+  int _laneSection = -1,
+      _laneEpoch = -1,
+      _laneBankVersion = -1,
+      _laneBpm = -1,
+      _laneLayer = -1;
+  bool? _laneSongMode;
+  final Map<int, List<_MicLaneVisual>> _laneByColumn = {};
+  final Map<String, MicLaneAsset?> _laneAssets = {};
+  final Set<String> _loadingLaneAssets = {};
+  final Map<(int, int), int> _acceptedLaneFrames = {};
+  int _laneSongSignature = -1;
+
+  void _loadLaneAsset(String path) {
+    if (_laneAssets.containsKey(path) || !_loadingLaneAssets.add(path)) return;
+    MicLaneAsset.load(path).then((asset) {
+      if (!mounted) return;
+      setState(() {
+        _loadingLaneAssets.remove(path);
+        _laneAssets[path] = asset;
+        if (_laneAssets.length > 12) _laneAssets.remove(_laneAssets.keys.first);
+        _laneEpoch = -1;
+      });
+    });
+  }
+
+  List<_MicLaneVisual> _micLanesFor(
+      TableState table, SampleBankState bank, int section, int column) {
+    final epoch = table.getTableStatePtr().ref.content_epoch;
+    final bankVersion = bank.getSampleBankStatePtr().ref.version;
+    final playback = context.read<PlaybackState>();
+    final bpm = playback.bpm;
+    final songSignature = playback.songMode
+        ? Object.hashAll([
+            table.sectionsCount,
+            for (var s = 0; s < table.sectionsCount; s++)
+              Object.hash(
+                  table.getSectionStepCount(s), playback.getSectionLoopsNum(s)),
+          ])
+        : 0;
+    if (_laneSongSignature != songSignature ||
+        _laneSection != section ||
+        _laneEpoch != epoch ||
+        _laneBankVersion != bankVersion ||
+        _laneBpm != bpm ||
+        _laneLayer != table.uiSelectedLayer ||
+        _laneSongMode != playback.songMode) {
+      if (_laneSection != section || _laneBankVersion != bankVersion) {
+        _acceptedLaneFrames.clear();
+      }
+      _laneSongSignature = songSignature;
+      _laneSection = section;
+      _laneEpoch = epoch;
+      _laneBankVersion = bankVersion;
+      _laneBpm = bpm;
+      _laneLayer = table.uiSelectedLayer;
+      _laneSongMode = playback.songMode;
+      _laneByColumn.clear();
+      final start = table.getSectionStartStep(section);
+      final end = start + table.getSectionStepCount(section);
+      final projectedAnchors = <(int, int)>{};
+      if (playback.songMode && table.sectionsCount > 1) {
+        final offsets = <double>[0];
+        for (var s = 0; s < table.sectionsCount; s++) {
+          offsets.add(offsets.last +
+              table.getSectionStepCount(s) * playback.getSectionLoopsNum(s));
+        }
+        for (final col in table.getVisibleCols()) {
+          final anchors = micTakeAnchors(table, col);
+          final visited = <int>{};
+          for (final anchor in anchors) {
+            if (!visited.add(anchor.step)) continue;
+            final group = linkedMicTake(anchors, anchor);
+            visited.addAll(group.map((a) => a.step));
+            if (group.length < 2 ||
+                group.take(group.length - 1).any(
+                    (a) => a.passes != playback.getSectionLoopsNum(a.section)))
+              continue;
+            final sample = bank.getSampleData(anchor.slot);
+            if (!sample.loaded || sample.micMode != 2) continue;
+            final first = group.first;
+            final path = sample.filePath;
+            if (path != null && path.isNotEmpty) _loadLaneAsset(path);
+            final asset = _laneAssets[path];
+            // Until the waveform is loaded, retain the metadata fallback.
+            if (asset == null) continue;
+            final last = group.last;
+            final parts = asset.parts
+                .where((p) =>
+                    p.startFrame >= first.firstFrame &&
+                    p.startFrame < last.firstFrame + last.frames)
+                .toList();
+            if (parts.isEmpty) continue;
+            final local = group.where((a) => a.section == section).firstOrNull;
+            if (local == null) continue;
+            final cell = table.getCellPointer(local.step, col).ref;
+            final pitch = cell.settings.pitch > 0
+                ? cell.settings.pitch
+                : sample.pitch > 0
+                    ? sample.pitch
+                    : 1.0;
+            final effectivePitch = math
+                .pow(
+                    2,
+                    (12 * math.log(pitch) / math.ln2).round().clamp(-60, 66) /
+                        12)
+                .toDouble();
+            final projection = MicLaneSongProjection.resolve(
+                parts: parts,
+                sampleRate: asset.sampleRate,
+                bpm: bpm,
+                pitch: effectivePitch,
+                firstFrame: first.firstFrame,
+                originStep: offsets[first.section] +
+                    first.step -
+                    table.getSectionStartStep(first.section),
+                sectionStep: offsets[section],
+                sectionSteps: end - start,
+                repeats: playback.getSectionLoopsNum(section));
+            for (final a in group.where((a) => a.section == section)) {
+              projectedAnchors.add((a.step, col));
+            }
+            if (projection.slices.isEmpty) continue;
+            (_laneByColumn[col] ??= []).add(_MicLaneVisual(
+                local.step,
+                anchor.slot,
+                2,
+                parts.length,
+                end - start,
+                parts,
+                MicLaneLayout(0, (end - start).toDouble(), end - start,
+                    wraps: false),
+                start,
+                first.firstFrame,
+                0,
+                songProjection: projection,
+                continuesBefore: section > 0 &&
+                    offsets[section] >
+                        offsets[first.section] +
+                            first.step -
+                            table.getSectionStartStep(first.section) &&
+                    projection.slices
+                        .any((s) => s.repeat == 0 && s.row < 0.0001),
+                continuesAfter: section + 1 < table.sectionsCount &&
+                    projection.slices.any((s) =>
+                        s.repeat == playback.getSectionLoopsNum(section) - 1 && s.row + s.steps >= end - start - 0.0001) &&
+                    offsets[section + 1] < offsets[first.section] + first.step - table.getSectionStartStep(first.section) + (parts.last.startFrame + math.min(parts.last.originalFrames, parts.last.durationFrames) - first.firstFrame) * bpm * 4 / (60 * asset.sampleRate * effectivePitch)));
+          }
+        }
+      }
+      for (var row = start; row < end; row++) {
+        for (final col in table.getVisibleCols()) {
+          if (projectedAnchors.contains((row, col))) continue;
+          final pointer = table.getCellPointer(row, col);
+          if (pointer.address == 0) continue;
+          final cell = pointer.ref;
+          final slot = cell.sample_slot;
+          if (slot < 0) continue;
+          final sample = bank.getSampleData(slot);
+          if (!sample.loaded || sample.micMode < 0) continue;
+          final count = math.max(
+              1,
+              cell.mic_pass_count > 0
+                  ? cell.mic_pass_count
+                  : sample.micPassCount);
+          final path = sample.filePath;
+          if (path != null && path.isNotEmpty) _loadLaneAsset(path);
+          final asset = _laneAssets[path];
+          final rate = asset?.sampleRate ?? 48000;
+          // HPST steps describe the edit that wrote the map. Source frames
+          // determine current geometry after tempo, pitch and reflow edits.
+          final parts = (asset?.partsAt(cell.mic_start_frame, count) ??
+                  const <MicLanePart>[])
+              .map((p) => MicLanePart(
+                  p.startFrame,
+                  p.durationFrames,
+                  (p.durationFrames * bpm * 4 / (60 * rate)).ceil(),
+                  (p.originalFrames * bpm * 4 / (60 * rate)).ceil(),
+                  p.originalFrames,
+                  p.peaks))
+              .toList();
+          final period = cell.mic_section_frames > 0
+              ? cell.mic_section_frames ~/ count
+              : sample.micPeriodFrames;
+          var steps = period > 0 && bpm > 0
+              ? (period * bpm * 4 / (60 * rate)).round()
+              : end - row;
+          if (parts.isNotEmpty) {
+            steps = parts
+                .map((part) => part.steps > 0
+                    ? part.visibleSteps
+                    : (part.durationFrames * bpm * 4 / (60 * rate)).ceil())
+                .reduce(math.max);
+          }
+          final pitch = cell.settings.pitch > 0
+              ? cell.settings.pitch
+              : sample.pitch > 0
+                  ? sample.pitch
+                  : 1.0;
+          final effectivePitch = math.pow(
+              2, (12 * math.log(pitch) / math.ln2).round().clamp(-60, 66) / 12);
+          final duration = parts.isEmpty
+              ? steps / effectivePitch
+              : sample.micMode == 2
+                  ? parts
+                          .map((p) =>
+                              math.min(p.originalFrames, p.durationFrames))
+                          .reduce(math.max) *
+                      bpm *
+                      4 /
+                      (60 * rate * effectivePitch)
+                  : parts.first.durationFrames *
+                      bpm *
+                      4 /
+                      (60 * rate * effectivePitch);
+          final layout = MicLaneLayout(row - start, duration, end - start,
+              wraps: sample.micMode != 2 && !playback.songMode);
+          final linked = sample.micMode == 2 && playback.songMode
+              ? linkedMicTake(
+                  micTakeAnchors(table, col),
+                  MicTakeAnchor(section, row, col, slot, cell.mic_start_frame,
+                      cell.mic_section_frames, count))
+              : const <MicTakeAnchor>[];
+          (_laneByColumn[col] ??= []).add(_MicLaneVisual(
+              row,
+              slot,
+              sample.micMode,
+              count,
+              math.max(1, steps),
+              parts,
+              layout,
+              start,
+              cell.mic_start_frame,
+              period,
+              continuesBefore: linked.any((a) =>
+                  a.section == section - 1 &&
+                  a.passes == playback.getSectionLoopsNum(a.section)),
+              continuesAfter: count == playback.getSectionLoopsNum(section) &&
+                  linked.any((a) => a.section == section + 1)));
+        }
+      }
+    }
+    return _laneByColumn[column] ?? const [];
+  }
+
+  _MicLaneVisual? _micLaneFor(TableState table, SampleBankState bank,
+      int section, int column, int step) {
+    final lanes = _micLanesFor(table, bank, section, column);
+    for (final lane in lanes.reversed) {
+      if (lane.contains(step)) return lane;
+    }
+    return null;
+  }
+
+  bool get _editorLocked =>
+      TableState.resizeBusyNotifier.value ||
+      (context.read<MicRecordingState?>()?.lockEditor ?? false);
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _waveformScrollController = ScrollController();
+
+  ScrollPosition? get _gridScrollPosition {
+    // A layout change can attach the new viewport before the old one detaches.
+    final positions = _scrollController.positions;
+    if (positions.length != 1) return null;
+    final position = positions.single;
+    return position.hasPixels ? position : null;
+  }
   Timer? _autoScrollTimer;
   final Set<String> _pendingMovedSourceCells = <String>{};
   final Map<String, Timer> _pendingMovedSourceTimers = <String, Timer>{};
@@ -251,14 +579,23 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   // static const double cellAspectRatio = 0.75; // 3:4 ratio (taller cells)
 
   @override
+  void deactivate() {
+    if (identical(_geometryEdit?.recordingAnchorForCell, _recordingResolver)) {
+      _geometryEdit?.recordingAnchorForCell = null;
+    }
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
+    _stopRowHold();
     _autoScrollTimer?.cancel();
     for (final timer in _pendingMovedSourceTimers.values) {
       timer.cancel();
     }
     _pendingMovedSourceTimers.clear();
     _scrollController.dispose();
-    _stopAllActions(); // Clean up button press timer
+    _waveformScrollController.dispose();
     super.dispose();
   }
 
@@ -313,17 +650,27 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         _autoScrollTimer = null;
         return;
       }
+      if (_editorLocked) {
+        _stopAutoScroll();
+        return;
+      }
 
-      final currentOffset = _scrollController.offset;
-      final maxOffset = _scrollController.position.maxScrollExtent;
+      final position = _gridScrollPosition;
+      if (position == null || !position.hasContentDimensions) {
+        _stopAutoScroll();
+        return;
+      }
+      final currentOffset = position.pixels;
+      final maxOffset = position.maxScrollExtent;
       final newOffset = currentOffset + (direction * _autoScrollSpeed);
       final clampedOffset = newOffset.clamp(0.0, maxOffset);
 
       if (clampedOffset != currentOffset) {
-        _scrollController.jumpTo(clampedOffset);
+        position.jumpTo(clampedOffset);
 
         final positionToUse = _currentPanPosition ?? initialPosition;
-        final cellIndex = _positionToCellIndex(positionToUse, _gridViewportWidth);
+        final cellIndex =
+            _positionToCellIndex(positionToUse, _gridViewportWidth);
         if (cellIndex != null) {
           context.read<EditState>().selectCell(cellIndex, extend: true);
         }
@@ -340,6 +687,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   }
 
   void _handlePanUpdate(DragUpdateDetails details) {
+    if (_editorLocked || _rowHoldPointer != null) return;
     final localPosition = details.localPosition;
     _currentPanPosition = localPosition;
 
@@ -366,16 +714,25 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   }
 
   void _handleSelectionGesture(Offset localPosition) {
+    if (_editorLocked) return;
     final cellIndex = _positionToCellIndex(localPosition, _gridViewportWidth);
+
+    final mic = context.read<MicRecordingState?>();
+    if (mic?.microphoneMode == true &&
+        !context.read<EditState>().isInSelectionMode) {
+      _stopAutoScroll();
+      if (cellIndex != null) _selectMicColumn(cellIndex, mic!);
+      return;
+    }
 
     final viewportH = _gridViewportHeight;
     final yPosition = localPosition.dy;
+    final position = _gridScrollPosition;
 
     if (viewportH != null &&
         viewportH > 0 &&
         yPosition < _edgeThreshold &&
-        _scrollController.hasClients &&
-        _scrollController.offset > 0) {
+        position != null && position.pixels > 0) {
       _startAutoScroll(-1.0, localPosition);
       if (cellIndex != null) {
         context.read<UiSelectionState>().selectCells();
@@ -387,8 +744,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     if (viewportH != null &&
         viewportH > 0 &&
         yPosition > viewportH - _edgeThreshold &&
-        _scrollController.hasClients &&
-        _scrollController.offset < _scrollController.position.maxScrollExtent) {
+        position != null && position.hasContentDimensions &&
+        position.pixels < position.maxScrollExtent) {
       _startAutoScroll(1.0, localPosition);
       if (cellIndex != null) {
         context.read<UiSelectionState>().selectCells();
@@ -404,6 +761,43 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       context.read<EditState>().selectCell(cellIndex, extend: true);
       context.read<MultitaskPanelState>().showCellSettings();
     }
+  }
+
+  void _selectMicColumn(int cellIndex, MicRecordingState mic) {
+    final table = context.read<TableState>();
+    final col =
+        table.getLayerStartCol() + cellIndex % table.getVisibleCols().length;
+    mic.selectColumn(col, row: cellIndex ~/ table.getVisibleCols().length);
+    final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
+    final lane = _micLaneFor(
+        table,
+        context.read<SampleBankState>(),
+        section,
+        col,
+        table.getSectionStartStep(section) +
+            cellIndex ~/ table.getVisibleCols().length);
+    _selectLaneBounds(table, col, section, lane);
+  }
+
+  void _selectLaneBounds(
+      TableState table, int col, int section, _MicLaneVisual? lane) {
+    final start = table.getSectionStartStep(section);
+    final spans = lane?.selectionSpans;
+    final ranges = spans
+        ?.map((span) => (
+              startRow: span.startRow.floor(),
+              endRow: (span.startRow + span.steps).ceil()
+            ))
+        .toList();
+    context.read<EditState>().selectMicLane(
+        col - table.getLayerStartCol(),
+        ranges == null ? 0 : ranges.map((r) => r.startRow).reduce(math.min),
+        ranges == null
+            ? table.getSectionStepCount(section)
+            : ranges.map((r) => r.endRow).reduce(math.max),
+        ranges: ranges,
+        anchorRow: lane == null ? null : lane.anchorStep - start);
+    context.read<MultitaskPanelState>().showCellSettings();
   }
 
   /// [viewportWidth] must be the grid [LayoutBuilder] width (see [_gridViewportWidth]).
@@ -422,8 +816,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
     if (m.rowBlock <= 0 || m.cellBlock <= 0) return null;
 
-    final scrollOffset =
-        _scrollController.hasClients ? _scrollController.offset : 0.0;
+    final scrollOffset = _gridScrollPosition?.pixels ?? 0.0;
     final rowIndex = ((scrollOffset + localPosition.dy) / m.rowBlock).floor();
     if (rowIndex < 0) return null;
 
@@ -443,8 +836,9 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         Provider.of<SampleBankState>(context, listen: false);
 
     // Use sample bank colors directly, with slight darkening for grid cells
-    if (sampleSlot >= 0 && sampleSlot < sampleBankState.uiBankColors.length) {
-      final originalColor = sampleBankState.uiBankColors[sampleSlot];
+    final colors = sampleBankState.uiBankColors;
+    if (sampleSlot >= 0 && sampleSlot < colors.length) {
+      final originalColor = colors[sampleSlot];
       return Color.lerp(originalColor, AppColors.sequencerCellFilled, 0.3) ??
           AppColors.sequencerCellFilled;
     }
@@ -487,8 +881,37 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     return 0;
   }
 
+  EditState? _geometryEdit;
+  late final int? Function(int) _recordingResolver = (index) {
+    if (!mounted) return null;
+    final table = context.read<TableState>();
+    final cols = table.getVisibleCols();
+    if (cols.isEmpty) return null;
+    final section = table.uiSelectedSection;
+    final column = cols[index % cols.length];
+    final bank = context.read<SampleBankState>();
+    final step = table.getSectionStartStep(section) + index ~/ cols.length;
+    final cell = table.getCellPointer(step, column);
+    if (cell.address != 0 && cell.ref.sample_slot >= 0) {
+      // A covering/wrapped waveform must not hide a real sound target from
+      // selection, copy or DEL. Only empty continuation cells redirect.
+      final sample = bank.getSampleData(cell.ref.sample_slot);
+      return sample.loaded && sample.isRecording ? index : null;
+    }
+    final lane = _micLaneFor(table, bank, section, column, step);
+    return lane == null
+        ? null
+        : (lane.anchorStep - table.getSectionStartStep(section)) * cols.length +
+            index % cols.length;
+  };
+
   @override
   Widget build(BuildContext context) {
+    final geometryEdit = context.read<EditState>();
+    if (widget.sectionIndexOverride == null) {
+      _geometryEdit = geometryEdit;
+      geometryEdit.recordingAnchorForCell = _recordingResolver;
+    }
     _gridBuildCount++;
     if (kShouldLogSequencerProfiling && (_gridBuildCount % 240 == 0)) {
       Log.d('[SAMPLE_GRID_PROFILE] build_count=$_gridBuildCount', 'SOUND_GRID');
@@ -506,6 +929,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         ));
     final tutorialStep = tutorialDeps.$1;
     final appState = context.read<AppState>();
+    final layerSettingsSelected = context.select<MultitaskPanelState, bool>(
+        (panel) => panel.currentMode == MultitaskPanelMode.layerSettings);
     return Consumer<TableState>(
       builder: (context, tableState, child) {
         final int numSoundGrids =
@@ -544,6 +969,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           child: isFlat
               ? _buildFlatTabs(
                   tableState,
+                  layerSettingsSelected: layerSettingsSelected,
                   tutorialStep: tutorialStep,
                   appState: appState,
                 )
@@ -629,6 +1055,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                               tabWidth:
                                   _calculateTabWidth(width, numSoundGrids),
                               tableState: tableState,
+                              layerSettingsSelected: layerSettingsSelected,
                               tutorialStep: tutorialStep,
                               appState: appState,
                             ),
@@ -643,7 +1070,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
-  /// Multi-select outline: strong left & bottom edges, softer top & right (light from upper-right).
+  /// Multi-select outline: strong bottom and left edges, softer top and right.
   /// When two selected cells touch, shared edges use a thin seam so the block does not look doubled.
   Border _selectionBorderForCell({
     required int index,
@@ -657,33 +1084,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final hasTop = row > 0 && selectedSet.contains(index - gridCols);
     final hasBottom = selectedSet.contains(index + gridCols);
 
-    const double heavyW = 2.75;
-    const double lightW = 1.15;
-    const double seamW = 1.0;
-    final Color strongEdgeC =
-        AppColors.sequencerSelectionBorder.withValues(alpha: 0.72);
-    final Color litC =
-        AppColors.sequencerSelectionBorder.withValues(alpha: 0.52);
-    final Color seamC =
-        AppColors.sequencerSelectionBorder.withValues(alpha: 0.30);
-
-    return Border(
-      left: BorderSide(
-        width: hasLeft ? seamW : heavyW,
-        color: hasLeft ? seamC : strongEdgeC,
-      ),
-      right: BorderSide(
-        width: hasRight ? seamW : lightW,
-        color: hasRight ? seamC : litC,
-      ),
-      top: BorderSide(
-        width: hasTop ? seamW : lightW,
-        color: hasTop ? seamC : litC,
-      ),
-      bottom: BorderSide(
-        width: hasBottom ? seamW : heavyW,
-        color: hasBottom ? seamC : strongEdgeC,
-      ),
+    return _selectionOutlineBorder(
+      hasLeft: hasLeft,
+      hasRight: hasRight,
+      hasTop: hasTop,
+      hasBottom: hasBottom,
     );
   }
 
@@ -716,16 +1121,13 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final layerStartCol = tableState.getLayerStartCol();
     final absoluteCol = layerStartCol + col;
 
-    final bool isFirstTutorialCell = widget.sectionIndexOverride == null &&
-        row == 0 &&
-        col == 0;
-    final bool isCopyPasteTutorialAnchorCell =
-        widget.sectionIndexOverride == null &&
-            tutorialStep == TutorialStep.sequencerCopyPasteHint &&
-            ((row == 0 &&
-                    col == 0 &&
-                    appState.showCopyPasteSourceCellHighlight) ||
-                (row == 2 && col == 2 && appState.showPastePointer));
+    final bool isFirstTutorialCell =
+        widget.sectionIndexOverride == null && row == 0 && col == 0;
+    final bool isCopyPasteTutorialAnchorCell = widget.sectionIndexOverride ==
+            null &&
+        tutorialStep == TutorialStep.sequencerCopyPasteHint &&
+        ((row == 0 && col == 0 && appState.showCopyPasteSourceCellHighlight) ||
+            (row == 2 && col == 2 && appState.showPastePointer));
     final int? jumpPasteSourceFlatIndex =
         _jumpPasteSourceFlatIndex(tableState, appState, tutorialStep);
     final bool isJumpPasteSourceCell = widget.sectionIndexOverride == null &&
@@ -775,20 +1177,37 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             _pendingMovedSourceCells.contains(sourceCellKey);
         final hasPlacedSampleForDisplay =
             hasPlacedSample && !isPendingMovedSource;
+        final bank = context.read<SampleBankState>();
+        final lane = _micLaneFor(
+            tableState, bank, sectionIndex, absoluteCol, absoluteStep);
+        final showLane = lane?.contains(absoluteStep) ?? false;
         _resolvePendingSourceCellIfCleared(
             absoluteStep, absoluteCol, hasPlacedSample);
 
+        final micFill =
+            context.select<MicRecordingState?, MicRecordingGridFill?>(
+                (mic) => mic?.gridFillForSection(sectionIndex));
+        final micSelection = context.select<MicRecordingState?, (bool, int?)>(
+            (mic) => (mic?.microphoneMode ?? false, mic?.selectedColumn));
+        final micMode = micSelection.$1;
+        final isMicColumn = micMode &&
+            micSelection.$2 == absoluteCol &&
+            selectedSet.contains(index);
+        final isMicStart = micFill?.isStart(absoluteStep, absoluteCol) ?? false;
+        final isMicTrail =
+            micFill?.isTrail(absoluteStep, absoluteCol, currentStep) ?? false;
+
         // 🎯 PERFORMANCE: Light bulb-bluish-white highlight for current step
         Color cellColor;
-        // ignore: dead_code
-        if (isActivePad) {
-          cellColor = AppColors.sequencerAccent.withOpacity(0.6);
-        } else if (isCurrentStep) {
-          // Light bulb-bluish-white highlight for current step
-          cellColor = hasPlacedSampleForDisplay
-              ? _getSampleColorForGrid(placedSample, context).withOpacity(0.9)
-              : const Color(0xFF87CEEB)
-                  .withOpacity(0.4); // Light blue highlight
+        if (isMicStart || isMicTrail || showLane) {
+          cellColor = Color.alphaBlend(
+              _getSampleColorForGrid(
+                      isMicStart || isMicTrail
+                          ? micFill!.sampleSlot
+                          : lane!.slot,
+                      context)
+                  .withValues(alpha: 0.06),
+              AppColors.sequencerCellEmpty);
         } else if (hasPlacedSampleForDisplay) {
           cellColor = _getSampleColorForGrid(placedSample, context);
         } else {
@@ -798,13 +1217,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               ? AppColors.sequencerCellEmptyAlternate
               : AppColors.sequencerCellEmpty;
         }
+        if (isMicColumn && !isMicStart && !isMicTrail) {
+          cellColor = Color.alphaBlend(
+              AppColors.sequencerMicColumnTint.withValues(alpha: 0.05),
+              cellColor);
+        }
 
         return DragTarget<Object>(
           onWillAcceptWithDetails: (DragTargetDetails<Object?> details) {
+            if (micMode || _editorLocked) return false;
             final data = details.data;
             return data is int || data is GridCellDragData;
           },
           onAcceptWithDetails: (DragTargetDetails<Object?> details) {
+            if (micMode || _editorLocked) return;
             final data = details.data;
             if (data == null) return;
             if (!appState.canInteractWithTutorialTarget(
@@ -833,7 +1259,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               _hideMovedSourceCellTemporarily(
                   data.sourceAbsoluteStep, data.sourceAbsoluteCol);
               ts.setCell(targetStep, targetCol, data.sampleSlot, data.volume,
-                  data.pitch, pan: data.pan);
+                  data.pitch,
+                  pan: data.pan);
               ts.clearCell(data.sourceAbsoluteStep, data.sourceAbsoluteCol);
               Log.d(
                   ' [DRAG] Move cell [${data.sourceAbsoluteStep},${data.sourceAbsoluteCol}] → [$targetStep,$targetCol]');
@@ -842,68 +1269,80 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           builder: (context, candidateData, rejectedData) {
             final bool isDragHovering = candidateData.isNotEmpty;
             final bool isSelected = selectedSet.contains(index);
+            final selectedBorder = _selectionCellIndices.contains(index) &&
+                    !showLane &&
+                    context.read<EditState>().micLaneSelection == null
+                ? _selectionBorderForCell(
+                    index: index,
+                    gridCols: gridCols,
+                    row: row,
+                    col: col,
+                    selectedSet: _selectionCellIndices,
+                  )
+                : null;
 
             final Widget surface = Container(
               key: cellTutorialKey,
               width: double.infinity,
               height: double.infinity,
+              foregroundDecoration: selectedBorder == null
+                  ? null
+                  : BoxDecoration(border: selectedBorder),
               decoration: BoxDecoration(
                 color: isDragHovering
                     ? AppColors.sequencerAccent.withOpacity(0.8)
                     : cellColor,
                 borderRadius: BorderRadius.zero,
-                border: isSelected
-                    ? _selectionBorderForCell(
-                        index: index,
-                        gridCols: gridCols,
-                        row: row,
-                        col: col,
-                        selectedSet: selectedSet,
-                      )
-                    : isCurrentStep
-                        ? Border.all(
-                            color: const Color(0xFF87CEEB),
-                            width: 1.5,
-                          )
-                        : isDragHovering
+                border: selectedBorder != null
+                    ? _transparentSelectionBorder(selectedBorder)
+                    : isMicColumn || showLane || isMicStart || isMicTrail
+                        ? null
+                        : isCurrentStep
                             ? Border.all(
-                                color: AppColors.sequencerAccent,
-                                width: 0.75,
+                                color: const Color(0xFF87CEEB),
+                                width: 1.5,
                               )
-                            : Border.all(
-                                color: cellBorderColor,
-                                width: cellBorderWidth,
-                              ),
-                boxShadow: isSelected
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.24),
-                          offset: const Offset(1.2, 2.0),
-                          blurRadius: 3,
-                        ),
-                      ]
-                    : isCurrentStep
+                            : isDragHovering
+                                ? Border.all(
+                                    color: AppColors.sequencerAccent,
+                                    width: 0.75,
+                                  )
+                                : Border.all(
+                                    color: cellBorderColor,
+                                    width: cellBorderWidth,
+                                  ),
+                boxShadow: isMicColumn || showLane || isMicStart || isMicTrail
+                    ? null
+                    : isSelected
                         ? [
                             BoxShadow(
-                              color:
-                                  const Color(0xFF87CEEB).withOpacity(0.3),
-                              blurRadius: 4,
-                              spreadRadius: 1,
-                              offset: const Offset(0, 0),
-                            ),
-                            BoxShadow(
-                              color: AppColors.sequencerShadow,
-                              blurRadius: 1,
-                              offset: const Offset(0, 0.5),
+                              color: Colors.black.withValues(alpha: 0.24),
+                              offset: const Offset(1.2, 2.0),
+                              blurRadius: 3,
                             ),
                           ]
-                        : [
-                            BoxShadow(
-                              color: AppColors.sequencerShadow,
-                              blurRadius: 1,
-                              offset: const Offset(0, 0.5),
-                            ),
-                          ],
+                        : isCurrentStep
+                            ? [
+                                BoxShadow(
+                                  color:
+                                      const Color(0xFF87CEEB).withOpacity(0.3),
+                                  blurRadius: 4,
+                                  spreadRadius: 1,
+                                  offset: const Offset(0, 0),
+                                ),
+                                BoxShadow(
+                                  color: AppColors.sequencerShadow,
+                                  blurRadius: 1,
+                                  offset: const Offset(0, 0.5),
+                                ),
+                              ]
+                            : [
+                                BoxShadow(
+                                  color: AppColors.sequencerShadow,
+                                  blurRadius: 1,
+                                  offset: const Offset(0, 0.5),
+                                ),
+                              ],
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -915,7 +1354,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     children: [
                       Padding(
                         padding: EdgeInsets.all(actualPadding),
-                        child: hasPlacedSampleForDisplay
+                        child: hasPlacedSampleForDisplay &&
+                                !isMicStart &&
+                                !isMicTrail &&
+                                !showLane
                             ? _buildSampleCellContent(
                                 context,
                                 tableState,
@@ -923,8 +1365,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 placedSample,
                                 isActivePad,
                                 isCurrentStep,
-                                isDragHovering,
-                              )
+                                isDragHovering)
                             : _buildEmptyCellContent(),
                       ),
                       if (mutedVisual)
@@ -939,8 +1380,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Container(
-                              color: const Color(0xFFF4D35E)
-                                  .withOpacity(0.18),
+                              color: const Color(0xFFF4D35E).withOpacity(0.18),
                             ),
                           ),
                         ),
@@ -956,6 +1396,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
             Widget gestureChild = GestureDetector(
               onTap: () {
+                if (_editorLocked) return;
                 final canTapAnyGridCell =
                     appState.canInteractWithTutorialTarget(
                   TutorialInteractionTarget.sampleGrid,
@@ -965,6 +1406,15 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                       TutorialInteractionTarget.firstGridCell,
                     );
                 if (!canTapAnyGridCell && !canTapFirstTutorialCell) {
+                  return;
+                }
+                if (micMode && !context.read<EditState>().isInSelectionMode) {
+                  _selectMicColumn(index, context.read<MicRecordingState>());
+                  return;
+                }
+                if (showLane && !context.read<EditState>().isInSelectionMode) {
+                  _selectLaneBounds(
+                      tableState, absoluteCol, sectionIndex, lane);
                   return;
                 }
                 context.read<UiSelectionState>().selectCells();
@@ -989,7 +1439,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               ),
             );
 
-            final bool canDrag = hasPlacedSample &&
+            final bool canDrag = !_editorLocked &&
+                !showLane &&
+                !micMode &&
+                hasPlacedSample &&
                 !isPendingMovedSource &&
                 !cellData.isProcessing &&
                 !isInSelectionMode &&
@@ -1006,8 +1459,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 pitch: cellData.pitch,
                 pan: cellData.pan,
               );
-              final Color feedbackColor =
-                  _getSampleColorForGrid(slot, context);
+              final Color feedbackColor = _getSampleColorForGrid(slot, context);
               gestureChild = LongPressDraggable<GridCellDragData>(
                 data: dragData,
                 feedback: _DragPulseShell(
@@ -1060,7 +1512,15 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               );
             }
 
-            return gestureChild;
+            return Semantics(
+              key: ValueKey(
+                  'grid-cell-$sectionIndex-$absoluteStep-$absoluteCol'),
+              selected: isMicColumn || isSelected,
+              label: micMode
+                  ? 'Microphone column ${col + 1}, step ${row + 1}'
+                  : null,
+              child: gestureChild,
+            );
           },
         );
       },
@@ -1069,6 +1529,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
   Widget _buildFlatTabs(
     TableState tableState, {
+    required bool layerSettingsSelected,
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
@@ -1076,7 +1537,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     return Column(
       children: [
         SizedBox(
-          key: tutorialStep == TutorialStep.sequencerLayersHint
+          key: widget.sectionIndexOverride == null &&
+                  tutorialStep == TutorialStep.sequencerLayersHint
               ? appState.layersRowTutorialKey
               : null,
           height: 42,
@@ -1095,12 +1557,15 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                       return Expanded(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          key: tutorialStep == TutorialStep.sequencerLayersHint &&
+                          key: widget.sectionIndexOverride == null &&
+                                  tutorialStep ==
+                                      TutorialStep.sequencerLayersHint &&
                                   !appState.isLayersTabDone &&
                                   i == 0
                               ? appState.layerTabTutorialKey
                               : null,
                           onTap: () {
+                            if (_editorLocked) return;
                             if (!appState.canInteractWithTutorialTarget(
                                 TutorialInteractionTarget.layerTab)) {
                               return;
@@ -1112,10 +1577,12 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 '🎨 [SOUND_GRID] Layer tab $layerLabel tapped, current layer: $selectedLayer');
                             tableState.setUiSelectedLayer(i);
                             tableState.uiBringGridToFront(i);
+                            context.read<EditState>().clearSelection();
                             context
                                 .read<MultitaskPanelState>()
                                 .showLayerSettings();
-                            if (tutorialStep == TutorialStep.sequencerLayersHint &&
+                            if (tutorialStep ==
+                                    TutorialStep.sequencerLayersHint &&
                                 i == 0) {
                               context.read<AppState>().markLayersTabAction();
                             }
@@ -1128,8 +1595,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 !appState.isLayersTabDone,
                             borderRadius: BorderRadius.circular(2),
                             child: _LayerTabLabel(
+                              key: ValueKey('layer-tab-$i'),
                               label: layerLabel,
                               isActive: isActive,
+                              isSelected: isActive && layerSettingsSelected,
                               showLevel: layerMode == LayerMode.rec,
                               isMuted: tableState.isLayerMuted(i),
                               isSoloed: tableState.isLayerSoloed(i),
@@ -1152,7 +1621,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 valueListenable: tableState.layerModeNotifier,
                 builder: (context, viewMode, __) {
                   if (viewMode == LayerMode.rec) {
-                    return _buildLineMicContent(tableState);
+                    return MicrophoneEditorLock(
+                        child: _buildLineMicContent(tableState));
                   }
                   // Do not key by layer: same ScrollController must stay attached so
                   // vertical position is preserved when switching layers in a section.
@@ -1193,6 +1663,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
     // Listen to sample bank defaults so UI updates when sample defaults change
     final sampleBankState = context.read<SampleBankState>();
+    final isRecording = sampleBankState.getSampleData(sampleSlot).isRecording;
     final volNotifier = sampleBankState.getSampleVolumeNotifier(sampleSlot);
     final pitchNotifier = sampleBankState.getSamplePitchNotifier(sampleSlot);
 
@@ -1224,7 +1695,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             final showEffectsTable =
                 hasVolumeOverride || hasPitchOverride || hasPanOverride;
 
-            if (!showEffectsTable) {
+            if (!showEffectsTable && !isRecording) {
               return const SizedBox.shrink();
             }
 
@@ -1243,8 +1714,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
             Widget chip(String text) {
               return Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 decoration: BoxDecoration(
                   color: AppColors.sequencerPageBackground.withOpacity(0.3),
                   borderRadius: BorderRadius.circular(1),
@@ -1269,12 +1739,16 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
+                        if (isRecording) chip('REC'),
+                        if (isRecording && showEffectsTable)
+                          const SizedBox(width: 4),
                         if (hasPitchOverride)
                           chip(_formatPitchDisplay(effectivePitch)),
                         if (hasPitchOverride &&
                             (hasPanOverride || hasVolumeOverride))
                           const SizedBox(width: 4),
-                        if (hasPanOverride) chip(_formatPanDisplay(effectivePan)),
+                        if (hasPanOverride)
+                          chip(_formatPanDisplay(effectivePan)),
                         if (hasPanOverride && hasVolumeOverride)
                           const SizedBox(width: 4),
                         if (hasVolumeOverride)
@@ -1318,8 +1792,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             final usesDefaultPan = cellPan < 0.0;
             final effectiveVolume =
                 usesDefaultVolume ? sampleVolume : cellVolume;
-            final effectivePitch =
-                usesDefaultPitch ? samplePitch : cellPitch;
+            final effectivePitch = usesDefaultPitch ? samplePitch : cellPitch;
             final effectivePan = usesDefaultPan ? 0.5 : cellPan.clamp(0.0, 1.0);
 
             // Match _buildSampleCellContent: only show non-default overrides.
@@ -1363,6 +1836,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   }
 
   String _formatPitchDisplay(double pitchRatio) {
+    if (!pitchRatio.isFinite || pitchRatio <= 0) return 'K0';
     // Convert pitch ratio to semitones from center (1.0 = 0 semitones)
     final semitones = 12.0 * (math.log(pitchRatio) / math.ln2);
     final semitonesRounded = semitones.round();
@@ -1494,6 +1968,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     required int depth,
     required double tabWidth,
     required TableState tableState,
+    required bool layerSettingsSelected,
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
@@ -1503,12 +1978,14 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         final bool isActive = selectedLayer == gridIndex;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          key: tutorialStep == TutorialStep.sequencerLayersHint &&
+          key: widget.sectionIndexOverride == null &&
+                  tutorialStep == TutorialStep.sequencerLayersHint &&
                   !appState.isLayersTabDone &&
                   gridIndex == 0
               ? appState.layerTabTutorialKey
               : null,
           onTap: () {
+            if (_editorLocked) return;
             if (!appState.canInteractWithTutorialTarget(
                 TutorialInteractionTarget.layerTab)) {
               return;
@@ -1519,6 +1996,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             // Bring this grid to front and switch UI-visible layer
             tableState.uiBringGridToFront(gridIndex);
             tableState.setUiSelectedLayer(gridIndex);
+            context.read<EditState>().clearSelection();
             context.read<MultitaskPanelState>().showLayerSettings();
             if (tutorialStep == TutorialStep.sequencerLayersHint &&
                 gridIndex == 0) {
@@ -1532,6 +2010,9 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             child: Container(
               width: tabWidth,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              foregroundDecoration: isActive && layerSettingsSelected
+                  ? _layerTabSelectionOutline()
+                  : null,
               decoration: BoxDecoration(
                 color: isActive
                     ? AppColors.sequencerAccent
@@ -1746,7 +2227,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     valueListenable: tableState.layerModeNotifier,
                     builder: (context, viewMode, __) {
                       if (viewMode == LayerMode.rec) {
-                        return _buildLineMicContent(tableState);
+                        return MicrophoneEditorLock(
+                            child: _buildLineMicContent(tableState));
                       }
                       return _buildGridContent(
                         tableState,
@@ -1764,23 +2246,294 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
+  Widget _buildMicLaneOverlay(BuildContext context, TableState table,
+      double viewportW, double viewportH) {
+    return ValueListenableBuilder<int>(
+      valueListenable: context.read<PlaybackState>().voicePositionNotifier,
+      builder: (overlayContext, __, ___) => _buildMicLaneOverlayContents(
+          overlayContext, table, viewportW, viewportH),
+    );
+  }
+
+  Widget _buildMicLaneOverlayContents(BuildContext context, TableState table,
+      double viewportW, double viewportH) {
+    final playback = context.watch<PlaybackState>();
+    final mic = context.watch<MicRecordingState?>();
+    final selection = context.watch<EditState>().micLaneSelection;
+    final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
+    final sectionSteps = table.getSectionStepCount(section);
+    final columns = table.getVisibleCols();
+    final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
+        viewportW, columns.length,
+        cellWidthPercent: cellWidthPercent,
+        cellHeightPercent: cellHeightPercent,
+        cellSpacingPercent: cellSpacingPercent,
+        rowSpacingPercent: rowSpacingPercent,
+        rowNumberColumnWidthPercent: rowNumberColumnWidthPercent);
+    final offset = _gridScrollPosition?.pixels ?? 0.0;
+    final fill = mic?.gridFillForSection(section);
+    final bank = context.read<SampleBankState>();
+    final children = <Widget>[];
+    final edit = context.read<EditState>();
+    for (var index = 0; index < columns.length; index++) {
+      final column = columns[index];
+      final lanes = _micLanesFor(table, bank, section, column);
+      final live = fill != null && fill.col == column;
+      final left = metrics.actualRowNumberColumnWidth +
+          index * metrics.cellBlock +
+          metrics.actualCellSpacing / 2;
+      final entries = live ? <_MicLaneVisual?>[null] : lanes;
+      for (final lane in entries) {
+        var count =
+            live ? (fill.isSubtracks ? fill.activePass + 1 : 1) : lane!.passes;
+        final isSubtracks = live ? fill.isSubtracks : lane!.mode == 2;
+        var displayedParts = live ? const <MicLanePart>[] : lane!.parts;
+        var displayedSteps = live ? sectionSteps : lane!.steps;
+        var displayedLayout = lane?.layout;
+        var active = -1;
+        double? progress;
+        if (live) {
+          active = fill.activePass;
+        } else if (playback.isPlaying && playback.currentSection == section) {
+          final key = (lane!.anchorStep, column);
+          final observed =
+              playback.getCellPlaybackFrame(lane.anchorStep, column);
+          if (observed != -2) _acceptedLaneFrames[key] = observed;
+          final frame = _acceptedLaneFrames[key] ?? -1;
+          var position = MicLanePlaybackPosition.resolve(
+              frame: frame,
+              parts: lane.parts,
+              firstFrame: lane.firstFrame,
+              periodFrames: lane.periodFrames,
+              count: count);
+          // A pitched continuous Song take can reach audio belonging to an
+          // earlier/later section. Show that actual source part, rather than
+          // highlighting the section's planned pass or hiding a playing voice.
+          if (lane.songProjection == null &&
+              isSubtracks &&
+              playback.songMode &&
+              frame >= 0 &&
+              position.part < 0) {
+            final allParts =
+                _laneAssets[bank.getSampleData(lane.slot).filePath]?.parts;
+            if (allParts != null && allParts.isNotEmpty) {
+              position = MicLanePlaybackPosition.resolve(
+                  frame: frame,
+                  parts: allParts,
+                  firstFrame: 0,
+                  periodFrames: 0,
+                  count: allParts.length);
+              if (position.part >= 0) {
+                displayedParts = allParts;
+                count = allParts.length;
+                displayedSteps = allParts
+                    .map((p) => math.max(1, p.visibleSteps))
+                    .reduce(math.max);
+                displayedLayout = MicLaneLayout(
+                    lane.layout.anchorRow,
+                    lane.layout.durationSteps * displayedSteps / lane.steps,
+                    sectionSteps,
+                    wraps: false);
+              }
+            }
+          }
+          active = position.part;
+          if (active >= 0) {
+            progress = position.progress;
+          }
+        } else if (!live) {
+          _acceptedLaneFrames.remove((lane!.anchorStep, column));
+        }
+        final spans = live
+            ? [
+                (
+                  startRow: 0.0,
+                  steps: sectionSteps.toDouble(),
+                  sourceStart: 0.0,
+                  sourceEnd: 1.0
+                )
+              ]
+            : displayedLayout!.spans;
+        for (var piece = 0; piece < spans.length; piece++) {
+          final span = spans[piece];
+          final top = span.startRow * metrics.rowBlock - offset;
+          final height = span.steps * metrics.rowBlock;
+          if (top + height <= 0 || top >= viewportH) continue;
+          children.add(Positioned(
+              left: left,
+              top: top,
+              width: metrics.actualCellWidth,
+              height: height,
+              child: SubtrackColumnFill(
+                key: ValueKey(
+                    'mic-lane-$section-$column-${live ? 'live' : lane!.anchorStep}-$piece'),
+                passCount: count,
+                activePass: active,
+                playbackProgress: progress,
+                songLoops: playback.getSectionLoopsNum(section),
+                songMode: playback.songMode,
+                recording: live,
+                continuesBefore: lane?.continuesBefore ?? false,
+                muted: table.isLayerMuted(table.uiSelectedLayer) ||
+                    table.isLayerColumnMuted(table.uiSelectedLayer, index),
+                soloed: table.isLayerSoloed(table.uiSelectedLayer) ||
+                    table.isLayerColumnSoloed(table.uiSelectedLayer, index),
+                laneSteps: displayedSteps,
+                sourceStart: span.sourceStart,
+                sourceEnd: span.sourceEnd,
+                parts: displayedParts,
+                songProjection: lane?.songProjection,
+                color: _getSampleColorForGrid(
+                    live ? fill.sampleSlot : lane!.slot, context),
+              )));
+          if (isSubtracks) {
+            final counterTop = math.max(0.0, top);
+            final counterHeight = math.min(metrics.actualRowHeight,
+                math.min(top + height, viewportH) - counterTop);
+            final label = live
+                ? '${fill.activePass + 1}'
+                : playback.isPlaying && playback.currentSection == section
+                    ? '${active < 0 ? '–' : active + 1}/$count'
+                    : '$count';
+            if (counterHeight > 0) {
+              children.add(Positioned(
+                  left: left,
+                  top: counterTop,
+                  width: metrics.actualCellWidth,
+                  height: counterHeight,
+                  child: MicLaneCounter(
+                      key: ValueKey('mic-counter-$section-$column'),
+                      label: label)));
+            }
+          }
+        }
+      }
+      for (final lane in lanes) {
+        for (final before in [true, false]) {
+          if (!(before ? lane.continuesBefore : lane.continuesAfter)) continue;
+          if (!lane.selectionSpans.any((span) => before
+              ? span.startRow < 0.0001
+              : span.startRow + span.steps >= sectionSteps - 0.0001)) continue;
+          final y =
+              (before ? 0 : sectionSteps * metrics.rowBlock - 14) - offset;
+          if (y < 0 || y + 14 > viewportH) continue;
+          children.add(Positioned(
+            left: left + metrics.actualCellWidth - 18,
+            top: y,
+            width: 20,
+            height: 14,
+            child: Semantics(
+              label: before
+                  ? 'Recording continues from previous section'
+                  : 'Recording continues into next section',
+              child: Icon(
+                  before ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                  key: ValueKey('mic-continuation-$section-$column-$before'),
+                  size: 16,
+                  color: Colors.white.withValues(alpha: 0.8)),
+            ),
+          ));
+        }
+      }
+      // Column selection can include empty rows for MIC arming. White
+      // outlines belong only to the actual recordings selected in that column.
+      if (selection?.column == index ||
+          edit.isInSelectionMode ||
+          edit.hasSelection) {
+        var piece = 0;
+        for (final lane in lanes) {
+          final anchorRow = lane.anchorStep - lane.sectionStart;
+          if (!edit.isRecordingSelected(anchorRow * columns.length + index)) {
+            continue;
+          }
+          for (final span in lane.selectionSpans) {
+            final top = span.startRow * metrics.rowBlock - offset;
+            final height = span.steps * metrics.rowBlock;
+            if (top + height <= 0 || top >= viewportH) continue;
+            children.add(Positioned(
+              left: left,
+              top: top,
+              width: metrics.actualCellWidth,
+              height: height,
+              child: DecoratedBox(
+                key: ValueKey(piece++ == 0
+                    ? 'mic-lane-selection'
+                    : 'mic-lane-selection-$column-${lane.anchorStep}-${span.startRow}'),
+                decoration: BoxDecoration(
+                    border: _selectionOutlineBorder(
+                        top: !(lane.continuesBefore && span.startRow < 0.0001),
+                        bottom: !(lane.continuesAfter &&
+                            span.startRow + span.steps >=
+                                sectionSteps - 0.0001))),
+              ),
+            ));
+          }
+        }
+      }
+    }
+    return IgnorePointer(child: ClipRect(child: Stack(children: children)));
+  }
+
+  Widget _buildCurrentStepOverlay(
+      TableState table, int currentStep, double viewportW) {
+    final playback = context.watch<PlaybackState>();
+    final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
+    final row = currentStep - table.getSectionStartStep(section);
+    if (widget.sectionIndexOverride != null ||
+        !playback.isPlaying ||
+        playback.currentSection != section ||
+        row < 0 ||
+        row >= table.getSectionStepCount(section)) {
+      return const SizedBox.shrink();
+    }
+    final columns = table.getVisibleCols();
+    if (columns.isEmpty) return const SizedBox.shrink();
+    final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
+        viewportW, columns.length,
+        cellWidthPercent: cellWidthPercent,
+        cellHeightPercent: cellHeightPercent,
+        cellSpacingPercent: cellSpacingPercent,
+        rowSpacingPercent: rowSpacingPercent,
+        rowNumberColumnWidthPercent: rowNumberColumnWidthPercent);
+    return IgnorePointer(
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: _scrollController,
+          builder: (context, _) => Stack(children: [
+            Positioned(
+              left: metrics.actualRowNumberColumnWidth,
+              top: row * metrics.rowBlock +
+                  metrics.actualRowSpacing / 2 -
+                  (_gridScrollPosition?.pixels ?? 0.0),
+              width: columns.length * metrics.cellBlock,
+              height: metrics.actualRowHeight,
+              child: ColoredBox(
+                key: const ValueKey('current-step-overlay'),
+                color: const Color(0xFF87CEEB).withValues(alpha: 0.4),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _buildGridContent(
     TableState tableState, {
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
+    final showTutorialAnchor = widget.sectionIndexOverride == null &&
+        (tutorialStep == TutorialStep.sequencerFirstCellHint ||
+            (tutorialStep == TutorialStep.none &&
+                appState.showTutorialPromptThisSession) ||
+            tutorialStep == TutorialStep.sequencerSelectModeHint ||
+            tutorialStep == TutorialStep.sequencerSectionsSwipeHint ||
+            tutorialStep == TutorialStep.sequencerSectionTwoStepsHint ||
+            tutorialStep == TutorialStep.sequencerSectionTwoSamplesHint ||
+            tutorialStep == TutorialStep.sequencerSectionsNavigateHint ||
+            tutorialStep == TutorialStep.sequencerLayersHint);
     return Container(
-      key: tutorialStep == TutorialStep.sequencerFirstCellHint ||
-              (tutorialStep == TutorialStep.none &&
-                  appState.showTutorialPromptThisSession) ||
-              tutorialStep == TutorialStep.sequencerSelectModeHint ||
-              tutorialStep == TutorialStep.sequencerSectionsSwipeHint ||
-              tutorialStep == TutorialStep.sequencerSectionTwoStepsHint ||
-              tutorialStep == TutorialStep.sequencerSectionTwoSamplesHint ||
-              tutorialStep == TutorialStep.sequencerSectionsNavigateHint ||
-              tutorialStep == TutorialStep.sequencerLayersHint
-          ? appState.sampleGridTutorialKey
-          : null,
       color: gridBackgroundColor,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1788,105 +2541,153 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           final viewportH = constraints.maxHeight;
           _gridViewportWidth = viewportW;
           _gridViewportHeight = viewportH;
-          return GestureDetector(
-        onPanStart: (details) {
-          if (!appState.canInteractWithTutorialTarget(
-              TutorialInteractionTarget.sampleGrid)) {
-            return;
-          }
-          _gestureStartPosition = details.localPosition;
-          _gestureMode = GestureMode.undetermined;
-
-          if (context.read<EditState>().isInSelectionMode) {
-            final cellIndex =
-                _positionToCellIndex(details.localPosition, viewportW);
-            if (cellIndex != null) {
-              context.read<UiSelectionState>().selectCells();
-              context.read<EditState>().beginDragSelectionAt(cellIndex);
-            }
-          }
-        },
-        onPanUpdate: (details) {
-          if (!appState.canInteractWithTutorialTarget(
-              TutorialInteractionTarget.sampleGrid)) {
-            return;
-          }
-          _handlePanUpdate(details);
-        },
-        onPanEnd: (details) {
-          _gestureStartPosition = null;
-          _currentPanPosition = null;
-          _gestureMode = GestureMode.undetermined;
-          _stopAutoScroll();
-
-          // No-op for new selection logic: selection is finalized incrementally
-        },
-        child: ValueListenableBuilder<int>(
-          valueListenable: context.read<PlaybackState>().currentStepNotifier,
-          builder: (context, currentStep, _) {
-            return ValueListenableBuilder<Set<int>>(
-              valueListenable: context.read<EditState>().selectedCellsNotifier,
-              builder: (context, selectedSet, __) {
-                final isInSelectionMode =
-                    context.watch<EditState>().isInSelectionMode;
-                final sectionStepCount = tableState.getSectionStepCount(
-                  widget.sectionIndexOverride ?? tableState.uiSelectedSection,
-                );
-                return ListView.builder(
-                  controller: _scrollController,
-                  physics: (isInSelectionMode ||
-                          _gestureMode == GestureMode.selecting)
-                      ? const NeverScrollableScrollPhysics()
-                      : const PositionRetainedScrollPhysics(
-                          parent:
-                              ClampingScrollPhysics()), // Prevents jumping when rows are added/removed, no bounce at edges
-                  itemCount: sectionStepCount +
-                      1, // +1 for the control buttons at the bottom
-                  itemBuilder: (context, index) {
-                    if (index < sectionStepCount) {
-                      // Build a row of grid cells
-                      return _buildGridRow(
-                        context,
-                        tableState,
-                        index,
-                        currentStep: currentStep,
-                        selectedSet: selectedSet,
-                        tutorialStep: tutorialStep,
-                        appState: appState,
-                      );
-                    } else {
-                      // Control buttons at the bottom
-                      final int displaySection = widget.sectionIndexOverride ??
-                          tableState.uiSelectedSection;
-                      final bool isActiveSectionGrid =
-                          displaySection == tableState.uiSelectedSection;
-                      final bool attachStepControlsTutorialKey =
-                          isActiveSectionGrid &&
-                              (tutorialStep ==
-                                      TutorialStep.sequencerSectionTwoSamplesHint ||
-                                  tutorialStep ==
-                                      TutorialStep.sequencerSectionTwoStepsHint);
-                      return RepaintBoundary(
-                        key: attachStepControlsTutorialKey
-                            ? appState.gridStepRowControlsTutorialKey
-                            : null,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 8, top: 4),
-                          child: _buildGridRowControls(
-                            tableState,
-                            tutorialStep: tutorialStep,
-                            appState: appState,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                );
+          return Listener(
+              onPointerUp: (event) => _stopRowHold(event.pointer),
+              onPointerCancel: (event) => _stopRowHold(event.pointer),
+              onPointerMove: (event) {
+                if (event.pointer == _rowHoldPointer &&
+                    (event.position - _rowHoldOrigin!).distance > 18) {
+                  _stopRowHold(event.pointer);
+                }
               },
-            );
-          },
-        ),
-      );
+              child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
+                onPanStart: (details) {
+                  if (_editorLocked || _rowHoldPointer != null) return;
+                  if (!appState.canInteractWithTutorialTarget(
+                      TutorialInteractionTarget.sampleGrid)) {
+                    return;
+                  }
+                  _gestureStartPosition = details.localPosition;
+                  _gestureMode = GestureMode.undetermined;
+
+                  if (context.read<EditState>().isInSelectionMode) {
+                    final cellIndex =
+                        _positionToCellIndex(details.localPosition, viewportW);
+                    if (cellIndex != null) {
+                      context.read<UiSelectionState>().selectCells();
+                      context.read<EditState>().beginDragSelectionAt(cellIndex);
+                    }
+                  }
+                },
+                onPanUpdate: (details) {
+                  if (!appState.canInteractWithTutorialTarget(
+                      TutorialInteractionTarget.sampleGrid)) {
+                    return;
+                  }
+                  _handlePanUpdate(details);
+                },
+                onPanEnd: (details) {
+                  _gestureStartPosition = null;
+                  _currentPanPosition = null;
+                  _gestureMode = GestureMode.undetermined;
+                  _stopAutoScroll();
+
+                  // No-op for new selection logic: selection is finalized incrementally
+                },
+                child: ValueListenableBuilder<int>(
+                  valueListenable:
+                      context.read<PlaybackState>().currentStepNotifier,
+                  builder: (context, currentStep, _) {
+                    return ValueListenableBuilder<Set<int>>(
+                      valueListenable:
+                          context.read<EditState>().selectedCellsNotifier,
+                      builder: (context, selectedSet, __) {
+                        final edit = context.read<EditState>();
+                        // The rectangle is the placement area, including empty
+                        // cells. Sound targets only determine settings/counts.
+                        // Recordings draw their own complete piece boundaries.
+                        _selectionCellIndices = {
+                          for (final index in selectedSet)
+                            if (edit.recordingAnchorForCell?.call(index) ==
+                                null)
+                              index,
+                        };
+                        final isInSelectionMode =
+                            context.watch<EditState>().isInSelectionMode;
+                        final locked = context.select<MicRecordingState?, bool>(
+                            (mic) => mic?.lockEditor ?? false);
+                        final sectionStepCount = tableState.getSectionStepCount(
+                          widget.sectionIndexOverride ??
+                              tableState.uiSelectedSection,
+                        );
+                        return Stack(children: [
+                          ListView.builder(
+                            controller: _scrollController,
+                            physics: !locked &&
+                                    (isInSelectionMode ||
+                                        _gestureMode == GestureMode.selecting)
+                                ? const NeverScrollableScrollPhysics()
+                                : const PositionRetainedScrollPhysics(
+                                    parent:
+                                        ClampingScrollPhysics()), // Prevents jumping when rows are added/removed, no bounce at edges
+                            itemCount: sectionStepCount +
+                                1, // +1 for the control buttons at the bottom
+                            itemBuilder: (context, index) {
+                              if (index < sectionStepCount) {
+                                // Build a row of grid cells
+                                return _buildGridRow(
+                                  context,
+                                  tableState,
+                                  index,
+                                  currentStep: currentStep,
+                                  selectedSet: selectedSet,
+                                  tutorialStep: tutorialStep,
+                                  appState: appState,
+                                );
+                              } else {
+                                // Control buttons at the bottom
+                                final bool attachStepControlsTutorialKey =
+                                    widget.sectionIndexOverride == null &&
+                                        (tutorialStep ==
+                                                TutorialStep
+                                                    .sequencerSectionTwoSamplesHint ||
+                                            tutorialStep ==
+                                                TutorialStep
+                                                    .sequencerSectionTwoStepsHint);
+                                return RepaintBoundary(
+                                  key: attachStepControlsTutorialKey
+                                      ? appState.gridStepRowControlsTutorialKey
+                                      : null,
+                                  child: Container(
+                                    margin: const EdgeInsets.only(
+                                        bottom: 8, top: 4),
+                                    child: _buildGridRowControls(
+                                      tableState,
+                                      tutorialStep: tutorialStep,
+                                      appState: appState,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                          Positioned.fill(
+                              child: AnimatedBuilder(
+                            animation: _scrollController,
+                            builder: (overlayContext, _) =>
+                                _buildMicLaneOverlay(overlayContext, tableState,
+                                    viewportW, viewportH),
+                          )),
+                          Positioned.fill(
+                            child: _buildCurrentStepOverlay(
+                                tableState, currentStep, viewportW),
+                          ),
+                          // Keep the scroll view mounted as tutorial steps
+                          // attach or remove the grid's highlight anchor.
+                          if (showTutorialAnchor)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                key: appState.sampleGridTutorialKey,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                        ]);
+                      },
+                    );
+                  },
+                ),
+              ));
         },
       ),
     );
@@ -1977,7 +2778,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             ),
           ),
           child: ListView.builder(
-            controller: _scrollController,
+            controller: _waveformScrollController,
             physics: const PositionRetainedScrollPhysics(
                 parent: ClampingScrollPhysics()),
             itemCount: lineCount,
@@ -2058,273 +2859,297 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     return (baseSpacing * scaleFactor).clamp(2.0, 12.0); // Min 2px, Max 12px
   }
 
-  // Grid row control buttons - styled like test page buttons
-  Timer? _buttonPressTimer;
-  bool _isLongPressing = false;
-  bool _isDecreasePressed = false;
-  bool _isIncreasePressed = false;
+  Set<int> _selectionCellIndices = const {};
+
+  Timer? _rowHoldTimer;
+  int? _rowHoldPointer;
+  Offset? _rowHoldOrigin;
+  int _rowHoldSerial = 0;
+  bool _rowHoldFired = false;
+
+  void _stopRowHold([int? pointer]) {
+    if (_rowHoldPointer == null ||
+        (pointer != null && pointer != _rowHoldPointer)) return;
+    _rowHoldTimer?.cancel();
+    _rowHoldPointer = null;
+    ++_rowHoldSerial;
+    // The release must not also activate FilledButton's ordinary tap.
+    Timer.run(() {
+      if (_rowHoldPointer == null) _rowHoldFired = false;
+    });
+  }
+
+  void _startRowHold(PointerDownEvent event, TableState table,
+      SectionResizeAction action, AppState app) {
+    if (event.buttons != kPrimaryButton ||
+        _rowHoldPointer != null ||
+        _editorLocked ||
+        !app.canInteractWithTutorialTarget(
+            TutorialInteractionTarget.sampleGrid)) return;
+    _rowHoldPointer = event.pointer;
+    _rowHoldOrigin = event.position;
+    _rowHoldFired = false;
+    final serial = ++_rowHoldSerial;
+    final section = table.uiSelectedSection;
+    Future<void> repeat() async {
+      if (!mounted || serial != _rowHoldSerial) return;
+      final steps = table.getSectionStepCount();
+      final total =
+          List.generate(table.sectionsCount, table.getSectionStepCount)
+              .fold<int>(0, (a, b) => a + b);
+      if (_editorLocked ||
+          table.uiSelectedSection != section ||
+          (action == SectionResizeAction.removeRow
+              ? steps <= 4
+              : total >= table.maxSteps) ||
+          !app.canInteractWithTutorialTarget(
+              TutorialInteractionTarget.sampleGrid)) {
+        _stopRowHold();
+        return;
+      }
+      _rowHoldFired = true;
+      final success = await _resizeSection(table, action);
+      if (!mounted || serial != _rowHoldSerial) return;
+      if (!success) {
+        _stopRowHold();
+        return;
+      }
+      // Appending rows moves the footer. Keep it visible while the original
+      // pointer remains owned by the stable grid listener, even across rebuilds.
+      if (action == SectionResizeAction.addRow) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || serial != _rowHoldSerial) return;
+          final position = _gridScrollPosition;
+          if (position != null && position.hasContentDimensions) {
+            position.jumpTo(position.maxScrollExtent);
+          }
+        });
+      }
+      _rowHoldTimer = Timer(const Duration(milliseconds: 75), repeat);
+    }
+
+    _rowHoldTimer = Timer(const Duration(milliseconds: 350), repeat);
+  }
+
+  Future<bool> _resizeSection(
+      TableState table, SectionResizeAction action) async {
+    if (_editorLocked || TableState.resizeBusyNotifier.value) return false;
+    int result;
+    try {
+      result = await table.resizeSection(action);
+    } catch (_) {
+      result = 4;
+    }
+    if (!mounted) return false;
+    if (result == 0) {
+      context.read<EditState>().clearSelection();
+      context.read<UndoRedoState?>()?.syncFromNative();
+      HapticFeedback.lightImpact();
+    } else if (result != 5) {
+      final text = switch (result) {
+        2 => 'This change exceeds the song’s row limit.',
+        3 =>
+          'The recording would overlap another sound. Free that space before rearranging.',
+        6 => 'Another section edit is still finishing.',
+        _ =>
+          'Could not resize the section. Your arrangement was kept unchanged.',
+      };
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(text)));
+    }
+    return result == 0;
+  }
 
   Widget _buildGridRowControls(
     TableState tableState, {
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availableWidth = constraints.maxWidth;
-        final actualRowNumberColumnWidth =
-            availableWidth * (rowNumberColumnWidthPercent / 100.0);
-
-        final bool twoStepsTutorial =
-            tutorialStep == TutorialStep.sequencerSectionTwoStepsHint;
-        final GlobalKey? decreaseTutorialKey = twoStepsTutorial &&
-                appState.showSectionTwoStepsDecreasePointer
-            ? appState.sectionStepsDecreaseTutorialKey
-            : null;
-        final GlobalKey? increaseTutorialKey = twoStepsTutorial &&
-                appState.showSectionTwoStepsIncreasePointer
-            ? appState.sectionStepsIncreaseTutorialKey
-            : null;
-
-        return Container(
-          height: 30, // Reduced height from 40 to 30
-          margin: EdgeInsets.zero, // Remove margin to match grid width
-          child: Row(
-            children: [
-              // Row number column spacer (to align with grid)
-              Container(
-                width: actualRowNumberColumnWidth,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: gridBackgroundColor,
-                  borderRadius: BorderRadius.zero, // Sharp corners
-                ),
-              ),
-              // Remove rows button - left half
-              Expanded(
-                child: _buildControlButton(
-                  tutorialKey: decreaseTutorialKey,
-                  isEnabled: tableState.getSectionStepCount() > 4,
-                  onAction: () => _handleDecreaseRows(tableState),
-                  icon: Icons.remove,
-                  borderRadius: BorderRadius.zero, // Sharp corners
-                  isPressed: _isDecreasePressed,
-                  buttonType: 'decrease',
-                ),
-              ),
-
-              // Add rows button - right half
-              Expanded(
-                child: _buildControlButton(
-                  tutorialKey: increaseTutorialKey,
-                  isEnabled:
-                      tableState.getSectionStepCount() < tableState.maxSteps,
-                  onAction: () => _handleIncreaseRows(tableState),
-                  icon: Icons.add,
-                  borderRadius: BorderRadius.zero, // Sharp corners
-                  isPressed: _isIncreasePressed,
-                  buttonType: 'increase',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildControlButton({
-    GlobalKey? tutorialKey,
-    required bool isEnabled,
-    required VoidCallback onAction,
-    required IconData icon,
-    required BorderRadius borderRadius,
-    required bool isPressed,
-    required String buttonType,
-  }) {
-    return Listener(
-      key: tutorialKey,
-      onPointerDown: isEnabled
-          ? (event) {
-              // Update pressed state
-              setState(() {
-                if (buttonType == 'decrease') {
-                  _isDecreasePressed = true;
-                } else {
-                  _isIncreasePressed = true;
-                }
-              });
-
-              // Start single action immediately
-              onAction();
-
-              // Start long press timer for continuous action
-              _buttonPressTimer?.cancel();
-              _buttonPressTimer = Timer(const Duration(milliseconds: 300), () {
-                if (mounted) {
-                  _isLongPressing = true;
-                  _startContinuousAction(onAction);
-                }
-              });
-            }
-          : null,
-      onPointerUp: (event) {
-        _stopAllActions();
-
-        // Reset pressed state
-        setState(() {
-          _isDecreasePressed = false;
-          _isIncreasePressed = false;
-        });
-      },
-      onPointerCancel: (event) {
-        _stopAllActions();
-
-        // Reset pressed state
-        setState(() {
-          _isDecreasePressed = false;
-          _isIncreasePressed = false;
-        });
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: _getButtonColor(isEnabled, isPressed),
-          borderRadius: borderRadius,
-          border: Border.all(
-            color: isPressed
-                ? AppColors.sequencerAccent
-                : AppColors.sequencerBorder,
-            width: isPressed ? 1.5 : 1,
-          ),
-          boxShadow: isPressed
-              ? [
-                  // Pressed (inset) shadow effect
-                  BoxShadow(
-                    color: AppColors.sequencerShadow,
-                    blurRadius: 2,
-                    offset: const Offset(0, -1),
+    final steps = tableState.getSectionStepCount();
+    final total = List.generate(
+            tableState.sectionsCount, (s) => tableState.getSectionStepCount(s))
+        .fold<int>(0, (a, b) => a + b);
+    final tutorial = widget.sectionIndexOverride == null &&
+        tutorialStep == TutorialStep.sequencerSectionTwoStepsHint;
+    return LayoutBuilder(builder: (context, constraints) {
+      final diameter = constraints.maxWidth >= 400 ? 56.0 : 48.0;
+      Widget button(String label, SectionResizeAction action, bool enabled,
+          {GlobalKey? key}) {
+        final rowAction = action == SectionResizeAction.addRow ||
+            action == SectionResizeAction.removeRow;
+        final control = SizedBox.square(
+            dimension: diameter,
+            child: Semantics(
+                button: true,
+                label: switch (action) {
+                  SectionResizeAction.addRow => 'Add row',
+                  SectionResizeAction.removeRow => 'Remove last row',
+                  SectionResizeAction.doubleContents =>
+                    'Double section contents',
+                  SectionResizeAction.halveContents => 'Halve section length',
+                },
+                child: FilledButton(
+                  key: key,
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    fixedSize: Size.square(diameter),
+                    visualDensity: VisualDensity.standard,
+                    shape: const CircleBorder(),
+                    side:
+                        BorderSide(color: AppColors.sequencerBorder, width: 1),
+                    backgroundColor: rowAction
+                        ? AppColors.sequencerSurfaceRaised
+                        : AppColors.sequencerAccent,
+                    foregroundColor: rowAction
+                        ? AppColors.sequencerText
+                        : AppColors.sequencerPageBackground,
+                    disabledBackgroundColor: AppColors.sequencerSurfacePressed,
+                    disabledForegroundColor:
+                        AppColors.sequencerLightText.withValues(alpha: .4),
+                    elevation: 1,
+                    shadowColor: AppColors.sequencerShadow,
                   ),
-                ]
-              : [
-                  // Normal (protruding) shadow effect
-                  BoxShadow(
-                    color: AppColors.sequencerShadow,
-                    blurRadius: 1,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-        ),
-        child: Center(
-          child: Icon(
-            icon,
-            color: isEnabled
-                ? (isPressed
-                    ? AppColors.sequencerAccent
-                    : AppColors.sequencerText)
-                : AppColors.sequencerLightText.withOpacity(0.5),
-            size: 18, // Slightly smaller icon for reduced button height
-          ),
-        ),
-      ),
-    );
-  }
-
-  Color _getButtonColor(bool isEnabled, bool isPressed) {
-    if (!isEnabled) {
-      return gridBackgroundColor.withOpacity(0.3);
-    }
-
-    if (isPressed) {
-      return gridBackgroundColor.withOpacity(0.5); // Darker when pressed
-    }
-
-    return gridBackgroundColor; // Normal state
-  }
-
-  void _handleIncreaseRows(TableState tableState) {
-    // Check limits - if at limit, stop continuous action
-    if (tableState.getSectionStepCount() >= tableState.maxSteps) {
-      _isLongPressing = false;
-      _stopContinuousAction();
-      return;
-    }
-    tableState.uiAppendStep();
-    HapticFeedback.lightImpact();
-
-    // Check if we just reached the limit and stop
-    if (tableState.getSectionStepCount() >= tableState.maxSteps) {
-      _isLongPressing = false;
-      _stopContinuousAction();
-    }
-  }
-
-  void _handleDecreaseRows(TableState tableState) {
-    // Check limits - if at limit, stop continuous action
-    if (tableState.getSectionStepCount() <= 4) {
-      _isLongPressing = false;
-      _stopContinuousAction();
-      return;
-    }
-    tableState.uiDeleteLastStep();
-    HapticFeedback.lightImpact();
-
-    // Check if we just reached the limit and stop
-    if (tableState.getSectionStepCount() <= 4) {
-      _isLongPressing = false;
-      _stopContinuousAction();
-    }
-  }
-
-  void _startContinuousAction(VoidCallback action) {
-    _buttonPressTimer?.cancel();
-    _buttonPressTimer = null;
-
-    _buttonPressTimer =
-        Timer.periodic(const Duration(milliseconds: 75), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        _buttonPressTimer = null;
-        _isLongPressing = false;
-        return;
+                  onPressed: enabled &&
+                          !_editorLocked &&
+                          !TableState.resizeBusyNotifier.value
+                      ? () {
+                          if (appState.canInteractWithTutorialTarget(
+                              TutorialInteractionTarget.sampleGrid)) {
+                            if (!rowAction || !_rowHoldFired) {
+                              _resizeSection(tableState, action);
+                            }
+                          }
+                        }
+                      : null,
+                  child: Center(
+                      child: rowAction
+                          ? Icon(
+                              action == SectionResizeAction.addRow
+                                  ? Icons.add
+                                  : Icons.remove,
+                              size: 26)
+                          : Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(label,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1),
+                                      textHeightBehavior:
+                                          const TextHeightBehavior(
+                                              applyHeightToFirstAscent: false,
+                                              applyHeightToLastDescent:
+                                                  false))))),
+                )));
+        return rowAction
+            ? Listener(
+                onPointerDown: enabled
+                    ? (event) =>
+                        _startRowHold(event, tableState, action, appState)
+                    : null,
+                child: control,
+              )
+            : control;
       }
 
-      if (_isLongPressing) {
-        action();
-      } else {
-        timer.cancel();
-        _buttonPressTimer = null;
-      }
+      return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Center(
+              child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 40,
+                  runSpacing: 16,
+                  children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  button('−', SectionResizeAction.removeRow, steps > 4,
+                      key: tutorial &&
+                              appState.showSectionTwoStepsDecreasePointer
+                          ? appState.sectionStepsDecreaseTutorialKey
+                          : null),
+                  const SizedBox(width: 16),
+                  button('+', SectionResizeAction.addRow,
+                      total < tableState.maxSteps,
+                      key: tutorial &&
+                              appState.showSectionTwoStepsIncreasePointer
+                          ? appState.sectionStepsIncreaseTutorialKey
+                          : null),
+                ]),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  button('/2', SectionResizeAction.halveContents,
+                      (steps + 1) ~/ 2 >= 4),
+                  const SizedBox(width: 16),
+                  button('2×', SectionResizeAction.doubleContents,
+                      total + steps <= tableState.maxSteps),
+                ]),
+              ])));
     });
   }
-
-  void _stopContinuousAction() {
-    _isLongPressing = false;
-    if (_buttonPressTimer != null) {
-      _buttonPressTimer!.cancel();
-      _buttonPressTimer = null;
-    }
-  }
-
-  void _stopAllActions() {
-    _isLongPressing = false;
-
-    if (_buttonPressTimer != null) {
-      _buttonPressTimer!.cancel();
-      _buttonPressTimer = null;
-    }
-  }
 }
+
+Border _selectionOutlineBorder({
+  bool top = true,
+  bool bottom = true,
+  bool hasLeft = false,
+  bool hasRight = false,
+  bool hasTop = false,
+  bool hasBottom = false,
+}) {
+  const heavyW = 3.25;
+  const lightW = 0.85;
+  const seamW = 1.0;
+  final strong = AppColors.sequencerSelectionBorder.withValues(alpha: 0.72);
+  final light = AppColors.sequencerSelectionBorder.withValues(alpha: 0.52);
+  final seam = AppColors.sequencerSelectionBorder.withValues(alpha: 0.30);
+  return Border(
+    left: BorderSide(
+      width: hasLeft ? seamW : heavyW,
+      color: hasLeft ? seam : strong,
+    ),
+    top: top
+        ? BorderSide(
+            width: hasTop ? seamW : lightW,
+            color: hasTop ? seam : light,
+          )
+        : BorderSide.none,
+    right: BorderSide(
+      width: hasRight ? seamW : lightW,
+      color: hasRight ? seam : light,
+    ),
+    bottom: bottom
+        ? BorderSide(
+            width: hasBottom ? seamW : heavyW,
+            color: hasBottom ? seam : strong,
+          )
+        : BorderSide.none,
+  );
+}
+
+Border _transparentSelectionBorder(Border border) => Border(
+      left: border.left.copyWith(color: Colors.transparent),
+      top: border.top.copyWith(color: Colors.transparent),
+      right: border.right.copyWith(color: Colors.transparent),
+      bottom: border.bottom.copyWith(color: Colors.transparent),
+    );
+
+BoxDecoration _layerTabSelectionOutline() =>
+    BoxDecoration(border: _selectionOutlineBorder());
 
 class _LayerTabLabel extends StatefulWidget {
   final String label;
   final bool isActive;
+  final bool isSelected;
   final bool showLevel;
   final bool isMuted;
   final bool isSoloed;
 
   const _LayerTabLabel({
+    super.key,
     required this.label,
     required this.isActive,
+    required this.isSelected,
     required this.showLevel,
     this.isMuted = false,
     this.isSoloed = false,
@@ -2401,6 +3226,8 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
     final bool mutedVisual = widget.isMuted;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+      foregroundDecoration:
+          widget.isSelected ? _layerTabSelectionOutline() : null,
       decoration: BoxDecoration(
         color: widget.isActive
             ? AppColors.sequencerAccent
@@ -2582,8 +3409,7 @@ class _DragPulseShellState extends State<_DragPulseShell>
           child: DecoratedBox(
             decoration: BoxDecoration(
               border: Border.all(
-                color: AppColors.sequencerAccent
-                    .withOpacity(0.45 + 0.45 * t),
+                color: AppColors.sequencerAccent.withOpacity(0.45 + 0.45 * t),
                 width: 1.5 + t,
               ),
               boxShadow: [
@@ -2653,12 +3479,14 @@ class _TutorialBlinkCellState extends State<_TutorialBlinkCell>
                     0.06 + (0.10 * _pulse.value),
                   ),
                   border: Border.all(
-                    color: AppColors.tutorialPulseColor.withOpacity(borderOpacity),
+                    color:
+                        AppColors.tutorialPulseColor.withOpacity(borderOpacity),
                     width: 2.0,
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.tutorialPulseColor.withOpacity(glowOpacity),
+                      color:
+                          AppColors.tutorialPulseColor.withOpacity(glowOpacity),
                       blurRadius: 10 + (6 * _pulse.value),
                       spreadRadius: 0.5 + (1.0 * _pulse.value),
                     ),
@@ -2715,6 +3543,9 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
     final recordingState = context.read<RecordingState>();
     final micState = context.read<MicrophoneState>();
     final playbackState = context.read<PlaybackState>();
+    if (context.read<MicRecordingState?>()?.releasePreparedGraph() == false) {
+      return;
+    }
 
     // Stop output while recording (no feedback like a messenger app)
     if (playbackState.isPlaying) {

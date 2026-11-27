@@ -1,10 +1,13 @@
 import 'dart:convert';
+import '../../state/sequencer/bus_drive.dart';
+import '../../state/sequencer/delay_settings.dart';
 import 'package:flutter/material.dart'; // For Color class
 import '../sample_reference_resolver.dart';
 import '../../state/sequencer/table.dart';
 import '../../state/sequencer/playback.dart';
 import '../../state/sequencer/sample_bank.dart';
 import '../../ffi/undo_redo_bindings.dart';
+import '../../utils/local_audio_path.dart';
 import 'debug_snapshot.dart';
 
 enum MissingSampleReason {
@@ -209,7 +212,11 @@ class SnapshotImporter {
       onProgress?.call('Clearing undo history...', 0.95);
       debugPrint('🗑️ [SNAPSHOT_IMPORT] STEP 11: Clearing undo/redo history');
       UndoRedoFfi.clear();
-      debugPrint('✅ [SNAPSHOT_IMPORT] Undo/redo history cleared (fresh start)');
+      // The imported arrangement is the pre-edit state for the first change.
+      // Without this baseline, its first post-edit snapshot cannot be undone.
+      UndoRedoFfi.record();
+      debugPrint(
+          '✅ [SNAPSHOT_IMPORT] Undo/redo history reset to imported baseline');
 
       onProgress?.call('Import complete!', 1.0);
       debugPrint('✅ [SNAPSHOT_IMPORT] === IMPORT COMPLETED SUCCESSFULLY ===');
@@ -277,9 +284,9 @@ class SnapshotImporter {
       final samples =
           (sampleBankData['samples'] as List<dynamic>? ?? const <dynamic>[]);
       final snapshotSlots = samples.length.clamp(0, maxSlots);
-      final snapshotMaxSlots = ((sampleBankData['max_slots'] as num?)?.toInt() ??
-              samples.length)
-          .clamp(0, maxSlots);
+      final snapshotMaxSlots =
+          ((sampleBankData['max_slots'] as num?)?.toInt() ?? samples.length)
+              .clamp(0, maxSlots);
       debugPrint(
           '🎛️ [SNAPSHOT_IMPORT] Sample slots in snapshot: list=${samples.length}, max_slots=$snapshotMaxSlots, importing up to $snapshotSlots');
 
@@ -325,6 +332,26 @@ class SnapshotImporter {
           );
           if (loadResult.success) {
             loadedCount++;
+            final micMode = (sampleData['mic_mode'] as num?)?.toInt();
+            if (micMode != null && micMode >= 0) {
+              final sourceHint = sampleData['mic_source_path'] as String? ?? '';
+              final sourcePath = sourceHint.isEmpty
+                  ? ''
+                  : await LocalAudioPath.resolve(sourceHint) ?? sourceHint;
+              if (!_sampleBankState.setMicMetadata(i,
+                  mode: micMode,
+                  passCount:
+                      (sampleData['mic_pass_count'] as num?)?.toInt() ?? 1,
+                  periodFrames:
+                      (sampleData['mic_period_frames'] as num?)?.toInt() ?? 0,
+                  totalFrames:
+                      (sampleData['mic_total_frames'] as num?)?.toInt() ?? 0,
+                  sourcePath: sourcePath)) {
+                debugPrint(
+                    '❌ [SNAPSHOT_IMPORT] Invalid mic metadata in slot $i');
+                return false;
+              }
+            }
           } else {
             final reason = _mapMissingReason(loadResult.failureReason);
             missingIssues.add(
@@ -402,7 +429,8 @@ class SnapshotImporter {
     }
 
     _sampleBankState.syncSampleBankState();
-    final missing = List<MissingSampleIssue>.from(_lastImportReport.missingSamples);
+    final missing =
+        List<MissingSampleIssue>.from(_lastImportReport.missingSamples);
     final existingSlots = missing.map((issue) => issue.slot).toSet();
 
     for (final slot in referencedSlots.toList()..sort()) {
@@ -546,8 +574,19 @@ class SnapshotImporter {
 
           // Set slot and settings
           _tableState.setCell(step, col, sampleSlot, volume, pitch,
+              playOnce: cellData['play_once'] == true,
               pan: pan,
               undoRecord: false);
+          final micPasses = (cellData['mic_pass_count'] as num?)?.toInt() ?? 0;
+          if (micPasses > 0 &&
+              !_tableState.setMicCellMetadata(step, col,
+                  startFrame:
+                      (cellData['mic_start_frame'] as num?)?.toInt() ?? 0,
+                  passCount: micPasses,
+                  sectionFrames:
+                      (cellData['mic_section_frames'] as num?)?.toInt() ?? 0)) {
+            return false;
+          }
           cellsImported++;
         }
       }
@@ -586,8 +625,8 @@ class SnapshotImporter {
       debugPrint('🎵 [SNAPSHOT_IMPORT] Importing playback state');
 
       final bpm = ((playbackData['bpm'] ?? _playbackState.bpm) as num).toInt();
-      final songMode = ((playbackData['song_mode'] ?? (_playbackState.songMode ? 1 : 0))
-              as num)
+      final songMode = ((playbackData['song_mode'] ??
+              (_playbackState.songMode ? 1 : 0)) as num)
           .toInt();
       final currentSection =
           ((playbackData['current_section'] ?? 0) as num).toInt();
@@ -612,35 +651,33 @@ class SnapshotImporter {
 
       // Import master FX (v2 nested block preferred; legacy keys fallback).
       final masterFx = playbackData['master_fx'] as Map<String, dynamic>?;
+      _playbackState
+          .setMasterDrive(BusDriveSettings.fromJson(masterFx?['drive']));
       final eqDb = masterFx?['eq_db'] as Map<String, dynamic>?;
       final volume01 = ((masterFx?['volume01'] ??
-                  playbackData['master_volume01'] ??
-                  _playbackState.masterVolume)
-              as num)
+              playbackData['master_volume01'] ??
+              _playbackState.masterVolume) as num)
           .toDouble();
       final reverbWet01 = ((masterFx?['reverb_wet01'] ??
-                  playbackData['master_reverb_wet01'] ??
-                  _playbackState.masterReverbWet)
-              as num)
+              playbackData['master_reverb_wet01'] ??
+              _playbackState.masterReverbWet) as num)
           .toDouble();
       final eqLow = ((eqDb?['low'] ??
-                  playbackData['master_eq_low_db'] ??
-                  _playbackState.masterEqLowDbNotifier.value)
-              as num)
+              playbackData['master_eq_low_db'] ??
+              _playbackState.masterEqLowDbNotifier.value) as num)
           .toInt();
       final eqMid = ((eqDb?['mid'] ??
-                  playbackData['master_eq_mid_db'] ??
-                  _playbackState.masterEqMidDbNotifier.value)
-              as num)
+              playbackData['master_eq_mid_db'] ??
+              _playbackState.masterEqMidDbNotifier.value) as num)
           .toInt();
       final eqHigh = ((eqDb?['high'] ??
-                  playbackData['master_eq_high_db'] ??
-                  _playbackState.masterEqHighDbNotifier.value)
-              as num)
+              playbackData['master_eq_high_db'] ??
+              _playbackState.masterEqHighDbNotifier.value) as num)
           .toInt();
 
       _playbackState.setMasterVolume(volume01);
       _playbackState.setMasterReverbWet(reverbWet01);
+      _playbackState.setMasterDelay(DelaySettings.fromJson(masterFx?['delay']));
       _playbackState.setMasterEqBandDb(0, eqLow);
       _playbackState.setMasterEqBandDb(1, eqMid);
       _playbackState.setMasterEqBandDb(2, eqHigh);
@@ -666,13 +703,13 @@ class SnapshotImporter {
 
     final muteSoloData = tableData['mute_solo'] as Map<String, dynamic>?;
     final layerMutedData = (muteSoloData?['layer_muted'] ??
-            tableData['layer_muted']) as Map<String, dynamic>?;
+        tableData['layer_muted']) as Map<String, dynamic>?;
     final layerSoloedData = (muteSoloData?['layer_soloed'] ??
-            tableData['layer_soloed']) as Map<String, dynamic>?;
+        tableData['layer_soloed']) as Map<String, dynamic>?;
     final layerColumnMutedData = (muteSoloData?['layer_column_muted'] ??
-            tableData['layer_column_muted']) as Map<String, dynamic>?;
+        tableData['layer_column_muted']) as Map<String, dynamic>?;
     final layerColumnSoloedData = (muteSoloData?['layer_column_soloed'] ??
-            tableData['layer_column_soloed']) as Map<String, dynamic>?;
+        tableData['layer_column_soloed']) as Map<String, dynamic>?;
 
     if (layerMutedData != null) {
       for (final entry in layerMutedData.entries) {
@@ -710,7 +747,8 @@ class SnapshotImporter {
     } else if (tableData.containsKey('column_soloed')) {
       // Backward compatibility: old snapshots stored global column solo.
       // Apply it to every layer to preserve previous audible intent.
-      final columnSoloedData = tableData['column_soloed'] as Map<String, dynamic>;
+      final columnSoloedData =
+          tableData['column_soloed'] as Map<String, dynamic>;
       for (final entry in columnSoloedData.entries) {
         final col = int.tryParse(entry.key);
         if (col == null) continue;
@@ -724,8 +762,18 @@ class SnapshotImporter {
 
   bool _importLayerFxState(Map<String, dynamic> tableData) {
     try {
+      // Missing settings in an old project must not inherit the last project's drive.
+      for (var section = 0; section < _tableState.sectionsCount; section++) {
+        for (var layer = 0; layer < TableState.maxLayersPerSection; layer++) {
+          _playbackState.setSectionLayerDrive(
+              section, layer, BusDriveSettings.neutral);
+          _playbackState.setSectionLayerDelay(
+              section, layer, DelaySettings.neutral);
+        }
+      }
       final layerFx = tableData['layer_fx'] as Map<String, dynamic>?;
-      if (layerFx == null) return true; // Optional block for backward compatibility.
+      if (layerFx == null)
+        return true; // Optional block for backward compatibility.
 
       for (final sectionEntry in layerFx.entries) {
         final section = int.tryParse(sectionEntry.key);
@@ -745,22 +793,24 @@ class SnapshotImporter {
           }
           final layerValue = layerEntry.value as Map<String, dynamic>?;
           if (layerValue == null) continue;
+          _playbackState.setSectionLayerDrive(
+              section, layer, BusDriveSettings.fromJson(layerValue['drive']));
 
           final reverb = layerValue['reverb'] as Map<String, dynamic>?;
           final eqDb = layerValue['eq_db'] as Map<String, dynamic>?;
 
-          final send01 =
-              ((reverb?['send01'] ?? _playbackState.getSectionLayerReverbSend(section, layer))
-                      as num)
-                  .toDouble();
-          final room01 =
-              ((reverb?['room01'] ?? _playbackState.getSectionLayerReverbRoom(section, layer))
-                      as num)
-                  .toDouble();
-          final damp01 =
-              ((reverb?['damp01'] ?? _playbackState.getSectionLayerReverbDamp(section, layer))
-                      as num)
-                  .toDouble();
+          final send01 = ((reverb?['send01'] ??
+                      _playbackState.getSectionLayerReverbSend(section, layer))
+                  as num)
+              .toDouble();
+          final room01 = ((reverb?['room01'] ??
+                      _playbackState.getSectionLayerReverbRoom(section, layer))
+                  as num)
+              .toDouble();
+          final damp01 = ((reverb?['damp01'] ??
+                      _playbackState.getSectionLayerReverbDamp(section, layer))
+                  as num)
+              .toDouble();
           _playbackState.setSectionLayerReverb(
             section: section,
             layer: layer,
@@ -768,6 +818,8 @@ class SnapshotImporter {
             room01: room01,
             damp01: damp01,
           );
+          _playbackState.setSectionLayerDelay(
+              section, layer, DelaySettings.fromJson(layerValue['delay']));
 
           final low = ((eqDb?['low'] ??
                       _playbackState.getSectionLayerEqBandDb(section, layer, 0))
@@ -801,10 +853,9 @@ class SnapshotImporter {
           );
 
           final volume01 = ((layerValue['volume01'] ??
-                  _playbackState.getSectionLayerVolume(section, layer))
-              as num)
+                  _playbackState.getSectionLayerVolume(section, layer)) as num)
               .toDouble()
-              .clamp(0.0, 1.0);
+              .clamp(0.0, 2.0);
           _playbackState.setSectionLayerVolume(
             section: section,
             layer: layer,
@@ -826,9 +877,7 @@ class SnapshotImporter {
       if (jsonData is! Map<String, dynamic>) return false;
 
       final schemaVersion = jsonData['schema_version'];
-      if (schemaVersion != 1 &&
-          schemaVersion != 2 &&
-          schemaVersion != 3) {
+      if (schemaVersion != 1 && schemaVersion != 2 && schemaVersion != 3) {
         return false;
       }
 

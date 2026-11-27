@@ -3,6 +3,9 @@
 #include "table.h"
 #include "sample_bank.h"
 #include "undo_redo.h"
+#include "native_state_guard.h"
+#include <atomic>
+#include <algorithm>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +19,10 @@
 
 #ifdef __APPLE__
 #import <AVFoundation/AVFoundation.h>
+#include "ios_mic_recording.h"
+#elif defined(__ANDROID__)
+#include "ios_mic_recording.h"
+#include <aaudio/AAudio.h>
 #endif
 
 // Include miniaudio for audio device (header only, NO implementation - that's in miniaudio_impl.mm)
@@ -46,10 +53,20 @@
 #define SUNVOX_SLOT 0
 
 // Playback state
-static int g_initialized = 0;
+static std::atomic<int> g_initialized{0};
 static int g_sequencer_playing = 0;
 static int g_current_step = 0;
 static PlaybackState g_playback_state;
+static std::atomic<uint32_t> g_mic_transport{120};
+static_assert(ATOMIC_INT_LOCK_FREE == 2 && MAX_BPM < 512 &&
+    MAX_SECTIONS < 128 && MAX_SEQUENCER_STEPS < 4096, "Mic transport layout");
+
+MicPlaybackState playback_get_mic_state(void) {
+    const uint32_t view = g_mic_transport.load(std::memory_order_acquire);
+    return {(int)(view & 511), (int)((view >> 9) & 127) - 1,
+        (int)((view >> 16) & 4095) - 1, (int)((view >> 28) & 1),
+        (int)((view >> 29) & 1)};
+}
 static int g_consecutive_stopped_count = 0;  // Count consecutive "stopped" detections
 
 // Enhanced playback logging flag (for debugging)
@@ -58,6 +75,13 @@ static int g_enhanced_playback_logging = 0;
 // Audio device for output
 static ma_device g_audio_device;
 static int g_audio_device_initialized = 0;
+#ifdef __APPLE__
+static std::atomic<bool> g_mic_owns_renderer{false};
+#endif
+static std::atomic<int> g_mic_duplex{0};
+#ifdef __ANDROID__
+static std::atomic<uint64_t> g_builtin_devices{0};
+#endif
 
 // Stop fade configuration and runtime state.
 #define STOP_FADE_MS 80
@@ -73,13 +97,21 @@ static inline void state_update_prefix() {
     g_playback_state.is_playing = g_sequencer_playing;
     g_playback_state.current_step = g_current_step;
     g_playback_state.sections_loops_num = &g_playback_state.sections_loops_num_storage[0];
+    const uint32_t view = (uint32_t)g_playback_state.bpm |
+        ((uint32_t)(g_playback_state.current_section + 1) << 9) |
+        ((uint32_t)(g_current_step + 1) << 16) |
+        ((uint32_t)(g_sequencer_playing != 0) << 28) |
+        ((uint32_t)(g_playback_state.song_mode != 0) << 29);
+    g_mic_transport.store(view, std::memory_order_release);
 }
 
 // Audio callback - called by miniaudio device to fill output buffer
 // SIMPLIFIED: Mic is captured separately, not routed through SunVox
 static void audio_callback(ma_device* device, void* output, const void* input, ma_uint32 frameCount) {
     (void)device;
-    (void)input;
+#ifdef __ANDROID__
+    mic_recording_render_begin(frameCount);
+#endif
     
     float* pOutput = (float*)output;
     
@@ -90,8 +122,12 @@ static void audio_callback(ma_device* device, void* output, const void* input, m
     if (result < 0) {
         // SunVox failed, output silence
         memset(pOutput, 0, frameCount * 2 * sizeof(float));  // 2 channels
-        return;
+        // Capture still receives a silent reference on render failure.
     }
+#ifdef __ANDROID__
+    if (g_mic_duplex) mic_recording_audio_callback((const float*)input, pOutput, frameCount);
+    mic_recording_render_end();
+#endif
     
     // Recording file path:
     // - Mic OFF: write pattern playback only.
@@ -137,9 +173,138 @@ static void audio_callback(ma_device* device, void* output, const void* input, m
     // pOutput contains pattern playback for speakers.
 }
 
+#ifdef __ANDROID__
+// One miniaudio device owns output and input. Reconfiguration leaves the
+// SunVox transport intact; it never opens a second, drifting output clock.
+int playback_set_builtin_mic_devices(int input, int output) {
+    if (input <= 0 || output <= 0) return -1;
+    g_builtin_devices.store(((uint64_t)(uint32_t)input << 32) | (uint32_t)output,
+        std::memory_order_release);
+    return 0;
+}
+
+static void builtin_route_notification(const ma_device_notification* notification) {
+    if (g_mic_duplex.load() &&
+        (notification->type == ma_device_notification_type_rerouted ||
+         notification->type == ma_device_notification_type_stopped)) {
+        mic_recording_report_route_error();
+    }
+}
+
+int playback_set_mic_duplex(int enabled) {
+    if (!g_initialized || recording_is_active()) return -1;
+    if (g_mic_duplex == enabled && g_audio_device_initialized) return 0;
+    const uint64_t devices = g_builtin_devices.load(std::memory_order_acquire);
+    const int builtin_input = (int)(devices >> 32), builtin_output = (int)(uint32_t)devices;
+    if (enabled && (builtin_input <= 0 || builtin_output <= 0)) return -1;
+    g_mic_duplex.store(0); // Explicit teardown is not a hardware route failure.
+    if (g_audio_device_initialized) {
+        ma_device_stop(&g_audio_device);
+        ma_device_uninit(&g_audio_device);
+        g_audio_device_initialized = 0;
+    }
+    ma_device_config config = ma_device_config_init(enabled ? ma_device_type_duplex : ma_device_type_playback);
+    ma_device_id input_id{}, output_id{};
+    config.playback.format = ma_format_f32;
+    config.playback.channels = 2;
+    if (enabled) {
+        config.capture.format = ma_format_f32;
+        config.capture.channels = 1;
+        input_id.aaudio = builtin_input;
+        output_id.aaudio = builtin_output;
+        config.capture.pDeviceID = &input_id;
+        config.playback.pDeviceID = &output_id;
+        config.aaudio.noAutoStartAfterReroute = MA_TRUE;
+        config.notificationCallback = builtin_route_notification;
+    }
+    config.sampleRate = 48000;
+    config.dataCallback = audio_callback;
+    const ma_backend backend = ma_backend_aaudio;
+    const ma_backend normal_backend = ma_backend_opensl;
+    const ma_result initialized = enabled
+        ? ma_device_init_ex(&backend, 1, NULL, &config, &g_audio_device)
+        : ma_device_init_ex(&normal_backend, 1, NULL, &config, &g_audio_device);
+    if (initialized != MA_SUCCESS) {
+        g_mic_duplex = 0;
+        return -1;
+    }
+    if (enabled && (AAudioStream_getDeviceId((AAudioStream*)g_audio_device.aaudio.pStreamCapture) != builtin_input ||
+                    AAudioStream_getDeviceId((AAudioStream*)g_audio_device.aaudio.pStreamPlayback) != builtin_output)) {
+        ma_device_uninit(&g_audio_device);
+        return -1; // Never silently fall back to an external/default route.
+    }
+    g_audio_device_initialized = 1;
+    g_mic_duplex = enabled;
+    if (ma_device_start(&g_audio_device) != MA_SUCCESS) {
+        ma_device_uninit(&g_audio_device);
+        g_audio_device_initialized = 0;
+        g_mic_duplex = 0;
+        return -1;
+    }
+    return 0;
+}
+#endif
+
+#ifdef __APPLE__
+static void stop_fade_cancel_and_restore_unity(void);
+int playback_suspend_device_for_mic(void) {
+    if (!g_initialized || recording_is_active()) return -1;
+    stop_fade_cancel_and_restore_unity();
+    // Handoff only the hardware renderer. A live MIC selection keeps the
+    // SunVox transport and voices at their current position.
+    if (!g_sequencer_playing) sunvox_wrapper_stop();
+    g_mic_owns_renderer.store(true, std::memory_order_release);
+    if (g_audio_device_initialized) ma_device_stop(&g_audio_device);
+    return 0;
+}
+
+void playback_resume_device_after_mic(void) {
+    @autoreleasepool {
+        AVAudioSession* session = [AVAudioSession sharedInstance];
+        [session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeDefault
+                    options:AVAudioSessionCategoryOptionMixWithOthers | AVAudioSessionCategoryOptionDefaultToSpeaker error:nil];
+        [session setActive:YES error:nil];
+    }
+    g_mic_owns_renderer.store(false, std::memory_order_release);
+    playback_resume_audio_device();
+}
+
+void playback_render_voice(float* output, int frames) {
+    // Exactly one hardware callback owns SunVox while Mic test is enabled.
+    if (sv_audio_callback(output, frames, 0, sv_get_ticks()) < 0)
+        memset(output, 0, frames * 2 * sizeof(float));
+}
+#endif
+
+// Recover an interrupted hardware renderer without changing transport state.
+int playback_resume_audio_device(void) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (!g_initialized || !g_audio_device_initialized) return -1;
+#ifdef __APPLE__
+    // AVAudioEngine is the sole renderer while MIC owns the output. Starting
+    // miniaudio as well would advance SunVox from two hardware callbacks.
+    if (g_mic_owns_renderer.load(std::memory_order_acquire)) return 0;
+    @autoreleasepool {
+        NSError* error = nil;
+        if (![[AVAudioSession sharedInstance] setActive:YES error:&error]) {
+            prnt_err("Audio session resume failed: %s", error.localizedDescription.UTF8String);
+            return -1;
+        }
+    }
+#endif
+    // CoreAudio's interruption handler stops miniaudio but does not restart it
+    // when the interruption ends. Starting an already running device is safe.
+    const ma_result result = ma_device_start(&g_audio_device);
+    if (result != MA_SUCCESS) {
+        prnt_err("Audio output resume failed: %d", result);
+        return -1;
+    }
+    return 0;
+}
+
 // Polling timer for state sync
 static pthread_t g_poll_thread;
-static int g_poll_thread_running = 0;
+static std::atomic<int> g_poll_thread_running{0};
 
 // Forward declarations
 static void* poll_thread_func(void* arg);
@@ -173,21 +338,22 @@ static void* stop_fade_thread_func(void* arg) {
 
     const int steps = STOP_FADE_MS / STOP_FADE_STEP_MS;
     for (int i = steps; i >= 0; i--) {
-        pthread_mutex_lock(&g_stop_fade_mutex);
-        const int should_continue =
-            g_stop_fade_in_progress &&
-            g_stop_fade_generation == generation &&
-            g_initialized;
-        pthread_mutex_unlock(&g_stop_fade_mutex);
-        if (!should_continue) {
-            return NULL;
+        {
+            // Check and apply under the same control owner as Start. An old
+            // worker cannot pass the check, wait behind Start, then alter it.
+            NativeStateLock state_lock(native_state_mutex());
+            pthread_mutex_lock(&g_stop_fade_mutex);
+            const int should_continue = g_stop_fade_in_progress &&
+                g_stop_fade_generation == generation && g_initialized;
+            pthread_mutex_unlock(&g_stop_fade_mutex);
+            if (!should_continue) return NULL;
+            const float gain = (float)i / (float)steps;
+            sunvox_wrapper_set_final_output_gain(gain);
         }
-
-        const float gain = (float)i / (float)steps;
-        sunvox_wrapper_set_final_output_gain(gain);
         usleep(STOP_FADE_STEP_MS * 1000);
     }
 
+    NativeStateLock state_lock(native_state_mutex());
     pthread_mutex_lock(&g_stop_fade_mutex);
     const int should_finalize =
         g_stop_fade_in_progress &&
@@ -256,6 +422,9 @@ int playback_init(void) {
     g_playback_state.bpm = 120;
     g_current_step = -1;
     g_playback_state.song_mode = 0;
+    g_playback_state.master_gain_db = 0;
+    g_playback_state.master_distortion = 0;
+    g_playback_state.master_delay = {1, 25, 0};
     g_playback_state.current_section = 0;
     g_playback_state.current_section_loop = 0;
     g_playback_state.region_start = 0;
@@ -281,6 +450,7 @@ int playback_init(void) {
     
     // Set initial BPM
     sunvox_wrapper_set_bpm(g_playback_state.bpm);
+    sunvox_wrapper_set_master_delay(g_playback_state.master_delay);
     
     // Create patterns for existing sections (table_init() was called before SunVox init)
     int sections_count = table_get_sections_count();
@@ -300,7 +470,8 @@ int playback_init(void) {
         AVAudioSession* session = [AVAudioSession sharedInstance];
         NSError* avErr = nil;
         [session setCategory:AVAudioSessionCategoryPlayAndRecord
-                 withOptions:AVAudioSessionCategoryOptionMixWithOthers |
+                        mode:AVAudioSessionModeDefault
+                     options:AVAudioSessionCategoryOptionMixWithOthers |
                              AVAudioSessionCategoryOptionDefaultToSpeaker
                        error:&avErr];
         if (avErr) {
@@ -332,7 +503,12 @@ int playback_init(void) {
     deviceConfig.dataCallback = audio_callback;
     deviceConfig.pUserData = NULL;
     
+#ifdef __ANDROID__
+    const ma_backend normal_backend = ma_backend_opensl;
+    ma_result audio_result = ma_device_init_ex(&normal_backend, 1, NULL, &deviceConfig, &g_audio_device);
+#else
     ma_result audio_result = ma_device_init(NULL, &deviceConfig, &g_audio_device);
+#endif
     if (audio_result != MA_SUCCESS) {
         prnt_err("❌ [PLAYBACK] Failed to initialize audio device: %d", audio_result);
         sunvox_wrapper_cleanup();
@@ -387,6 +563,9 @@ int playback_init(void) {
 // Cleanup playback system
 void playback_cleanup(void) {
     if (!g_initialized) return;
+#if defined(__APPLE__) || defined(__ANDROID__)
+    mic_recording_shutdown();
+#endif
     
     prnt("🧹 [PLAYBACK] Cleaning up playback system");
     
@@ -433,6 +612,7 @@ void playback_cleanup(void) {
 
 // Start sequencer playback
 int playback_start(int bpm, int start_step) {
+    NativeStateLock state_lock(native_state_mutex());
     prnt("▶️ [PLAYBACK START] === START CALLED ===");
     prnt("▶️ [PLAYBACK START] bpm=%d, start_step=%d", bpm, start_step);
     
@@ -441,52 +621,42 @@ int playback_start(int bpm, int start_step) {
         return -1;
     }
 
-    // Ensure output chain is restored if a previous stop fade was in-flight.
-    stop_fade_cancel_and_restore_unity();
-    
+    if (playback_resume_audio_device() != 0) return -1;
+
+    const int start_bpm = bpm >= MIN_BPM && bpm <= MAX_BPM ? bpm : g_playback_state.bpm;
     if (bpm >= MIN_BPM && bpm <= MAX_BPM) {
-        g_playback_state.bpm = bpm;
         sunvox_wrapper_set_bpm(bpm);
     }
     
     // Use the currently selected section from the global state as the source of truth.
     int section_index = g_playback_state.current_section;
-    if (section_index < 0) {
-        section_index = 0; // Fallback to the first section if state is invalid.
-    }
-    
-    // The playhead should start at the beginning of this section.
-    g_current_step = table_get_section_start_step(section_index);
-    
-    // Reset loop counter to 0 (displays as "1/X" in UI)
-    // This is the ONLY place where we reset the counter after it was preserved at stop
-    g_playback_state.current_section_loop = 0;
-    prnt_debug("🔄 [PLAYBACK] Reset loop counter to 0 (will display as 1/X)");
+    const int sections_count = table_get_sections_count();
+    if (sections_count <= 0) return -1;
+    section_index = std::max(0, std::min(sections_count - 1, section_index));
     
     // Configure SunVox for song/loop mode, starting with our target section.
     // This will also reset the engine's internal loop counter via sv_set_pattern_loop_count()
     sunvox_wrapper_set_playback_mode(g_playback_state.song_mode, section_index, 0);
     
-    // Get the absolute timeline position (line number) for the start of the target section's pattern.
-    int timeline_start_line = sunvox_wrapper_get_section_pattern_x(section_index);
-    
-    prnt_debug("🎯 [PLAYBACK] Starting playback at section %d (timeline line %d)", section_index, timeline_start_line);
-    
-    // Rewind SunVox to the calculated starting line. This is the crucial fix.
-    sv_rewind(0, timeline_start_line);
-    
-    // Start playback in SunVox
-    // Note: sv_play() now preserves single_pattern_play if already set by sv_set_pattern_loop()
-    sunvox_wrapper_play();
-    
-    // THEN set our flag (after SunVox is started)
-    // This prevents poll thread from checking before SunVox is ready
+    const int render_lock = sunvox_wrapper_lock_state();
+    if (render_lock <= 0) return -1;
+    if (sunvox_wrapper_seek_section(section_index, 1) < 0) {
+        sunvox_wrapper_unlock_state(render_lock);
+        return -1;
+    }
+    // Start uses the same nonblocking, coalesced running seek as navigation.
+    // Old queued STOP/PLAY commands cannot replace this accepted target.
+    stop_fade_cancel_and_restore_unity();
+    state_write_begin();
+    g_playback_state.bpm = start_bpm;
+    g_playback_state.current_section = section_index;
+    g_playback_state.current_section_loop = 0;
+    g_current_step = table_get_section_start_step(section_index);
     g_sequencer_playing = 1;
     g_consecutive_stopped_count = 0;  // Reset consecutive stopped counter
-    
-    state_write_begin();
     state_update_prefix();
     state_write_end();
+    sunvox_wrapper_unlock_state(render_lock);
     
     prnt("▶️ [PLAYBACK] Started sequencer (BPM: %d, section: %d, mode: %s)", 
          bpm, section_index, g_playback_state.song_mode ? "song" : "loop");
@@ -499,6 +669,10 @@ int playback_start(int bpm, int start_step) {
 
 // Stop sequencer playback
 void playback_stop(void) {
+    NativeStateLock state_lock(native_state_mutex());
+#if defined(__APPLE__) || defined(__ANDROID__)
+    mic_recording_stop();
+#endif
     prnt_debug("⏹️ [PLAYBACK STOP] === STOP CALLED ===");
     prnt_debug("⏹️ [PLAYBACK STOP] Stack trace would show caller (if available)");
     
@@ -519,6 +693,7 @@ void playback_stop(void) {
 
 // Set BPM
 void playback_set_bpm(int bpm) {
+    NativeStateLock state_lock(native_state_mutex());
     if (bpm >= MIN_BPM && bpm <= MAX_BPM) {
         g_playback_state.bpm = bpm;
         sunvox_wrapper_set_bpm(bpm);
@@ -537,6 +712,7 @@ void playback_set_bpm(int bpm) {
 
 // Set playback region
 void playback_set_region(int start, int end) {
+    NativeStateLock state_lock(native_state_mutex());
     g_playback_state.region_start = start;
     g_playback_state.region_end = end;
     
@@ -554,6 +730,7 @@ void playback_set_region(int start, int end) {
 
 // Set playback mode
 void playback_set_mode(int song_mode) {
+    NativeStateLock state_lock(native_state_mutex());
     int was_loop_mode = !g_playback_state.song_mode;
     
     prnt_debug("🎵 [PLAYBACK] === PLAYBACK MODE CHANGE ===");
@@ -647,96 +824,43 @@ void playback_set_mode(int song_mode) {
     UndoRedoManager_record();
 }
 
-void switch_to_section_immediate(int section_index) {
-    int sections_count = table_get_sections_count();
-    if (section_index < 0) section_index = 0;
-    if (section_index >= sections_count) section_index = sections_count - 1;
-    
-    int was_playing = g_sequencer_playing;
-    if (was_playing) {
-        playback_stop();
-    }
-    
-    g_playback_state.current_section = section_index;
-    g_playback_state.current_section_loop = 0;
-    int section_start_step = table_get_section_start_step(g_playback_state.current_section);
-    
-    // Only set current_step when actively playing; keep -1 when stopped (hides position bar)
-    g_current_step = was_playing ? section_start_step : -1;
-    
-    int section_steps_num = table_get_section_step_count(g_playback_state.current_section);
-    // Section navigation should not create undo history.
-    // Apply region directly here instead of calling playback_set_region()
-    // because playback_set_region() records undo.
-    g_playback_state.region_start = section_start_step;
-    g_playback_state.region_end = section_start_step + section_steps_num;
-    sunvox_wrapper_set_region(g_playback_state.region_start, g_playback_state.region_end);
-    
-    // Update SunVox timeline for this section (this will also rewind to 0)
-    sunvox_wrapper_set_playback_mode(g_playback_state.song_mode, section_index, 0);
-    
-    // Update state so UI reflects new position
-    state_write_begin();
-    state_update_prefix();
-    state_write_end();
-    
-    prnt_debug("🎯 [PLAYBACK] Switched to section %d (step %d)", 
-         g_playback_state.current_section, g_current_step);
-    
-    if (was_playing) {
-        playback_start(g_playback_state.bpm, g_current_step);
-    }
-    
-}
-
-void switch_to_section_seamless_song_mode(int section_index) {
-    int sections_count = table_get_sections_count();
-    if (section_index < 0) section_index = 0;
-    if (section_index >= sections_count) section_index = sections_count - 1;
-
-    int prev_section = g_playback_state.current_section;
-    int was_playing = g_sequencer_playing;
-
-    g_playback_state.current_section = section_index;
-    g_playback_state.current_section_loop = 0;
-    int section_start_step = table_get_section_start_step(section_index);
-    g_current_step = was_playing ? section_start_step : -1;
-
-    int section_steps_num = table_get_section_step_count(section_index);
-    g_playback_state.region_start = section_start_step;
-    g_playback_state.region_end = section_start_step + section_steps_num;
-    sunvox_wrapper_set_region(g_playback_state.region_start, g_playback_state.region_end);
-
-    // Keep transport running; only change timeline target/position.
-    sunvox_wrapper_set_playback_mode(g_playback_state.song_mode, section_index, 0);
-    int timeline_start_line = sunvox_wrapper_get_section_pattern_x(section_index);
-    if (was_playing) {
-        sv_set_position(SUNVOX_SLOT, timeline_start_line);
-        sunvox_wrapper_on_section_switch(prev_section, section_index);
-    } else {
-        sunvox_wrapper_apply_section_layer_reverb(section_index);
-        sunvox_wrapper_apply_section_layer_eq(section_index);
-        sunvox_wrapper_apply_section_layer_volume(section_index);
-    }
-
-    state_write_begin();
-    state_update_prefix();
-    state_write_end();
-
-    prnt_debug("🎯 [PLAYBACK] Seamless switch to section %d (line=%d)", section_index, timeline_start_line);
-}
-
-// Backward-compatible public entry point.
-void switch_to_section(int section_index) {
-    if (g_sequencer_playing && g_playback_state.song_mode) {
-        switch_to_section_seamless_song_mode(section_index);
+// All section-navigation exports resolve current native mode/playing state here.
+// Flutter's cached projection must not select a different transport algorithm.
+static void switch_to_section_at_start(int section_index) {
+    NativeStateLock state_lock(native_state_mutex());
+    const int sections_count = table_get_sections_count();
+    if (sections_count <= 0) return;
+    section_index = std::max(0, std::min(sections_count - 1, section_index));
+    const int prev_section = g_playback_state.current_section;
+    const int was_playing = g_sequencer_playing;
+    const int section_start_step = table_get_section_start_step(section_index);
+    const int section_steps_num = table_get_section_step_count(section_index);
+    const int render_lock = sunvox_wrapper_lock_state();
+    if (render_lock <= 0) return;
+    if (sunvox_wrapper_seek_section(section_index, was_playing) < 0) {
+        sunvox_wrapper_unlock_state(render_lock);
         return;
     }
-    switch_to_section_immediate(section_index);
+    state_write_begin();
+    g_playback_state.current_section = section_index;
+    g_playback_state.current_section_loop = 0;
+    g_current_step = was_playing ? section_start_step : -1;
+    g_playback_state.region_start = section_start_step;
+    g_playback_state.region_end = section_start_step + section_steps_num;
+    g_consecutive_stopped_count = 0;
+    sunvox_wrapper_on_section_switch(prev_section, section_index);
+    state_update_prefix();
+    state_write_end();
+    sunvox_wrapper_unlock_state(render_lock);
 }
+
+void switch_to_section_immediate(int section_index) { switch_to_section_at_start(section_index); }
+void switch_to_section_seamless_song_mode(int section_index) { switch_to_section_at_start(section_index); }
+void switch_to_section(int section_index) { switch_to_section_at_start(section_index); }
 
 // Set section loops count
 void playback_set_section_loops_num(int section, int loops) {
+    NativeStateLock state_lock(native_state_mutex());
     if (section < 0 || section >= MAX_SECTIONS) {
         prnt_err("❌ [PLAYBACK] Invalid section index: %d", section);
         return;
@@ -747,11 +871,13 @@ void playback_set_section_loops_num(int section, int loops) {
         return;
     }
     
-    g_playback_state.sections_loops_num_storage[section] = loops;
-    
+    const int render_lock = sunvox_wrapper_lock_state();
     state_write_begin();
+    g_playback_state.sections_loops_num_storage[section] = loops;
+    sunvox_wrapper_set_section_loop_count(section, loops);
     state_update_prefix();
     state_write_end();
+    sunvox_wrapper_unlock_state(render_lock);
     
     prnt_debug("🔁 [PLAYBACK] Set section %d loops to %d", section, loops);
     UndoRedoManager_record();
@@ -767,16 +893,29 @@ const PlaybackState* playback_state_get_ptr(void) {
 }
 
 // Apply playback state
-void playback_apply_state(const PlaybackState* state) {
+static void apply_playback_state(const PlaybackState* state, int section, int step, int repeat) {
+    NativeStateLock state_lock(native_state_mutex());
     if (state == NULL) return;
+    const bool bpm_changed = g_playback_state.bpm != state->bpm;
     
     state_write_begin();
     g_playback_state.bpm = state->bpm;
     g_playback_state.region_start = state->region_start;
     g_playback_state.region_end = state->region_end;
     g_playback_state.song_mode = state->song_mode;
-    g_playback_state.current_section = state->current_section;
-    g_playback_state.current_section_loop = state->current_section_loop;
+    // Undo restores edits, not the old transport cursor captured in history.
+    // Keep the running section/repeat; the normal engine poll updates its step.
+    if (!g_sequencer_playing) {
+        g_playback_state.current_section = state->current_section;
+        g_playback_state.current_section_loop = state->current_section_loop;
+    } else if (section >= 0) {
+        g_playback_state.current_section = section;
+        g_playback_state.current_section_loop = g_playback_state.song_mode ? repeat : 0;
+        g_current_step = step;
+    }
+    g_playback_state.master_gain_db = bus_gain_db(state->master_gain_db);
+    g_playback_state.master_distortion = bus_distortion(state->master_distortion);
+    g_playback_state.master_delay = state->master_delay;
     for (int i = 0; i < MAX_SECTIONS; i++) {
         g_playback_state.sections_loops_num_storage[i] = state->sections_loops_num_storage[i];
     }
@@ -784,8 +923,25 @@ void playback_apply_state(const PlaybackState* state) {
     state_write_end();
     
     // Update SunVox settings
-    sunvox_wrapper_set_bpm(g_playback_state.bpm);
-    sunvox_wrapper_set_region(g_playback_state.region_start, g_playback_state.region_end);
+    if (bpm_changed) sunvox_wrapper_set_bpm(g_playback_state.bpm);
+    // Restoring metadata is not a transport seek. set_region() sends global
+    // note-offs; calling it here cuts held notes on every ordinary undo. The
+    // render observer handles cells that actually disappeared or changed.
+    sunvox_wrapper_set_master_drive(g_playback_state.master_gain_db, g_playback_state.master_distortion);
+    sunvox_wrapper_set_master_delay(g_playback_state.master_delay);
+    sunvox_wrapper_apply_section_layer_drive(g_playback_state.current_section);
+    sunvox_wrapper_apply_section_layer_reverb(g_playback_state.current_section);
+    sunvox_wrapper_apply_section_layer_delay(g_playback_state.current_section);
+    sunvox_wrapper_apply_section_layer_eq(g_playback_state.current_section);
+    sunvox_wrapper_apply_section_layer_volume(g_playback_state.current_section);
+}
+
+void playback_apply_state(const PlaybackState* state) {
+    apply_playback_state(state, -1, -1, 0);
+}
+
+void playback_apply_prepared_state(const PlaybackState* state, int section, int step, int repeat) {
+    apply_playback_state(state, section, step, repeat);
 }
 
 // Dummy implementations for compatibility
@@ -830,15 +986,15 @@ static int sunvox_is_actually_playing(void) {
     return 1;  // SunVox is playing
 }
 
-// Master volume control (0.0 .. 1.0)
+// Master output volume (0.0 .. 2.0; unity at 1.0).
 void playback_set_master_volume(float volume01) {
     if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
-    // Clamp 0..1
+    // SunVox uses 256 for unity. Its float output path supports 512 for 200%.
     if (volume01 < 0.0f) volume01 = 0.0f;
-    if (volume01 > 1.0f) volume01 = 1.0f;
+    if (volume01 > 2.0f) volume01 = 2.0f;
     int vol256 = (int)(volume01 * 256.0f);
     if (vol256 < 0) vol256 = 0;
-    if (vol256 > 256) vol256 = 256;
+    if (vol256 > 512) vol256 = 512;
     // SunVox slot is 0
     int prev = sv_volume(0, vol256);
     (void)prev; // previous volume is not used currently
@@ -850,12 +1006,52 @@ void playback_set_master_reverb(float wet01) {
     sunvox_wrapper_set_master_reverb(wet01);
 }
 
+static DelaySettings normalized_delay(int division, int feedback, int amount) {
+    return {(uint8_t)(division < 0 ? 0 : division > 4 ? 4 : division),
+        (uint8_t)(feedback < 0 ? 0 : feedback > 75 ? 75 : feedback),
+        (uint8_t)(amount < 0 ? 0 : amount > 100 ? 100 : amount)};
+}
+
+void playback_set_master_delay(int division, int feedback, int amount, int undo_record) {
+    NativeStateLock state_lock(native_state_mutex());
+    DelaySettings next = normalized_delay(division, feedback, amount);
+    if (memcmp(&next, &g_playback_state.master_delay, sizeof(next)) == 0) {
+        if (undo_record) UndoRedoManager_record();
+        return;
+    }
+    state_write_begin();
+    g_playback_state.master_delay = next;
+    state_write_end();
+    sunvox_wrapper_set_master_delay(next);
+    if (undo_record) UndoRedoManager_record();
+}
+
+int playback_get_master_delay(int field) {
+    NativeStateLock state_lock(native_state_mutex());
+    const DelaySettings d = g_playback_state.master_delay;
+    return field == 0 ? d.division : field == 1 ? d.feedback : field == 2 ? d.amount : 0;
+}
+
+void playback_set_section_layer_delay(int section, int layer, int division, int feedback, int amount, int undo_record) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (section < 0 || section >= table_get_sections_count() || layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
+    table_set_section_layer_delay(section, layer, division, feedback, amount, undo_record);
+    if (section == g_playback_state.current_section) sunvox_wrapper_apply_section_layer_delay(section);
+}
+
+int playback_get_section_layer_delay(int section, int layer, int field) {
+    NativeStateLock state_lock(native_state_mutex());
+    DelaySettings d = table_get_section_layer_delay(section, layer);
+    return field == 0 ? d.division : field == 1 ? d.feedback : field == 2 ? d.amount : 0;
+}
+
 void playback_set_master_eq_band(int band, int gain_0_512) {
     if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
     sunvox_wrapper_set_master_eq_band(band, gain_0_512);
 }
 
 void playback_set_section_layer_reverb(int section, int layer, float send01, float room01, float damp01) {
+    NativeStateLock state_lock(native_state_mutex());
     if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
     if (section < 0 || section >= MAX_SECTIONS) return;
     if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
@@ -901,6 +1097,7 @@ float playback_get_section_layer_reverb_damp(int section, int layer) {
 
 // Keep symbols exported for Dart FFI (dlsym); may otherwise be dead-stripped when only called from Dart.
 void playback_set_section_layer_eq_band(int section, int layer, int band, int db) {
+    NativeStateLock state_lock(native_state_mutex());
     if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
     if (section < 0 || section >= MAX_SECTIONS) return;
     if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
@@ -921,12 +1118,16 @@ int playback_get_section_layer_eq_band_db(int section, int layer, int band) {
 }
 
 void playback_set_section_layer_volume(int section, int layer, float volume01) {
+    NativeStateLock state_lock(native_state_mutex());
     if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
     if (section < 0 || section >= MAX_SECTIONS) return;
     if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
     if (volume01 < 0.0f) volume01 = 0.0f;
-    if (volume01 > 1.0f) volume01 = 1.0f;
-    int level = (int)(volume01 * 255.0f);
+    if (volume01 > 2.0f) volume01 = 2.0f;
+    // uint8 storage stays ABI-compatible: 128 = unity, 255 = 200%.
+    int level = volume01 <= 1.0f
+        ? (int)lroundf(volume01 * 128.0f)
+        : 128 + (int)lroundf((volume01 - 1.0f) * 127.0f);
     table_set_section_layer_volume(section, layer, level, 0);
     if (section == g_playback_state.current_section) {
         sunvox_wrapper_apply_section_layer_volume(section);
@@ -937,7 +1138,26 @@ float playback_get_section_layer_volume(int section, int layer) {
     if (section < 0 || section >= MAX_SECTIONS) return 1.0f;
     if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return 1.0f;
     int vol = table_get_section_layer_volume(section, layer);
-    return (float)vol / 255.0f;
+    return vol <= 128 ? (float)vol / 128.0f : 1.0f + (float)(vol - 128) / 127.0f;
+}
+
+void playback_set_master_drive(float gain_db, float distortion, int undo_record) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (!g_initialized) return;
+    state_write_begin();
+    g_playback_state.master_gain_db = bus_gain_db(gain_db);
+    g_playback_state.master_distortion = bus_distortion(distortion);
+    state_write_end();
+    sunvox_wrapper_set_master_drive(g_playback_state.master_gain_db, g_playback_state.master_distortion);
+    if (undo_record) UndoRedoManager_record();
+}
+
+void playback_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (!g_initialized) return;
+    table_set_section_layer_drive(section, layer, gain_db, distortion, 0);
+    if (section == g_playback_state.current_section) sunvox_wrapper_apply_section_layer_drive(section);
+    if (undo_record) UndoRedoManager_record();
 }
 
 // Enhanced playback logging control (for debugging)
@@ -949,92 +1169,41 @@ void playback_set_enhanced_logging(int enabled) {
     }
 }
 
-// Polling thread function - just updates state from SunVox
+// Polling owns one short control update per tick; sleeps never hold state access.
+static void poll_playback_once(void) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (!g_initialized || !sunvox_wrapper_is_initialized() || !g_sequencer_playing) return;
+    if (sunvox_wrapper_section_seek_pending()) return;
+    NativeAudioEditLock render;
+    if (!render) return;
+    if (!sunvox_is_actually_playing()) {
+        ++g_consecutive_stopped_count;
+        if (g_consecutive_stopped_count == 1) {
+            state_write_begin();
+            g_current_step = -1;
+            state_update_prefix();
+            state_write_end();
+        }
+        if (g_consecutive_stopped_count >= 3) {
+            // Preserve the final Song loop/section, as before.
+            state_write_begin();
+            g_sequencer_playing = 0;
+            state_update_prefix();
+            state_write_end();
+            g_consecutive_stopped_count = 0;
+        }
+        return;
+    }
+    g_consecutive_stopped_count = 0;
+    update_current_step_from_sunvox();
+}
+
 static void* poll_thread_func(void* arg) {
     (void)arg;
-    
-    prnt_debug("🔄 [PLAYBACK] Polling thread started");
-    
-    int poll_iter = 0;
-    while (g_poll_thread_running) {
-        poll_iter++;
-        
-        if (!g_initialized) {
-            usleep(16000);
-            continue;
-        }
-
-        if (!sunvox_wrapper_is_initialized()) {
-            usleep(16000);
-            continue;
-        }
-        
-        if (g_sequencer_playing) {
-            
-            // Check if SunVox is actually playing (single source of truth)
-            int sunvox_playing = sunvox_is_actually_playing();
-            
-            if (!sunvox_playing) {
-                // SunVox appears stopped - count consecutive occurrences
-                g_consecutive_stopped_count++;
-                
-                // Set current_step to -1 immediately on first detection
-                // This ensures UI shows "stopped" state right away
-                if (g_consecutive_stopped_count == 1) {
-                    state_write_begin();
-                    g_current_step = -1;
-                    state_update_prefix();
-                    state_write_end();
-                }
-                
-                // Only actually stop if we see this for 3 consecutive cycles
-                // This filters out transient false positives (e.g., right after start)
-                if (g_consecutive_stopped_count >= 3) {
-                    prnt("🛑 [PLAYBACK] SunVox stopped (mode=%s, %d consecutive detections)", 
-                         g_playback_state.song_mode ? "SONG" : "LOOP",
-                         g_consecutive_stopped_count);
-                    
-                    // In song mode, preserve the final loop counter value (e.g., stay at 4/4)
-                    // The loop counter should only reset when playback_start() is called
-                    state_write_begin();
-                    g_sequencer_playing = 0;
-                    // current_step already set to -1 above
-                    // NOTE: current_section and current_section_loop are NOT reset here
-                    // They stay at their final values until playback_start() resets them
-                    state_update_prefix();
-                    state_write_end();
-                    
-                    prnt("🔒 [PLAYBACK] Stopped - preserving state: section=%d, loop=%d", 
-                         g_playback_state.current_section,
-                         g_playback_state.current_section_loop);
-                    prnt("✅ [PLAYBACK] State updated: is_playing=%d, current_step=%d (should be 0, -1)", 
-                         g_playback_state.is_playing,
-                         g_playback_state.current_step);
-                    
-                    g_consecutive_stopped_count = 0;  // Reset counter
-                    
-                    // Don't continue updating position
-                    usleep(16000);
-                    continue;
-                }
-                
-                // Still waiting for consecutive confirmations, skip this cycle
-                usleep(16000);
-                continue;
-            } else {
-                // SunVox is playing - reset consecutive stopped counter
-                g_consecutive_stopped_count = 0;
-            }
-            
-            // Update current step from SunVox
-            update_current_step_from_sunvox();
-        }
-        
-        // Poll every 16ms (~60Hz)
+    while (g_poll_thread_running.load(std::memory_order_acquire)) {
+        poll_playback_once();
         usleep(16000);
     }
-    
-    prnt_debug("🔄 [PLAYBACK] Polling thread stopped");
     return NULL;
 }
 
@@ -1144,7 +1313,12 @@ static void log_enhanced_playback_state(const char* event) {
 
 // Update current step from SunVox playback position
 static void update_current_step_from_sunvox(void) {
-    int line = sunvox_wrapper_get_current_line();
+    NativeStateLock state_lock(native_state_mutex());
+    // A delayed display-history position can refer to the section preceding a
+    // seek. Read one coherent render position/counter while excluding rendering.
+    NativeAudioEditLock render;
+    if (!render || sunvox_wrapper_section_seek_pending()) return;
+    int line = sv_get_render_line(SUNVOX_SLOT);
     if (line < 0) {
         return; // Not an error, just means playback is stopped
     }

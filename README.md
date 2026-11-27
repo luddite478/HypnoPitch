@@ -3,6 +3,12 @@
 ## Description
 A music mobile application made to be as simple as possible.
 
+## Developer documentation
+
+Start with the [app architecture and feature map](app/docs/README.md), then read
+[current working-tree status](app/docs/current_status.md). These identify current
+contracts, verification and open issues, and distinguish historical design notes.
+
 ## Platforms
 Supports iOS and Android.
 

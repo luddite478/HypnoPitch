@@ -225,9 +225,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
   /// Build projects list
   Widget _buildProjectsList(BuildContext context, PatternsState patternsState) {
-    // Always show most recently modified patterns first
+    // Keep creation history stable when an older pattern is edited.
     final patterns = [...patternsState.patterns]
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     if (patterns.isEmpty) {
       return const SizedBox.shrink(); // Show nothing when no patterns
@@ -236,20 +236,6 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Text(
-            'PATTERNS',
-            style: TextStyle(
-              color: AppColors.sequencerText,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.5,
-            ),
-          ),
-        ),
-
         // Patterns list (single column)
         Expanded(
           child: ListView.separated(
@@ -258,11 +244,77 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             separatorBuilder: (context, index) =>
                 SizedBox(height: _tileSpacing),
             itemBuilder: (context, index) {
-              return _buildProjectCard(patterns[index]);
+              final pattern = patterns[index];
+              final startsDay = index == 0 ||
+                  _calendarDay(pattern.createdAt) !=
+                      _calendarDay(patterns[index - 1].createdAt);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (startsDay) _buildDateSeparator(pattern.createdAt),
+                  _buildProjectCard(pattern),
+                ],
+              );
             },
           ),
         ),
       ],
+    );
+  }
+
+  // UTC calendar values avoid daylight-saving changes affecting day counts.
+  DateTime _calendarDay(DateTime date) {
+    final local = date.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
+  }
+
+  String _formatHistoryDate(DateTime date) {
+    const weekdays = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final day = _calendarDay(date);
+    final daysAgo = _calendarDay(DateTime.now()).difference(day).inDays;
+    if (daysAgo == 0) return 'Today';
+    if (daysAgo == 1) return 'Yesterday';
+    if (daysAgo > 1 && daysAgo < 7) return weekdays[day.weekday - 1];
+    return '${weekdays[day.weekday - 1].substring(0, 3)}, '
+        '${day.day} ${months[day.month - 1]}';
+  }
+
+  Widget _buildDateSeparator(DateTime date) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          decoration: BoxDecoration(
+            color: AppColors.sequencerSurfaceRaised,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+          ),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _timestampTick,
+            builder: (context, tick, child) => Text(
+              _formatHistoryDate(date),
+              style: const TextStyle(
+                color: AppColors.sequencerText,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -845,7 +897,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     );
   }
 
-  /// Builds footer section showing created and modified dates
+  /// Builds the unchanged modified-date footer; creation dates sit above tiles.
   Widget _buildFooter(Pattern pattern) {
     // Format absolute dates with slashes
     String formatDate(DateTime date) {
@@ -874,7 +926,6 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       }
     }
 
-    final createdDate = formatDate(pattern.createdAt);
     final footerColor =
         _footerBackgroundColor.withOpacity(_footerBackgroundOpacity);
 
@@ -889,34 +940,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       ),
       padding: EdgeInsets.symmetric(horizontal: _footerHorizontalPadding),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          // Created date (left)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'CREATED',
-                style: _getFontStyle(
-                  _footerFontFamily,
-                  color: _footerTextColor.withOpacity(_footerLabelOpacity),
-                  fontSize: _footerLabelFontSize,
-                  fontWeight: _overlayTextFontWeight,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                createdDate,
-                style: _getFontStyle(
-                  _footerFontFamily,
-                  color: _footerTextColor.withOpacity(_footerTextOpacity),
-                  fontSize: _footerDateFontSize,
-                  fontWeight: _overlayTextFontWeight,
-                ),
-              ),
-            ],
-          ),
           // Modified date (right)
           ValueListenableBuilder<int>(
             valueListenable: _timestampTick,

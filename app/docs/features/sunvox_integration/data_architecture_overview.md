@@ -3,6 +3,13 @@
 **Date:** November 16, 2025  
 **Purpose:** Quick reference for understanding how all data structures work together
 
+Current-contract note (2026-11-08): the ownership/read-buffer and prepared-edit
+rules are documented in [native state synchronization](../../native_state_sync_pattern.md).
+Table/sample state is authoritative; SunVox events are its prepared playback
+representation. See the [microphone handoff](../microphone_recording_status.md)
+for the current implementation gaps and scope assessment. The examples below
+explain storage layout, not a cross-thread synchronization mechanism.
+
 ---
 
 ## 🎯 The Big Picture
@@ -20,7 +27,7 @@ The sequencer manages **three synchronized data structures** that must stay perf
 │                                                                 │
 │  ┌──────────────────────────────────────────────────────────┐  │
 │  │ 1. TABLE - Physical Cell Storage (table.mm)             │  │
-│  │    Cell table[2048][128]  ← Contiguous compacted array  │  │
+│  │    Cell table[2048][20]   ← Contiguous compacted array  │  │
 │  │    Row 0-15:   Section 0 data                           │  │
 │  │    Row 16-31:  Section 1 data                           │  │
 │  │    Row 32-47:  Section 2 data                           │  │
@@ -63,14 +70,15 @@ The sequencer manages **three synchronized data structures** that must stay perf
 
 **Location:** `app/native/table.mm`  
 **Type:** `Cell table[MAX_SEQUENCER_STEPS][MAX_SEQUENCER_COLS]`  
-**Size:** 2048 rows × 128 columns = 262,144 cells
+**Size:** 2048 rows × 20 columns = 40,960 cells (5 layers × 4 columns)
 
 **Structure:**
 ```c
 typedef struct {
     int sample_slot;              // Which sample to play (-1 = empty)
-    CellSettings settings;        // Volume, pitch
-    int is_processing;            // Playback flag
+    CellSettings settings;        // Volume, pitch, pan
+    int is_processing;            // Queued pitch preprocessing
+    int play_once;                // Sustain Song take through section repeats
 } Cell;
 ```
 

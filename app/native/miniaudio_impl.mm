@@ -8,8 +8,7 @@
     #define MA_ENABLE_COREAUDIO
     #define MA_ENABLE_NULL
 #elif defined(__ANDROID__)
-    // Android backends configuration (kept here for parity; this file is not used on Android build).
-    #define MA_NO_RUNTIME_LINKING
+    // Resolve optional newer AAudio entry points at runtime (minimum API 26).
     #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
     #define MA_ENABLE_AAUDIO
     #define MA_ENABLE_OPENSL

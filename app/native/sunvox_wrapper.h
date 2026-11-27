@@ -5,6 +5,7 @@
 // Maps our table-based sequencer to SunVox patterns and modules
 
 #include <stdint.h>
+#include "table.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,15 +17,37 @@ int sunvox_wrapper_init(void);
 
 // Cleanup SunVox engine (called from playback_cleanup)
 void sunvox_wrapper_cleanup(void);
+// Changes whenever the engine is initialized/closed. Resident sampler audio
+// belongs to this generation; logical bank membership has a separate lifetime.
+uint32_t sunvox_wrapper_get_generation(void);
+// Protect short canonical mutations read by engine hooks. The control/worker
+// caller already holds native_state_mutex(). Return 1 if locked, 0 if offline.
+int sunvox_wrapper_lock_state(void);
+void sunvox_wrapper_unlock_state(int locked);
+// Same contract, but returns -1 on contention; audio must defer rather than wait.
+int sunvox_wrapper_try_lock_state(void);
 
 // Load a sample into a SunVox sampler module
 // sample_slot: 0..MAX_SAMPLE_SLOTS-1
 // file_path: path to audio file
 // Returns 0 on success, negative on error
 int sunvox_wrapper_load_sample(int sample_slot, const char* file_path);
+// Worker-only: destination must have no cell references or live voices.
+int sunvox_wrapper_load_unused_sample(int sample_slot, const char* file_path);
+// Configure an already loaded, unreferenced mic Sampler before publication.
+int sunvox_wrapper_configure_mic_sample_loop(int sample_slot, int total_frames, int enabled);
 
 // Unload a sample from a SunVox sampler module
 void sunvox_wrapper_unload_sample(int sample_slot);
+void sunvox_wrapper_retire_unused_sample(int sample_slot);
+int sunvox_wrapper_sample_is_idle(int sample_slot);
+// Nonblocking UI snapshots: >=0 source frame, -1 inactive, -2 busy.
+__attribute__((visibility("default"))) __attribute__((used))
+int sunvox_wrapper_cell_source_frame(int step, int col);
+__attribute__((visibility("default"))) __attribute__((used))
+int sunvox_wrapper_slot_source_frame(int slot);
+// Caller owns native state/render exclusion; source[] is a full permutation.
+void sunvox_wrapper_remap_sample_resources(const int* source);
 
 // Create a pattern for a section
 // Returns 0 on success, negative on error
@@ -44,10 +67,20 @@ void sunvox_wrapper_sync_section(int section_index);
 // Sync single cell to SunVox pattern
 // Called when a single cell changes
 void sunvox_wrapper_sync_cell(int step, int col);
+int sunvox_wrapper_section_for_pattern(int pattern);
+void sunvox_wrapper_note_pass_boundary(int pattern, int next_pattern, int next_repeat);
+__attribute__((visibility("default"))) __attribute__((used))
+int sunvox_wrapper_get_subtrack_lap(int section);
+void sunvox_wrapper_reset_subtrack_playback(int section, int col);
+// Section navigation in the current mode. Caller retains render exclusion through
+// its prefix/effects update; nested locks are recursive. Audio is already prepared.
+int sunvox_wrapper_seek_section(int section, int trigger_first_row);
+int sunvox_wrapper_section_seek_pending(void);
 
 // Set playback mode (updates timeline accordingly)
 // current_loop: which loop to use in loop mode (0 = first loop, 1 = second, etc.)
 void sunvox_wrapper_set_playback_mode(int song_mode, int current_section, int current_loop);
+void sunvox_wrapper_set_section_loop_count(int section, int loops);
 
 // Update the timeline/playback order of sections (uses internally stored mode)
 void sunvox_wrapper_update_timeline(void);
@@ -107,6 +140,8 @@ void sunvox_wrapper_set_master_reverb(float wet01);
 // playback should go through sunvox_wrapper_on_section_switch instead so the
 // send + layer volume are crossfaded from their real current values.
 void sunvox_wrapper_apply_section_layer_reverb(int section_index);
+void sunvox_wrapper_apply_section_layer_delay(int section_index);
+void sunvox_wrapper_set_master_delay(DelaySettings settings);
 void sunvox_wrapper_apply_section_layer_eq(int section_index);
 void sunvox_wrapper_apply_section_layer_volume(int section_index);
 void sunvox_wrapper_on_section_switch(int prev_section, int next_section);
@@ -124,6 +159,8 @@ void sunvox_wrapper_set_master_eq_band(int band, int gain_0_512);
 // Tail gain at the end of master chain (0..1), after all FX and EQ.
 // Used for click-free transport stop fades.
 void sunvox_wrapper_set_final_output_gain(float gain01);
+void sunvox_wrapper_set_master_drive(float gain_db, float distortion);
+void sunvox_wrapper_apply_section_layer_drive(int section);
 
 // Debug: Dump all pattern information
 void sunvox_wrapper_debug_dump_patterns(const char* context);
@@ -135,6 +172,8 @@ int sunvox_wrapper_get_pattern_current_loop(int section_index);
 int sunvox_preview_slot(int slot, float pitch, float volume);
 int sunvox_preview_cell(int step, int column, float pitch, float volume, float pan);
 void sunvox_preview_stop(void);
+void sunvox_preview_stop_cell(int step, int col);
+void sunvox_preview_stop_slot(int slot);
 
 // NOTE: Microphone Input module functions removed - mic recording now bypasses SunVox entirely
 // Mic audio is captured directly to WAV file without going through SunVox

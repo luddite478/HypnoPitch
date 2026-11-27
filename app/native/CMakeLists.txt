@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.10)
 project(hypnopitch_native LANGUAGES C CXX)
 
 # Ensure modern C++ for header-only libraries like nlohmann/json
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # LAME source files (shared between libraries)
@@ -60,7 +60,7 @@ set_source_files_properties(
 )
 
 # Define necessary macros
-add_definitions(-DMA_NO_AAUDIO)
+# MIC uses explicit AAudio device IDs; ordinary playback selects OpenSL below.
 add_definitions(-DHAVE_CONFIG_H)
 
 # Disable NASM and assembly optimizations for Android
@@ -72,6 +72,16 @@ endif()
 # Include directories
 if(ANDROID)
   include_directories(lame_android)
+  include_directories(third_party/kissfft third_party/tflite/headers third_party/onnxruntime/headers)
+  list(APPEND SEQUENCER_SOURCES
+    android_mic_recording.cpp
+    android_mic_dtln.cpp
+    android_mic_nkf.cpp
+    android_mic_vocals.cpp
+    third_party/localvqe_aec/LocalVQEAECFrontend.cpp
+    third_party/kissfft/kiss_fft.c
+    third_party/kissfft/kiss_fftr.c
+  )
   list(APPEND SEQUENCER_SOURCES
     lame_android/lame.c
     lame_android/bitstream.c
@@ -154,9 +164,26 @@ if(ANDROID)
   add_library(sunvox SHARED IMPORTED)
   set_target_properties(sunvox PROPERTIES IMPORTED_LOCATION "${SUNVOX_ANDROID_LIB}")
 
+  set(TFLITE_ANDROID_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/jniLibs/${ANDROID_ABI}/libtensorflowlite_jni.so")
+  if(NOT EXISTS "${TFLITE_ANDROID_LIB}")
+    message(FATAL_ERROR "TensorFlow Lite Android library is missing for ${ANDROID_ABI}; run tools/fetch_android_mic_models.py")
+  endif()
+  add_library(tensorflowlite_jni SHARED IMPORTED)
+  set_target_properties(tensorflowlite_jni PROPERTIES IMPORTED_LOCATION "${TFLITE_ANDROID_LIB}")
+
+  set(ONNXRUNTIME_ANDROID_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/jniLibs/${ANDROID_ABI}/libonnxruntime.so")
+  if(NOT EXISTS "${ONNXRUNTIME_ANDROID_LIB}")
+    message(FATAL_ERROR "ONNX Runtime Android library is missing for ${ANDROID_ABI}; run tools/fetch_android_mic_models.py")
+  endif()
+  add_library(onnxruntime SHARED IMPORTED)
+  set_target_properties(onnxruntime PROPERTIES IMPORTED_LOCATION "${ONNXRUNTIME_ANDROID_LIB}")
+
   target_link_libraries(sequencer
     sunvox
+    tensorflowlite_jni
+    onnxruntime
     OpenSLES
+    aaudio
     log
     android
   )

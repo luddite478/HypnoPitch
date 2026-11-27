@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../state/sequencer/edit.dart';
+import '../../../state/sequencer/table.dart';
 import '../../../state/sequencer/multitask_panel.dart';
 import '../../../state/sequencer/sample_bank.dart';
 import '../../../state/sequencer/ui_selection.dart';
@@ -25,9 +26,11 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer3<EditState, SampleBankState, UiSelectionState>(
-      builder: (context, editState, sampleBankState, uiSelection, child) {
-        final sampleSlots = editState.getSampleSlotsUsedInVisibleGrid();
+    return Consumer4<EditState, SampleBankState, UiSelectionState, TableState>(
+      builder: (context, editState, sampleBankState, uiSelection, tableState,
+          child) {
+        final counts = editState.getSampleSlotCountsUsedInVisibleGrid();
+        final sampleSlots = counts.keys.toList()..sort();
         return LayoutBuilder(
           builder: (context, constraints) {
             return Container(
@@ -126,26 +129,38 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
                                             sampleBankState.uiBankColors.length)
                                     ? sampleBankState.uiBankColors[slot]
                                     : AppColors.sequencerAccent;
-                                return _buildSampleButton(
-                                  label: '${slot + 1}',
-                                  color: color,
-                                  isActive:
-                                      _activeMode == _SelectActionMode.sample &&
+                                final isRecording = sampleBankState
+                                    .getSampleData(slot)
+                                    .isRecording;
+                                final count = counts[slot]!;
+                                return Semantics(
+                                    label: isRecording
+                                        ? 'Select $count identical recording${count == 1 ? '' : 's'}'
+                                        : 'Select sample ${slot + 1}',
+                                    button: true,
+                                    child: _buildSampleButton(
+                                      label: isRecording
+                                          ? (count == 1 ? 'REC' : 'REC $count')
+                                          : '${slot + 1}',
+                                      color: color,
+                                      isActive: _activeMode ==
+                                              _SelectActionMode.sample &&
                                           _activeSampleSlot == slot,
-                                  onTap: () {
-                                    editState.ensureSelectionMode();
-                                    editState
-                                        .selectCellsBySampleSlotInVisibleGrid(
-                                            slot);
-                                    context
-                                        .read<MultitaskPanelState>()
-                                        .showCellSettings();
-                                    setState(() {
-                                      _activeMode = _SelectActionMode.sample;
-                                      _activeSampleSlot = slot;
-                                    });
-                                  },
-                                );
+                                      onTap: () {
+                                        editState.ensureSelectionMode();
+                                        editState
+                                            .selectCellsBySampleSlotInVisibleGrid(
+                                                slot);
+                                        context
+                                            .read<MultitaskPanelState>()
+                                            .showCellSettings();
+                                        setState(() {
+                                          _activeMode =
+                                              _SelectActionMode.sample;
+                                          _activeSampleSlot = slot;
+                                        });
+                                      },
+                                    ));
                               },
                             ),
                     ),
@@ -191,17 +206,19 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
           ],
         ),
         child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: isActive
-                  ? AppColors.sequencerPageBackground
-                  : AppColors.sequencerText,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-            ),
-          ),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      maxLines: 1,
+                      style: TextStyle(
+                          color: isActive
+                              ? AppColors.sequencerPageBackground
+                              : AppColors.sequencerText,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .6)))),
         ),
       ),
     );
@@ -239,14 +256,17 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
               ),
             ),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: AppColors.sequencerText,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Flexible(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            color: AppColors.sequencerText,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600)))),
           ],
         ),
       ),

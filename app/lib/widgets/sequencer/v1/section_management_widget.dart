@@ -151,7 +151,6 @@ class SectionManagementWidget extends StatelessWidget {
           sectionHeight,
           tableState,
           uiSelection,
-          playbackState,
         ),
       );
 
@@ -164,7 +163,7 @@ class SectionManagementWidget extends StatelessWidget {
           width: sectionWidth,
           height: sectionHeight,
           fontSize: fontSize,
-          onTap: () => _onSectionTap(i, tableState, playbackState, uiSelection),
+          onTap: () => _onSectionTap(i, playbackState, uiSelection),
         ),
       );
     }
@@ -176,7 +175,6 @@ class SectionManagementWidget extends StatelessWidget {
         sectionHeight,
         tableState,
         uiSelection,
-        playbackState,
       ),
     );
 
@@ -269,10 +267,9 @@ class SectionManagementWidget extends StatelessWidget {
     double height,
     TableState tableState,
     UiSelectionState uiSelection,
-    PlaybackState playbackState,
   ) {
     return GestureDetector(
-      onTap: () => _onGapTap(gapIndex, tableState, uiSelection, playbackState),
+      onTap: () => _onGapTap(gapIndex, tableState, uiSelection),
       child: Container(
         width: width,
         height: height,
@@ -302,26 +299,22 @@ class SectionManagementWidget extends StatelessWidget {
 
   void _onSectionTap(
     int index,
-    TableState tableState,
     PlaybackState playbackState,
     UiSelectionState uiSelection,
   ) {
     HapticFeedback.lightImpact();
     uiSelection.selectSection(index);
-    tableState.setUiSelectedSection(index);
-    playbackState.switchToSection(index);
+    playbackState.selectSection(index);
   }
 
   void _onGapTap(
     int gapIndex,
     TableState tableState,
     UiSelectionState uiSelection,
-    PlaybackState playbackState,
   ) {
     HapticFeedback.lightImpact();
-    tableState.addSectionAfter(gapIndex);
-    final newIndex = gapIndex + 1;
-    uiSelection.selectSection(newIndex);
-    playbackState.switchToSection(newIndex);
+    if (tableState.addSectionAfter(gapIndex)) {
+      uiSelection.selectSection(tableState.uiSelectedSection);
+    }
   }
 }

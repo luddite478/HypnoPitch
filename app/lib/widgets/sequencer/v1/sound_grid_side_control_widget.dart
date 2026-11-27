@@ -33,6 +33,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
     // final editState = context.watch<EditState>(); // reserved for future selection-mode awareness
     final undoRedo = context.watch<UndoRedoState>();
     final tableState = context.watch<TableState>();
+    final openNavMenu = onOpenNavMenu;
     return Builder(
       builder: (context) {
         return LayoutBuilder(
@@ -95,19 +96,15 @@ class SoundGridSideControlWidget extends StatelessWidget {
                             size: buttonWidth,
                             icon: Icons.menu,
                             color: AppColors.sequencerLightText,
-                            onPressed: (appState.isTutorialRunning &&
-                                    appState.activeTutorialStep !=
-                                        TutorialStep.sequencerBackToPatternHint)
-                                ? null
-                                : () {
-                                    if (!appState.canInteractWithTutorialTarget(
-                                      TutorialInteractionTarget.patternMenuButton,
-                                    )) {
-                                      return;
-                                    }
+                            onPressed: openNavMenu != null &&
+                                    appState.canInteractWithTutorialTarget(
+                              TutorialInteractionTarget.patternMenuButton,
+                            )
+                                ? () {
                                     HapticFeedback.lightImpact();
-                                    onOpenNavMenu?.call();
-                                  },
+                                    openNavMenu();
+                                  }
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -214,7 +211,11 @@ class SoundGridSideControlWidget extends StatelessWidget {
                             ? null
                             : () {
                                 HapticFeedback.lightImpact();
-                                tableState.setUiSelectedSection((tableState.uiSelectedSection - 1).clamp(0, tableState.sectionsCount - 1));
+                                final previous =
+                                    tableState.uiSelectedSection - 1;
+                                if (previous >= 0) {
+                                  playbackState.selectSection(previous);
+                                }
                               })
                         : null,
                     tooltip: tableState.sectionsCount > 1 
@@ -235,7 +236,8 @@ class SoundGridSideControlWidget extends StatelessWidget {
                             if (tableState.uiSelectedSection == tableState.sectionsCount - 1) {
                               sectionSettings.openSectionCreationOverlay();
                             } else {
-                              tableState.setUiSelectedSection((tableState.uiSelectedSection + 1).clamp(0, tableState.sectionsCount - 1));
+                              playbackState.selectSection(
+                                  tableState.uiSelectedSection + 1);
                             }
                           },
                     tooltip: tableState.uiSelectedSection == tableState.sectionsCount - 1 
@@ -581,4 +583,4 @@ class _SectionControlButtonState extends State<_SectionControlButton>
       ),
     );
   }
-} 
+}

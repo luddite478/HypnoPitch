@@ -54,6 +54,7 @@ app/ios/Pods/
 app/ios/.symlinks/
 app/ios/Runner.xcworkspace/
 app/ios/build/
+app/ios/NeuralMicModels/*.mlmodelc/
 app/ios/Flutter/ephemeral/
 app/ios/Flutter/Flutter.framework/
 app/ios/Flutter/Flutter.podspec
@@ -128,3 +129,13 @@ nginx/certbot-webroot/*
 
 test
 app/android/fastlane/samples_pack
+
+# Local microphone downloads and exports. See app/assets/mic_models/README.md.
+app/assets/mic_models/*.tflite
+app/assets/mic_models/*.onnx
+app/assets/mic_models/*.f32
+app/assets/mic_models/*.tmp
+app/ios/NeuralMicModels/*.f32
+app/native/models/NKFGain.mlpackage/
+
+sample-picker

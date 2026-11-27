@@ -2,6 +2,8 @@
 #define TABLE_H
 
 #include <stdint.h>
+#include <stddef.h>
+#include "bus_drive.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,6 +42,10 @@ typedef struct {
     int sample_slot;            // -1 = empty, 0..MAX_SAMPLE_SLOTS-1 = sample index
     CellSettings settings;      // audio settings
     int is_processing;          // 1 while preprocessing is queued for resolved pitch for this cell
+    int play_once;              // Song section recording: sustain through repeats without retriggering
+    int mic_start_frame;        // Offset in one continuous Song Sub-tracks playback WAV
+    int mic_pass_count;         // Visible parts for this section (0 for ordinary cells)
+    int mic_section_frames;     // Recorded section duration within that WAV
 } Cell;
 
 // Section structure - each section can have different number of steps
@@ -67,6 +73,14 @@ typedef struct {
     int8_t high_db;
 } SectionLayerEq;
 
+// Tempo-synced delay: division 0=1/16, 1=1/8, 2=dotted 1/8, 3=1/4, 4=1/2.
+// Feedback is percent 0..75; amount is input-send percent 0..100.
+typedef struct {
+    uint8_t division;
+    uint8_t feedback;
+    uint8_t amount;
+} DelaySettings;
+
 #define SECTION_LAYER_EQ_MIN_DB (-12)
 #define SECTION_LAYER_EQ_MAX_DB   6
 
@@ -88,6 +102,7 @@ typedef struct {
     Cell* table_ptr;                // &table[0][0]
     Section* sections_ptr;          // &sections[0]
     Layer* layers_ptr;              // &layers[0][0]
+    BusDriveSettings* layer_drive_ptr; // &section_layer_drive[0][0]
 
     // Canonical storage (arrays are static, pointers above reference these)
     Cell table[MAX_SEQUENCER_STEPS][MAX_SEQUENCER_COLS];
@@ -95,8 +110,13 @@ typedef struct {
     Layer layers[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
     SectionLayerReverb section_layer_reverb[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
     SectionLayerEq section_layer_eq[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
-    // Per-section, per-layer output level after layer EQ (0..255; 255 = unity).
+    DelaySettings section_layer_delay[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
+    // Per-section, per-layer output level after distortion (0..255; 128 = unity, 255 = 200%).
     uint8_t section_layer_volume[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
+    BusDriveSettings section_layer_drive[MAX_SECTIONS][MAX_LAYERS_PER_SECTION];
+    // Session-only section identity for undo transport mapping. Kept outside the
+    // FFI prefix and project format; equal/empty sections must remain distinct.
+    uint64_t section_ids[MAX_SECTIONS];
 } TableState;
 
 // Table management functions
@@ -108,6 +128,10 @@ Cell* table_get_cell(int step, int col);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void table_set_cell(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_cell_ex(int step, int col, int sample_slot, float volume, float pitch, float pan, int undo_record, int play_once);
+__attribute__((visibility("default"))) __attribute__((used))
+int table_set_mic_cell_metadata(int step, int col, int start_frame, int pass_count, int section_frames);
 
 // New: set only cell settings (volume/pitch/pan)
 __attribute__((visibility("default"))) __attribute__((used))
@@ -194,12 +218,39 @@ void table_set_section_layer_eq_band(int section, int layer, int band, int db, i
 __attribute__((visibility("default"))) __attribute__((used))
 int table_get_section_layer_eq_band_db(int section, int layer, int band);
 
+void table_set_section_layer_delay(int section, int layer, int division, int feedback, int amount, int undo_record);
+DelaySettings table_get_section_layer_delay(int section, int layer);
+
 // Section-layer output volume (0..255; 255 = unity).
 __attribute__((visibility("default"))) __attribute__((used))
 void table_set_section_layer_volume(int section, int layer, int level, int undo_record);
 
 __attribute__((visibility("default"))) __attribute__((used))
 int table_get_section_layer_volume(int section, int layer);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record);
+
+typedef enum {
+    TABLE_RESIZE_ADD_ROW = 0, TABLE_RESIZE_REMOVE_ROW = 1,
+    TABLE_RESIZE_DOUBLE = 2, TABLE_RESIZE_HALVE = 3
+} TableResizeAction;
+typedef enum {
+    TABLE_RESIZE_OK = 0, TABLE_RESIZE_INVALID = 1, TABLE_RESIZE_CAPACITY = 2,
+    TABLE_RESIZE_CONFLICT = 3, TABLE_RESIZE_PREPARATION_FAILED = 4,
+    TABLE_RESIZE_CANCELLED = 5, TABLE_RESIZE_BUSY = 6
+} TableResizeResult;
+
+// Atomic section footer edit. Action: add/remove/double/halve. The policy
+// parameter is reserved (0); legacy 1 is accepted as automatic for ABI compatibility.
+// Only Sub-tracks audio is repartitioned. Result: 0 success, 1 invalid, 2 capacity,
+// 3 occupied destination, 4 preparation failure, 5 cancelled, 6 busy.
+__attribute__((visibility("default"))) __attribute__((used))
+int table_resize_section(int section, int action, int policy, uint32_t generation);
+__attribute__((visibility("default"))) __attribute__((used))
+uint32_t table_resize_generation(void);
+__attribute__((visibility("default"))) __attribute__((used))
+void table_cancel_resize(void);
 
 // Getters for table dimensions
 __attribute__((visibility("default"))) __attribute__((used))
@@ -235,10 +286,23 @@ void table_delete_section(int section_index, int undo_record);
 // Section reordering (move section from one position to another)
 __attribute__((visibility("default"))) __attribute__((used))
 void table_reorder_section(int from_index, int to_index, int undo_record);
+// Replace one section's cells/length with a copy of another section.
+// Returns 0 on preparation failure without changing the project.
+__attribute__((visibility("default"))) __attribute__((used))
+int table_paste_section(int source_index, int target_index, int undo_record);
 
 // Return a stable pointer to the native TableState (prefix-mapped by Dart)
 __attribute__((visibility("default"))) __attribute__((used))
 const TableState* table_get_state_ptr(void);
+// Caller-owned read buffer, with pointer views rebased into that buffer.
+// 0 = busy/invalid, 1 = unchanged, 2 = copied. wait=0 never waits;
+// wait=1 is for initial setup, never an audio callback.
+__attribute__((visibility("default"))) __attribute__((used))
+size_t table_state_size(void);
+__attribute__((visibility("default"))) __attribute__((used))
+int table_read_state(TableState* destination, int wait);
+__attribute__((visibility("default"))) __attribute__((used))
+uint32_t table_get_version(void);
 
 // Returns current content epoch (dirty marker).
 // Intended for change detection, not seqlock-style consistency checks.

@@ -13,6 +13,7 @@ import 'archive_service.dart';
 import '../../state/sequencer/table.dart';
 import '../../state/sequencer/playback.dart';
 import '../../state/sequencer/sample_bank.dart';
+import '../../utils/local_audio_path.dart';
 
 export 'import.dart'
     show MissingSampleIssue, MissingSampleReason, SnapshotImportReport;
@@ -128,6 +129,7 @@ class SnapshotService {
     final metadata = getSnapshotMetadata(payload.projectJson);
     final importFolder = _archiveImportFolderName(metadata?['name'] as String?);
     var restoredEmbeddedSampleCount = 0;
+    final restoredPaths = <String, String>{};
     for (final sample in payload.manifest.embeddedSamples) {
       final sampleBytes = payload.embeddedSampleBytes[sample.sampleId];
       if (sampleBytes == null) {
@@ -154,10 +156,26 @@ class SnapshotService {
               'Failed to restore embedded sample ${sample.sampleId}.',
         );
       }
+      if (registration.filePath != null) {
+        restoredPaths[sample.sampleId] = registration.filePath!;
+      }
       restoredEmbeddedSampleCount++;
     }
 
-    final success = await importFromJson(payload.projectJson);
+    final project = json.decode(payload.projectJson) as Map<String, dynamic>;
+    final source = project['source'] as Map<String, dynamic>?;
+    final sampleBank = source?['sample_bank'] as Map<String, dynamic>?;
+    for (final entry in sampleBank?['samples'] as List<dynamic>? ?? const []) {
+      if (entry is! Map<String, dynamic>) continue;
+      final sourceId = entry['mic_source_id'] as String?;
+      if (sourceId == null) continue;
+      final restored = restoredPaths[sourceId];
+      if (restored == null) {
+        throw StateError('Archive is missing the microphone source $sourceId.');
+      }
+      entry['mic_source_path'] = restored;
+    }
+    final success = await importFromJson(json.encode(project));
     return SnapshotArchiveImportResult(
       success: success,
       restoredEmbeddedSampleCount: restoredEmbeddedSampleCount,
@@ -248,6 +266,38 @@ class SnapshotService {
       sampleData['sample_id'] = canonicalSampleId;
       sampleData['file_path'] = null;
       sampleData['display_name'] ??= fileName;
+
+      final micSourcePath = sampleData['mic_source_path'] as String?;
+      if (micSourcePath != null && micSourcePath.isNotEmpty) {
+        final micSourceFile =
+            File(await LocalAudioPath.resolve(micSourcePath) ?? micSourcePath);
+        if (!await micSourceFile.exists()) {
+          throw StateError(
+            'Cannot export slot ${_slotLabel(slot)}: microphone source not found at $micSourcePath.',
+          );
+        }
+        final micSourceBytes = await micSourceFile.readAsBytes();
+        if (micSourceBytes.isEmpty) {
+          throw StateError(
+            'Cannot export slot ${_slotLabel(slot)}: microphone source is empty.',
+          );
+        }
+        final micSourceDigest = sha256.convert(micSourceBytes).toString();
+        final micSourceId =
+            LibrarySamplesState.customSampleIdForHash(micSourceDigest);
+        embeddedSamples.putIfAbsent(
+          micSourceId,
+          () => SnapshotArchiveEmbeddedSampleSource(
+            sampleId: micSourceId,
+            fileName: 'mic_source_${micSourceDigest.substring(0, 12)}.wav',
+            sha256: micSourceDigest,
+            bytes: micSourceBytes,
+            originalPath: micSourcePath,
+          ),
+        );
+        sampleData['mic_source_id'] = micSourceId;
+        sampleData['mic_source_path'] = null;
+      }
     }
 
     return embeddedSamples.values.toList(growable: false);

@@ -11,6 +11,19 @@ class EditState extends ChangeNotifier {
   final Set<int> _selectedCells = <int>{};
   // Capture grid width at selection time to decode indices consistently
   int _selectionTableCols = 0;
+  ({int column, int startRow, int endRow})? _micLaneSelection;
+  ({int column, int startRow, int endRow})? get micLaneSelection =>
+      _micLaneSelection;
+
+  // The grid supplies the same source geometry it uses to paint/hit-test lanes.
+  // A continuation cell resolves to its real anchor, never a synthetic cell.
+  int? Function(int index)? recordingAnchorForCell;
+  Set<int> get selectedTargetIndices => {
+        for (final index in _selectedCells)
+          recordingAnchorForCell?.call(index) ?? index,
+      };
+  bool isRecordingSelected(int anchor) =>
+      selectedTargetIndices.contains(anchor);
 
   // Selection state
   bool _isInSelectionMode = false;
@@ -86,7 +99,10 @@ class EditState extends ChangeNotifier {
   }
 
   void _applySelectionInternal(Set<int> next,
-      {int? anchor, bool preserveUiSelection = false}) {
+      {int? anchor,
+      bool preserveUiSelection = false,
+      bool preserveMicLaneSelection = false}) {
+    if (!preserveMicLaneSelection) _micLaneSelection = null;
     _selectedCells
       ..clear()
       ..addAll(next);
@@ -140,11 +156,34 @@ class EditState extends ChangeNotifier {
     debugPrint('✂️ [EDIT] Selected single cell: $cellIndex');
   }
 
+  /// Retain the cells for existing edit commands, but draw one lane outline.
+  void selectMicLane(int column, int startRow, int endRow,
+      {List<({int startRow, int endRow})>? ranges, int? anchorRow}) {
+    final columns = _tableState.getVisibleCols().length;
+    final rows = _tableState.getSectionStepCount(_tableState.uiSelectedSection);
+    if (column < 0 || column >= columns) return;
+    final first = startRow.clamp(0, rows).toInt();
+    final end = endRow.clamp(first, rows).toInt();
+    if (first == end) return;
+    _micLaneSelection = (column: column, startRow: first, endRow: end);
+    final selected = <int>{
+      for (final range in ranges ?? [(startRow: first, endRow: end)])
+        for (var row = range.startRow.clamp(0, rows);
+            row < range.endRow.clamp(0, rows);
+            row++)
+          row * columns + column,
+    };
+    _applySelectionInternal(selected,
+        anchor: (anchorRow ?? first) * columns + column,
+        preserveMicLaneSelection: true);
+  }
+
   /// In SELECT mode: tap moves selection to that cell (single-cell selection).
   /// Tap again on the only selected cell clears selection. Multi-cell (e.g.
   /// rectangle drag) collapses to one cell on any tap.
   void toggleCellInSelectionMode(int cellIndex) {
     if (!_isInSelectionMode) return;
+    cellIndex = recordingAnchorForCell?.call(cellIndex) ?? cellIndex;
 
     if (_selectedCells.length > 1) {
       _applySelection({cellIndex}, anchor: cellIndex);
@@ -205,29 +244,25 @@ class EditState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Returns distinct sample slots used in current section + current layer.
-  List<int> getSampleSlotsUsedInVisibleGrid() {
-    final sectionStart =
-        _tableState.getSectionStartStep(_tableState.uiSelectedSection);
-    final rows = _tableState.getSectionStepCount(_tableState.uiSelectedSection);
-    final visibleCols = _tableState.getVisibleCols();
-    final used = <int>{};
-
-    for (int row = 0; row < rows; row++) {
-      final step = sectionStart + row;
-      for (final col in visibleCols) {
-        final cellPtr = _tableState.getCellPointer(step, col);
-        if (cellPtr.address == 0) continue;
-        final cellData = CellData.fromPointer(cellPtr);
-        if (cellData.isNotEmpty && cellData.sampleSlot >= 0) {
-          used.add(cellData.sampleSlot);
-        }
+  /// Counts placed sounds, not the empty cells covered by a recording waveform.
+  Map<int, int> getSampleSlotCountsUsedInVisibleGrid() {
+    final start = _tableState.getSectionStartStep();
+    final rows = _tableState.getSectionStepCount();
+    final counts = <int, int>{};
+    for (var row = 0; row < rows; row++) {
+      for (final col in _tableState.getVisibleCols()) {
+        final pointer = _tableState.getCellPointer(start + row, col);
+        if (pointer.address == 0) continue;
+        final slot = CellData.fromPointer(pointer).sampleSlot;
+        if (slot < 0) continue;
+        counts[slot] = (counts[slot] ?? 0) + 1;
       }
     }
-
-    final result = used.toList()..sort();
-    return result;
+    return counts;
   }
+
+  List<int> getSampleSlotsUsedInVisibleGrid() =>
+      getSampleSlotCountsUsedInVisibleGrid().keys.toList()..sort();
 
   /// Select all cells in current section + current layer that use [sampleSlot].
   void selectCellsBySampleSlotInVisibleGrid(int sampleSlot) {
@@ -269,13 +304,14 @@ class EditState extends ChangeNotifier {
 
     final sectionStart =
         _tableState.getSectionStartStep(_tableState.uiSelectedSection);
-    final layerStart = _tableState.getLayerStartCol(_tableState.uiSelectedLayer);
+    final layerStart =
+        _tableState.getLayerStartCol(_tableState.uiSelectedLayer);
     final tableCols = _selectionTableCols > 0
         ? _selectionTableCols
         : _tableState.getVisibleCols().length;
 
     final result = <({int step, int col})>[];
-    for (final cellIndex in _selectedCells) {
+    for (final cellIndex in selectedTargetIndices) {
       final row = cellIndex ~/ tableCols;
       final colInSlice = cellIndex % tableCols;
       result.add((step: sectionStart + row, col: layerStart + colInSlice));
@@ -299,13 +335,19 @@ class EditState extends ChangeNotifier {
         : _tableState.getVisibleCols().length;
     final sectionStart =
         _tableState.getSectionStartStep(_tableState.uiSelectedSection);
-    final layerStart = _tableState.getLayerStartCol(_tableState.uiSelectedLayer);
+    final layerStart =
+        _tableState.getLayerStartCol(_tableState.uiSelectedLayer);
 
-    final anchor = _lastSelectedCell ?? _selectedCells.first;
+    final rawAnchor = _lastSelectedCell ?? _selectedCells.first;
+    final anchor = recordingAnchorForCell?.call(rawAnchor) ?? rawAnchor;
     final selectedStep = sectionStart + (anchor ~/ tableCols);
     final selectedCol = layerStart + (anchor % tableCols);
 
-    final cells = getSelectedAbsoluteCells();
+    final cells = getSelectedAbsoluteCells().where((cell) {
+      final pointer = _tableState.getCellPointer(cell.step, cell.col);
+      return pointer.address != 0 &&
+          CellData.fromPointer(pointer).sampleSlot >= 0;
+    }).toList();
     if (cells.isEmpty) return null;
 
     int? commonSlot;
@@ -328,8 +370,14 @@ class EditState extends ChangeNotifier {
 
     return (
       sampleSlot: mixedSlots ? null : commonSlot,
-      selectedStep: selectedStep,
-      selectedCol: selectedCol,
+      selectedStep:
+          cells.any((c) => c.step == selectedStep && c.col == selectedCol)
+              ? selectedStep
+              : cells.first.step,
+      selectedCol:
+          cells.any((c) => c.step == selectedStep && c.col == selectedCol)
+              ? selectedCol
+              : cells.first.col,
       cells: cells,
     );
   }
@@ -416,14 +464,14 @@ class EditState extends ChangeNotifier {
         ? _selectionTableCols
         : _tableState.getVisibleCols().length;
     // Normalize copied coordinates to the top-left of the current selection
-    final minRow = _selectedCells
+    final minRow = selectedTargetIndices
         .map((i) => i ~/ tableCols)
         .reduce((a, b) => a < b ? a : b);
-    final minCol = _selectedCells
+    final minCol = selectedTargetIndices
         .map((i) => i % tableCols)
         .reduce((a, b) => a < b ? a : b);
 
-    for (final cellIndex in _selectedCells) {
+    for (final cellIndex in selectedTargetIndices) {
       final row = cellIndex ~/ tableCols;
       final colInSlice = cellIndex % tableCols;
       final step = sectionStart + row;
@@ -439,6 +487,10 @@ class EditState extends ChangeNotifier {
           volume: cellData.volume,
           pitch: cellData.pitch,
           pan: cellData.pan,
+          playOnce: cellData.playOnce,
+          micStartFrame: cellData.micStartFrame,
+          micPassCount: cellData.micPassCount,
+          micSectionFrames: cellData.micSectionFrames,
         ));
       }
     }
@@ -494,6 +546,10 @@ class EditState extends ChangeNotifier {
                 volume: clipData.volume,
                 pitch: clipData.pitch,
                 pan: clipData.pan,
+                playOnce: clipData.playOnce,
+                micStartFrame: clipData.micStartFrame,
+                micPassCount: clipData.micPassCount,
+                micSectionFrames: clipData.micSectionFrames,
                 isProcessing: false)
             : const CellData(
                 sampleSlot: -1,
@@ -509,7 +565,8 @@ class EditState extends ChangeNotifier {
           // Start from current row baseline
           final List<CellData> rowFlat = List<CellData>.generate(
             maxCols,
-            (col) => CellData.fromPointer(_tableState.getCellPointer(rowAbs, col)),
+            (col) =>
+                CellData.fromPointer(_tableState.getCellPointer(rowAbs, col)),
           );
           // Overlay pasted cells for this row
           final overrides = rowColToCell[rowAbs]!;
@@ -520,22 +577,33 @@ class EditState extends ChangeNotifier {
         }
       });
     } else {
-      for (final clipData in _clipboardData) {
-        final targetRow = baseRow + clipData.relativeRow;
-        final targetCol = baseCol + clipData.relativeCol;
-        final step = sectionStart + targetRow;
-        final col = layerStart + targetCol;
+      _tableState.runCellBatchEdit(() {
+        for (final clipData in _clipboardData) {
+          final targetRow = baseRow + clipData.relativeRow;
+          final targetCol = baseCol + clipData.relativeCol;
+          final step = sectionStart + targetRow;
+          final col = layerStart + targetCol;
 
-        if (step < _tableState.maxSteps && col < _tableState.maxCols) {
-          if (clipData.sampleSlot != null) {
-            _tableState.setCell(step, col, clipData.sampleSlot!,
-                clipData.volume, clipData.pitch,
-                pan: clipData.pan);
-          } else {
-            _tableState.clearCell(step, col);
+          if (step < _tableState.maxSteps && col < _tableState.maxCols) {
+            if (clipData.sampleSlot != null) {
+              _tableState.setCell(step, col, clipData.sampleSlot!,
+                  clipData.volume, clipData.pitch,
+                  pan: clipData.pan,
+                  playOnce: clipData.playOnce,
+                  undoRecord: clipData.micPassCount == 0);
+              if (clipData.micPassCount > 0) {
+                _tableState.setMicCellMetadata(step, col,
+                    startFrame: clipData.micStartFrame,
+                    passCount: clipData.micPassCount,
+                    sectionFrames: clipData.micSectionFrames);
+                _tableState.markBatchStepTouched(step);
+              }
+            } else {
+              _tableState.clearCell(step, col);
+            }
           }
         }
-      }
+      });
     }
 
     notifyListeners();
@@ -568,7 +636,7 @@ class EditState extends ChangeNotifier {
         : _tableState.getVisibleCols().length;
 
     _tableState.runCellBatchEdit(() {
-      for (final cellIndex in _selectedCells) {
+      for (final cellIndex in selectedTargetIndices) {
         final row = cellIndex ~/ tableCols;
         final colInSlice = cellIndex % tableCols;
         final step = sectionStart + row;
@@ -636,6 +704,8 @@ class CellClipboardData {
   final double volume;
   final double pitch;
   final double pan;
+  final bool playOnce;
+  final int micStartFrame, micPassCount, micSectionFrames;
 
   const CellClipboardData({
     required this.relativeRow,
@@ -644,5 +714,9 @@ class CellClipboardData {
     required this.volume,
     required this.pitch,
     required this.pan,
+    this.playOnce = false,
+    this.micStartFrame = 0,
+    this.micPassCount = 0,
+    this.micSectionFrames = 0,
   });
 }

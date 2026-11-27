@@ -16,8 +16,7 @@ Future<PickedVideoVisualSource?> pickGalleryVisualWithAccessSheet({
   required BuildContext context,
   required VideoExportService videoExportService,
 }) async {
-  if (defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.android) {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
     if (!context.mounted) return null;
     return _pickFromLimitedPhotoAccess(context);
   }

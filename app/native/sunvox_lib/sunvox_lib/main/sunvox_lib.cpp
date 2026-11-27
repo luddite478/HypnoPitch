@@ -50,7 +50,9 @@ const char* g_app_name_short = "SunVox Library";
 
 static sundog_sound* g_sound = NULL;
 static sunvox_engine* g_sv[ SUNDOG_SOUND_SLOTS ];
-static volatile int g_sv_locked[ SUNDOG_SOUND_SLOTS ];
+// Preserve SunVox's slot-lock diagnostic count without a cross-thread race.
+// Static atomics avoid first-use TLS allocation on the audio thread.
+static std::atomic<int> g_sv_locked[ SUNDOG_SOUND_SLOTS ];
 static stime_ticks_t g_sv_evt_t[ SUNDOG_SOUND_SLOTS ];
 static bool g_sv_evt_t_set[ SUNDOG_SOUND_SLOTS ];
 static uint g_sv_flags;
@@ -296,15 +298,15 @@ int sv_sound_stream_control( sunvox_stream_command cmd, void* user_data, sunvox_
     switch( cmd )
     {
 	case SUNVOX_STREAM_LOCK:
-	    g_sv_locked[ slot_num ]++;
 	    if( !( g_sv_flags & SV_INIT_FLAG_ONE_THREAD ) )
 		sundog_sound_lock( g_sound );
+	    g_sv_locked[ slot_num ]++;
 	    break;
 
 	case SUNVOX_STREAM_UNLOCK:
+	    g_sv_locked[ slot_num ]--;
 	    if( !( g_sv_flags & SV_INIT_FLAG_ONE_THREAD ) )
 		sundog_sound_unlock( g_sound );
-	    g_sv_locked[ slot_num ]--;
 	    break;
 
 	case SUNVOX_STREAM_STOP:
@@ -411,6 +413,15 @@ SUNVOX_EXPORT int sv_lock_slot( int slot )
 {
     if( check_slot( slot ) ) return -1;
     SUNVOX_SOUND_STREAM_CONTROL( g_sv[ slot ], SUNVOX_STREAM_LOCK );
+    return 0;
+}
+// Host audio publication must never wait behind a control-thread edit.
+SUNVOX_EXPORT int sv_try_lock_slot( int slot )
+{
+    if( check_slot( slot ) || !g_sound || !g_sound->initialized ||
+        ( g_sv_flags & SV_INIT_FLAG_ONE_THREAD ) ) return -1;
+    if( smutex_trylock( &g_sound->mutex ) != 0 ) return -1;
+    g_sv_locked[ slot ]++;
     return 0;
 }
 #ifdef OS_ANDROID
@@ -646,9 +657,17 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_get_1au
 #endif
 
 // NEW: Single pattern loop mode
+// Custom transport setters must participate in the host's render lock too.
+// Sundog's mutex is recursive, so callers may already hold sv_lock_slot().
+struct sv_host_edit_guard {
+    int slot;
+    sv_host_edit_guard(int value) : slot(value) { sv_lock_slot(slot); }
+    ~sv_host_edit_guard() { sv_unlock_slot(slot); }
+};
 SUNVOX_EXPORT int sv_set_pattern_loop( int slot, int pattern_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     SVLIB_LOG("🔧 [sv_set_pattern_loop] CALLED with pattern_num=%d (BEFORE: single_pattern=%d, next_single=%d)", 
@@ -687,6 +706,7 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_set_1pa
 SUNVOX_EXPORT int sv_set_pattern_loop_count( int slot, int pat_num, int loops )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate pattern number
@@ -708,6 +728,7 @@ SUNVOX_EXPORT int sv_set_pattern_loop_count( int slot, int pat_num, int loops )
 SUNVOX_EXPORT int sv_set_pattern_sequence( int slot, int* pattern_ids, int count )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate count
@@ -748,6 +769,7 @@ SUNVOX_EXPORT int sv_get_pattern_current_loop( int slot, int pat_num )
 SUNVOX_EXPORT int sv_set_pattern_current_loop( int slot, int pat_num, int loop_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_engine* s = g_sv[ slot ];
     
     // Validate pattern number
@@ -780,7 +802,48 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_end_1of
 SUNVOX_EXPORT int sv_set_position( int slot, int line_num )
 {
     if( check_slot( slot ) ) return -1;
+    sv_host_edit_guard guard(slot);
     sunvox_set_position( line_num, g_sv[ slot ] );
+    return 0;
+}
+// Host structural edit: evaluate the destination's first row on the next
+// rendered frame, without STOP/PLAY, global note-off, or effect-tail cleanup.
+static int sv_host_position_request( int slot, int line_num, bool run )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
+    sunvox_engine* s = g_sv[ slot ];
+    const bool stopping = !run && s->host_position_pending == -2;
+    sunvox_set_position( line_num, s );
+    if( stopping ) return 0;
+    if( s->playing )
+    {
+        s->line_counter--;
+        s->tick_counter = PSYNTH_TICK_SIZE( s->net->sampling_freq, s->bpm );
+        s->speed_counter = s->speed - 1;
+        s->jump_request = false;
+    }
+    // A queued PLAY can still contain the old pattern and reset the clock.
+    // Reassert the latest host seek only after those commands have been handled.
+    s->host_position_pending = line_num;
+    s->host_pattern_pending = s->single_pattern_play;
+    s->host_play_pending = run;
+    return 0;
+}
+SUNVOX_EXPORT int sv_set_position_and_trigger( int slot, int line_num )
+{
+    return sv_host_position_request( slot, line_num, false );
+}
+// Desired running seek: one coalesced request also survives queued STOP/PLAY.
+SUNVOX_EXPORT int sv_set_position_and_start( int slot, int line_num )
+{
+    return sv_host_position_request( slot, line_num, true );
+}
+// Coalesced Stop, consumed by the renderer after older queued user commands.
+SUNVOX_EXPORT int sv_stop_async( int slot )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
+    g_sv[ slot ]->host_position_pending = -2;
+    g_sv[ slot ]->host_play_pending = false;
     return 0;
 }
 
@@ -847,6 +910,14 @@ SUNVOX_EXPORT int sv_get_current_line( int slot )
 {
     if( check_slot( slot ) ) return 0;
     return sunvox_frames_get_value( SUNVOX_VF_CHAN_LINENUM, stime_ticks(), g_sv[ slot ] ) / 32;
+}
+// Host edits need the render cursor, not the latency-adjusted UI history.
+// Caller must hold sv_lock_slot() for the whole read/edit interval.
+SUNVOX_EXPORT int sv_get_render_line( int slot )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
+    sunvox_engine* s = g_sv[ slot ];
+    return s->host_position_pending >= 0 ? s->host_position_pending : s->line_counter;
 }
 #ifdef OS_ANDROID
 SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_get_1current_1line( JNIEnv* je, jclass jc, jint slot )
@@ -1291,6 +1362,22 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_vplayer
 }
 #endif
 
+SUNVOX_EXPORT int sv_sampler_has_active_voices( int slot, int mod_num )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
+    const char* type = sv_get_module_type( slot, mod_num );
+    if( !type || strcmp( type, "Sampler" ) ) return -1;
+    return sampler_has_active_voices( g_sv[ slot ]->net, mod_num );
+}
+
+SUNVOX_EXPORT int sv_sampler_voice_position( int slot, int mod_num, int pattern, int track, int line )
+{
+    if( check_slot( slot ) ) return -1;
+    psynth_module* mod = psynth_get_module( mod_num, g_sv[ slot ]->net );
+    if( !mod || mod->handler != psynth_sampler ) return -1;
+    return sampler_voice_position( g_sv[ slot ]->net, mod_num, pattern, track, line );
+}
+
 SUNVOX_EXPORT int sv_sampler_par( int slot, int mod_num, int sample_slot, int par, int par_val, int set )
 {
     if( check_slot( slot ) ) return 0;
@@ -1702,6 +1789,26 @@ SUNVOX_EXPORT int sv_set_module_ctl_value( int slot, int mod_num, int ctl_num, i
     sunvox_engine* s = g_sv[ slot ];
     return svh_set_module_ctl_value( s, t, mod_num, ctl_num, val, scaled );
 }
+// Control-side mixer configuration. The caller owns slot/render exclusion;
+// use the normal module controller handler without filling the live-event ring.
+SUNVOX_EXPORT int sv_set_module_ctl_value_now( int slot, int mod_num, int ctl_num, int val, int scaled )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
+    sunvox_engine* s = g_sv[ slot ];
+    psynth_module* mod = psynth_get_module( mod_num, s->net );
+    if( !mod ) return -1;
+    psynth_ctl* ctl = psynth_get_ctl( mod, ctl_num, s->net );
+    if( !ctl ) return -1;
+    if( scaled == 1 && ctl->type == 0 )
+        val = ctl->min + val * ( ctl->max - ctl->min ) / 0x8000;
+    else if( scaled == 2 ) val -= ctl->show_offset;
+    if( val < ctl->min ) val = ctl->min;
+    if( val > ctl->max ) val = ctl->max;
+    if( ctl->type == 0 && ctl->max != ctl->min )
+        val = ( val - ctl->min ) * 0x8000 / ( ctl->max - ctl->min );
+    psynth_handle_ctl_event( mod_num, ctl_num, val, s->net );
+    return 0;
+}
 #ifdef OS_ANDROID
 SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_set_1module_1ctl_1value( JNIEnv* je, jclass jc, jint slot, jint mod_num, jint ctl_num, jint val, jint scaled )
 {
@@ -2017,6 +2124,16 @@ SUNVOX_EXPORT JNIEXPORT jint JNICALL Java_nightradio_sunvoxlib_SunVoxLib_get_1pa
 }
 #endif
 
+// Retained capacity permits a prepared undo resize without allocating on commit.
+// Caller holds sv_lock_slot(), as for direct pattern data access.
+SUNVOX_EXPORT int sv_get_pattern_capacity_lines( int slot, int pat_num )
+{
+    if( check_slot( slot ) || !is_sv_locked( slot, __FUNCTION__ ) ) return 0;
+    sunvox_engine* s = g_sv[ slot ];
+    if( (unsigned)pat_num >= (unsigned)s->pats_num || !s->pats[ pat_num ] ) return 0;
+    return s->pats[ pat_num ]->data_ysize;
+}
+
 SUNVOX_EXPORT int sv_set_pattern_size( int slot, int pat_num, int tracks, int lines )
 {
     if( check_slot( slot ) ) return -1;
@@ -2024,10 +2141,10 @@ SUNVOX_EXPORT int sv_set_pattern_size( int slot, int pat_num, int tracks, int li
     if( (unsigned)pat_num >= (unsigned)s->pats_num ) return -1;
     if( !s->pats[ pat_num ] ) return -1;
     if( !is_sv_locked( slot, __FUNCTION__ ) ) return -1;
-    if( s->pats[ pat_num ]->data_xsize != tracks && tracks > 0 )
+    if( s->pats[ pat_num ]->channels != tracks && tracks > 0 )
 	sunvox_pattern_set_number_of_channels( pat_num, tracks, s );
-    if( s->pats[ pat_num ]->data_ysize != lines && lines > 0 )
-	sunvox_pattern_set_number_of_lines( pat_num, lines, 0, s );
+    if( s->pats[ pat_num ]->lines != lines && lines > 0 )
+        return sunvox_pattern_set_number_of_lines( pat_num, lines, 0, s );
     return 0;
 }
 #ifdef OS_ANDROID

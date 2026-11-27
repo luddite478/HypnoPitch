@@ -222,11 +222,15 @@ class EditButtonsWidget extends StatelessWidget {
                                 } else {
                                   final selectedCellsAbs =
                                       editState.getSelectedAbsoluteCells();
+                                  final micSlots = _micSlotsInCells(
+                                      tableState, selectedCellsAbs);
                                   final hadSample = _absoluteCellsContainSamples(
                                     tableState,
                                     selectedCellsAbs,
                                   );
                                   editState.deleteCells();
+                                  _releaseMicSlotsWithNoPlacements(
+                                      sampleBankState, micSlots);
                                   final isDeleted = _absoluteCellsAreEmpty(
                                     tableState,
                                     selectedCellsAbs,
@@ -405,7 +409,12 @@ class EditButtonsWidget extends StatelessWidget {
                               sb.unloadSample(slot);
                               uiSel.clear();
                             } else {
+                              final selectedCells =
+                                  editState.getSelectedAbsoluteCells();
+                              final micSlots = _micSlotsInCells(
+                                  context.read<TableState>(), selectedCells);
                               editState.deleteCells();
+                              _releaseMicSlotsWithNoPlacements(sb, micSlots);
                             }
                           }
                         : null,
@@ -711,6 +720,29 @@ class EditButtonsWidget extends StatelessWidget {
   }
 }
 
+Set<int> _micSlotsInCells(
+  TableState table,
+  Iterable<({int step, int col})> cells,
+) {
+  final slots = <int>{};
+  for (final cell in cells) {
+    final pointer = table.getCellPointer(cell.step, cell.col);
+    if (pointer.address == 0) continue;
+    final slot = CellData.fromPointer(pointer).sampleSlot;
+    if (slot >= 0) slots.add(slot);
+  }
+  return slots;
+}
+
+void _releaseMicSlotsWithNoPlacements(
+    SampleBankState samples, Iterable<int> slots) {
+  // Native code verifies references across every section before evicting.
+  // It retains the source file so an Undo can restore this project sample.
+  for (final slot in slots) {
+    samples.releaseUnusedMicSlot(slot);
+  }
+}
+
 /// JUMP: neutral chrome always; [InkWell] ripple + short opacity blink on tap only.
 class _JumpTextActionButton extends StatefulWidget {
   final String label;
@@ -903,6 +935,7 @@ void _deleteSectionWithConfirmation(
       sectionNumber: selectedSection + 1,
       onConfirm: () {
         tableState.deleteSection(selectedSection, undoRecord: true);
+        tableState.syncTableState();
 
         // Adjust selection if needed
         if (selectedSection >= tableState.sectionsCount) {

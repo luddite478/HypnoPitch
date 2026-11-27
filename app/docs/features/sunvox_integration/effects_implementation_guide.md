@@ -1138,18 +1138,23 @@ HypnoPitch **Part II** ships a **single master Reverb** shared by all layers, wi
 
 This section describes the **live codebase** (paths relative to the app package: `app/`).
 
+Layer and master **DIST** use automatic internal drive; the GAIN UI was retired on 2026-11-10. See
+[gain_distortion.md](gain_distortion.md) for their controls, native state,
+snapshot fields and validation.
+
 ### What is implemented vs not
 
 | Area | Status in HypnoPitch |
 |------|----------------------|
-| **Master volume** | Implemented: SunVox slot volume via `sv_volume` (0…256). |
-| **Master bus EQ** | Implemented: SunVox **EQ** module, three bands (Low / Mid / High), gain 0…512 per band. EQ is the **only** module in `g_master_effect_modules[]`; it connects **directly** to SunVox output module `0`. |
+| **Master volume** | Implemented: SunVox slot volume via `sv_volume` (0…512; 256 = 100%). |
+| **Master bus EQ** | SunVox **EQ**, three bands (Low / Mid / High), gain 0…512 per band. Feeds internal distortion drive → distortion → stop-fade amp → output `0`. |
+| **Layer/master distortion** | Built-in Amplifier + smooth saturation + hard clipping. DIST 0–50% blends saturation; 50–100% lowers the hard-clip threshold to 1/256 for extreme fuzz. Internal drive ranges from 1× to 4×. No separate GAIN control. Layer settings are per section; master settings are project-wide. |
 | **Master “reverb” (UI: Master RVB)** | Implemented as a **compatibility shim**: `sunvox_wrapper_set_master_reverb(wet01)` does **not** drive the master Reverb's Wet ctl; it sets the **send level** on every layer's send amp to **0…256** (mapped from UI 0…1), which scales how much of each layer's signal reaches the shared master Reverb. |
 | **Per-layer reverb** | Shared master Reverb + per-layer send amps. One `Reverb` module + one return Amplifier wired into master EQ; each of `MAX_LAYERS_PER_SECTION` (5) layers has its own send Amplifier (`g_layer_send_amp[layer]`) that taps the layer-volume output and feeds the shared Reverb. The per-section, per-layer **send** (0…255) lives in `TableState` (`section_layer_reverb.send` in [`app/native/table.h`](../../../native/table.h)); `room` and `damp` are kept in the schema for forward compatibility but are **no-ops at runtime** (see the two hard rules above). |
 | **Per-layer EQ** | One SunVox **EQ** module per layer (`g_layer_eq_mod[]`), inserted **after** layer samplers and **before** the per-layer volume amp. Per-**section**, per-**layer** three-band dB values (**−12…+6**, same range as master EQ UI) in `TableState` (`section_layer_eq`). |
-| **Per-layer volume** | One SunVox **Amplifier** per layer (`g_layer_post_eq_amp[]`) **after** layer EQ, **before** master EQ and the reverb send — scales dry and wet together. Per-**section**, per-**layer** level **0…255** in `TableState` (`section_layer_volume`); UI/Dart **0…1**. |
+| **Per-layer volume** | One SunVox **Amplifier** per layer (`g_layer_post_eq_amp[]`) **after** distortion, **before** master EQ and the reverb send — scales dry and wet together. Per-section, per-layer level **0…255** in `TableState` (`section_layer_volume`), 128 = 100%; UI/Dart **0…2**. |
 | **Sampler routing** | Implemented: **One Sampler module per (layer, sample slot)** — `g_sampler_modules[layer][slot]`. Pattern events target the sampler for the cell’s **layer** (`table_get_layer_for_col`). This allows the same sample slot to sound with different layer FX. |
-| **Section switch (song mode, tails)** | `switch_to_section_seamless_song_mode` + `sunvox_wrapper_on_section_switch` snap per-layer send, volume, and EQ from the next section's table values. No Reverb ctl writes occur, so the shared master Reverb's tail rings through the switch unchanged and the new section's first line starts on time. Hard stop path remains `switch_to_section_immediate`. |
+| **Section switch (song mode, tails)** | `switch_to_section_seamless_song_mode` + `sunvox_wrapper_on_section_switch` apply per-layer send, volume, distortion and EQ from the next section. Shared Reverb controllers remain untouched. Hard stop path remains `switch_to_section_immediate`. |
 | **Per-cell pattern effects** (vibrato, slide, one effect per cell in pattern data) | Not implemented in the product flow described here; Part I still applies if we add them. |
 | **Per-column** separate FX chains | Not implemented; reverb is **per layer**, not per column. |
 | **Column-based effect chains** (Part I full “one chain per column”) | Not implemented; see per-layer reverb above instead. |
@@ -1174,25 +1179,22 @@ Side consequences of v3 that are visible in the code:
 
 Conceptually, for **each layer** \(L\):
 
-- **Dry**: each layer's samplers → **Layer EQ** → **Layer volume** (Amplifier) → **Master EQ** → **Output**.
-- **Wet**: same **Layer volume** output → **Send L** (Amplifier) → **Master Reverb** (shared) → **Master Return** (Amplifier) → **Master EQ** → **Output**.
+- **Layer**: samplers → **Layer EQ** → **internal distortion drive** → **saturation** → **hard clip** → **Layer volume**.
+- **Dry**: Layer volume → **Master EQ**.
+- **Wet**: Layer volume → **Send L** → **Master Reverb** (shared) → **Master Return** → **Master EQ**.
+- **Master**: Master EQ → **internal distortion drive** → **saturation** → **hard clip** → **Stop-fade amp** → **Output**. Master VOL is the final SunVox slot volume.
 
-Every layer shares the **same** master Reverb + return amp; only the per-layer **Send** amplifier is layer-specific. Wiring is built in `connect_master_effect_chain()` (master EQ only) and `connect_layer_reverb_graph()` (shared master reverb + per-layer taps) in [`app/native/sunvox_wrapper.mm`](../../../native/sunvox_wrapper.mm).
+Every layer shares the same master Reverb + return amp. Wiring is built in `connect_master_effect_chain()` and `connect_layer_reverb_graph()` in [`app/native/sunvox_wrapper.mm`](../../../native/sunvox_wrapper.mm).
 
 ```
-                                                                 ┌──► [ Master EQ ] ──► [ Output 0 ]
-  [L Sampler slot 0] ──► [ Layer EQ L ] ──► [ Layer Vol L ] ─────┤         ▲
-  [L Sampler slot …] ──► [ Layer EQ L ] ──► [ Layer Vol L ] ─────┤         │
-                                                                 │         │
-                                                                 └──► [ Send L ] ──┐
-                                                                                   │
-          (repeated for L = 0..4, all five Send L amps feed the same Master Reverb)
-                                                                                   ▼
-                                                                ┌─► [ Master Reverb ] ──► [ Master Ret ] ──► [ Master EQ ]
-                                                                └─ shared across all layers
+Layer samplers -> EQ -> Gain -> Distortion -> VOL --+-> Master EQ
+                                                   +-> Send -> Shared Reverb
+                                                               -> Return -> Master EQ
+
+Master EQ -> Gain -> Distortion -> Stop-fade amp -> Output 0
 ```
 
-- Master Reverb runs as a **wet-only return**: `Dry=0`, `Wet=256`; the direct signal stays on `layer EQ → layer volume → master EQ`. The per-layer **send** level is the only "reverb amount" control (aligned with **Non–tail-cutting direction (routing)** above: prefer send/return over muting reverb wet).
+- Master Reverb runs as a **wet-only return**: `Dry=0`, `Wet=256`; the direct signal follows the layer insert chain into master EQ. The per-layer **send** level controls reverb amount.
 - Master Return Amplifier uses a fixed trim (`SV_REVERB_RETURN_TRIM = 240`) to keep high sends from reading as an abrupt loudness lift while preserving tail character.
 - Master Reverb `room` / `damp` are initialized once to `SV_REVERB_ROOM_DEFAULT = 64` and `SV_REVERB_DAMP_DEFAULT = 128` (SunVox internal ranges) and never rewritten at runtime. A future runtime controller driving them must do so outside of the section switch path and guard against writing while the tail is ringing.
 - Reverb controller indices (`SV_REVERB_CTL_DRY = 0`, `WET = 1`, `DAMP = 3`, `ROOM_SIZE = 8`) follow `psynths_reverb.cpp` `psynth_register_ctl` order.
@@ -1213,7 +1215,7 @@ Every layer shares the **same** master Reverb + return amp; only the per-layer *
 
 ### Per-layer volume: data model and native API
 
-- **Storage**: `section_layer_volume[section][layer]` (uint8 **0…255**, default **255**) in [`app/native/table.h`](../../../native/table.h).
+- **Storage**: `section_layer_volume[section][layer]` (uint8 **0…255**, default **128** = 100%) in [`app/native/table.h`](../../../native/table.h).
 - **Setters**: `table_set_section_layer_volume(...)`, getter `table_get_section_layer_volume(...)`.
 - **Playback**: `playback_set_section_layer_volume(section, layer, volume01)` and `playback_get_section_layer_volume` in [`app/native/playback.h`](../../../native/playback.h) / [`app/native/playback_sunvox.mm`](../../../native/playback_sunvox.mm).
 - **Engine**: `sunvox_wrapper_apply_section_layer_volume(section_index)` — sets **Amplifier** `SV_AMP_CTL_VOL` on `g_layer_post_eq_amp[layer]`. Called next to `sunvox_wrapper_apply_section_layer_eq` wherever section-scoped layer FX are applied.
@@ -1224,10 +1226,10 @@ Built in [`connect_layer_reverb_graph()`](../../../native/sunvox_wrapper.mm) aft
 
 1. **Create** one shared `"Reverb"` and one shared return `"Amplifier"` at the bus level (`g_master_reverb_mod`, `g_master_return_amp`); connect `master_reverb → master_return → master_eq`. Init Reverb `Dry=0`, `Wet=256`, `Room=SV_REVERB_ROOM_DEFAULT`, `Damp=SV_REVERB_DAMP_DEFAULT`. Return Amplifier volume = `SV_REVERB_RETURN_TRIM`. These four writes to the Reverb are the only ones that ever happen — see rule (1) above.
 2. **Create** one SunVox `"EQ"` per layer → `g_layer_eq_mod[layer]`; set bands to **256** (unity), matching master EQ init.
-3. **Create** one SunVox `"Amplifier"` per layer → `g_layer_post_eq_amp[layer]` (per-layer volume); initial **volume** ctl **255** (unity).
+3. **Create** one SunVox `"Amplifier"` per layer → `g_layer_post_eq_amp[layer]` (per-layer volume); initial stored level **128** maps to controller **256** (unity).
 4. **Create** one SunVox `"Amplifier"` per layer → `g_layer_send_amp[layer]` (per-layer reverb send); initial volume **0** (real send comes from section table on first apply).
 5. **Per layer**, **per sample slot**: `sv_connect_module(sampler, layer_eq)` only. Each sampler is a **distinct** source, so this link is unique.
-6. **Per layer**, **after** the sampler loop: connect **`layer_eq → layer_vol_amp`**, then **`layer_vol_amp → master_eq`** (dry), **`layer_vol_amp → send_amp`** (wet tap), and **`send_amp → master_reverb`** exactly **once**.
+6. **Per layer**, **after** the sampler loop: connect **`layer_eq → gain → distortion → layer_vol_amp`**, then **`layer_vol_amp → master_eq`** (dry), **`layer_vol_amp → send_amp`** (wet tap), and **`send_amp → master_reverb`** exactly **once**.
 
 **Why step 6 must not run inside the slot loop:** `sv_connect_module` maps to `psynth_make_link`. If the same source→destination pair is already linked, SunVox **removes** that link and **does not** re-add it (toggle behavior). Repeating `layer_vol_amp → master_eq` for every slot would disconnect the bus after the first sampler, resulting in **silence**. Only **unique** `(source, destination)` pairs may be connected repeatedly without toggling off.
 
@@ -1238,9 +1240,10 @@ Built in [`connect_layer_reverb_graph()`](../../../native/sunvox_wrapper.mm) aft
 **Persistence:** Included in native `TableState` and undo snapshots (`memcpy` of full state). JSON snapshot export/import persists per-layer FX in snapshot `schema_version: 3` (and still reads v1/v2):
 
 - `source.table.layer_fx.<section>.<layer>.volume01` (optional on import; default 1.0)
+- `source.table.layer_fx.<section>.<layer>.drive.{gain_db,distortion01}` (optional; gain_db is retained for rollback but ignored by current audio)
 - `source.table.layer_fx.<section>.<layer>.reverb.{send01,room01,damp01}`
 - `source.table.layer_fx.<section>.<layer>.eq_db.{low,mid,high}`
-- `source.playback.master_fx.{volume01,reverb_wet01,eq_db}`
+- `source.playback.master_fx.{volume01,reverb_wet01,eq_db,drive}` (`drive` has `gain_db` and `distortion01`)
 - `source.table.mute_solo.{layer_muted,layer_soloed,layer_column_muted,layer_column_soloed}`
 
 Legacy top-level mute/solo keys remain accepted by importer for compatibility.
@@ -1249,18 +1252,19 @@ Legacy top-level mute/solo keys remain accepted by importer for compatibility.
 
 | Symbol / area | Role |
 |-----------------|------|
-| `g_master_effect_modules[]`, `MASTER_FX_EQ` | Master **EQ** only (index 0). Connects to output module `0`. |
+| `g_master_effect_modules[]`, `MASTER_FX_EQ` | Master EQ (index 0), stop-fade amp (index 1), gain and distortion module ids. Wired in signal order as shown above. |
+| `g_master_gain_mod`, `g_master_distortion_mod`, `g_layer_gain_mod[]`, `g_layer_distortion_mod[]` | Bus gain and saturation modules. See [gain_distortion.md](gain_distortion.md). |
 | `g_sampler_modules[layer][slot]` | Sampler module ids per layer and sample slot. |
 | `g_layer_eq_mod[]` | Per-layer **EQ** module (insert between samplers and layer volume / master EQ / reverb send). |
 | `g_layer_post_eq_amp[]` | Per-layer **Amplifier** after layer EQ (dry + wet gain). |
 | `g_layer_send_amp[layer]` | Per-layer reverb **send** Amplifier (one per layer). Feeds the shared `g_master_reverb_mod`. |
 | `g_master_reverb_mod`, `g_master_return_amp` | Shared master Reverb module and its return Amplifier (one of each total). Initialized once in `connect_layer_reverb_graph()` and never written again. |
-| `connect_master_effect_chain()` | Creates master EQ, connects EQ → output, sets unity EQ bands. |
-| `connect_layer_reverb_graph()` | Creates the shared master reverb + return, all per-layer EQs / volume amps / send amps, and wires: samplers → layer EQ → layer volume → master EQ (dry) and layer volume → send → master reverb → master return → master EQ (wet). |
+| `connect_master_effect_chain()` | Creates master EQ → gain → distortion → stop-fade amp → output. |
+| `connect_layer_reverb_graph()` | Creates shared Reverb + return, per-layer EQ/gain/distortion/volume/send modules, and the dry/wet taps. |
 | `sunvox_wrapper_set_master_eq_band(band, gain_0_512)` | EQ bands 0…2 on the master EQ module. |
 | `sunvox_wrapper_set_master_reverb(wet01)` | Shim: writes the same 0…256 value to every layer's send amp. Does not touch the master Reverb wet ctl. |
 | `sunvox_wrapper_apply_section_layer_reverb(section)` | Writes per-layer send from the table. Room/damp are ignored. |
-| `sunvox_wrapper_apply_section_layer_volume(section)` | Writes per-layer volume amp from the table. |
+| `sunvox_wrapper_apply_section_layer_volume(section)` | Writes per-layer volume amp, then applies section layer gain/distortion. |
 | `sunvox_wrapper_apply_section_layer_eq(section)` | Writes per-layer EQ bands from the table (dB → 0…512). |
 | `sunvox_wrapper_on_section_switch(prev, next)` | Calls the three apply functions above in sequence. No Reverb ctl writes; no ramp. |
 
@@ -1270,13 +1274,14 @@ Declared for other translation units in [`app/native/sunvox_wrapper.h`](../../..
 
 [`app/native/playback.h`](../../../native/playback.h) exposes:
 
-- `playback_set_master_volume(float volume01)` — forwards to `sv_volume` on the SunVox slot (0…256).
+- `playback_set_master_volume(float volume01)` — forwards to `sv_volume` on the SunVox slot (0…512; 256 = 100%).
 - `playback_set_master_reverb(float wet01)` — calls `sunvox_wrapper_set_master_reverb` (**layer send shim**, see above).
 - `playback_set_master_eq_band(int band, int gain_0_512)` — calls `sunvox_wrapper_set_master_eq_band`.
 - `playback_set_section_layer_reverb(int section, int layer, float send01, float room01, float damp01)` — updates table + applies to engine for current section when relevant.
 - `playback_get_section_layer_reverb_send/room/damp(int section, int layer)` — normalized reverb params for UI/snapshots.
 - `playback_set_section_layer_eq_band(int section, int layer, int band, int db)` / `playback_get_section_layer_eq_band_db(...)` — per-layer EQ band in dB.
-- `playback_set_section_layer_volume(int section, int layer, float volume01)` / `playback_get_section_layer_volume(...)` — per-layer output level (0.0…1.0).
+- `playback_set_section_layer_volume(int section, int layer, float volume01)` / `playback_get_section_layer_volume(...)` — per-layer output level (0.0…2.0).
+- `playback_set_master_drive(float gain_db, float distortion, int undo_record)` and `playback_set_section_layer_drive(int section, int layer, float gain_db, float distortion, int undo_record)` — native-owned bus settings.
 - `switch_to_section_immediate` / `switch_to_section_seamless_song_mode` — explicit section navigation; `switch_to_section` delegates (song mode + playing uses seamless path).
 
 Implementations: [`app/native/playback_sunvox.mm`](../../../native/playback_sunvox.mm).
@@ -1292,7 +1297,8 @@ Implementations: [`app/native/playback_sunvox.mm`](../../../native/playback_sunv
 - **Master EQ**: three notifiers `masterEqLowDbNotifier`, `masterEqMidDbNotifier`, `masterEqHighDbNotifier`, integer **dB** in **`[masterEqMinDb, masterEqMaxDb]` = [-12, +6]**.
 - **Per-layer reverb**: `setSectionLayerReverb(...)`, getters `getSectionLayerReverbSend/Room/Damp(section, layer)`.
 - **Per-layer EQ**: `setSectionLayerEqBandDb(...)`, `getSectionLayerEqBandDb(section, layer, band)` (dB range matches master EQ).
-- **Per-layer volume**: `setSectionLayerVolume(...)`, `getSectionLayerVolume(section, layer)` (0.0…1.0).
+- **Per-layer volume**: `setSectionLayerVolume(...)`, `getSectionLayerVolume(section, layer)` (0.0…2.0).
+- **Gain/distortion**: `setMasterDrive(...)`, `setSectionLayerDrive(...)` issue native commands. `getMasterDrive()` and `getSectionLayerDrive(...)` read the versioned FFI prefix/pointer view; `masterDriveNotifier` updates through the central sync loop.
 - `setMasterEqBandDb(band, db)` updates the notifier and calls FFI with **`_dbToSunvoxGain512(db)`**: treats SunVox EQ as linear gain = ctl/256, maps dB → amplitude with \(10^{dB/20}\), then `round(256 * gain)` clamped to **0…512**.
 - On successful `playbackInit()`, initial master volume, reverb, and all three EQ bands are pushed to native once.
 
@@ -1300,7 +1306,7 @@ Implementations: [`app/native/playback_sunvox.mm`](../../../native/playback_sunv
 
 [`app/lib/widgets/sequencer/v1/sound_settings.dart`](../../../lib/widgets/sequencer/v1/sound_settings.dart) (master panel):
 
-- Master header includes **VOL**, **RVB**, **EQ**, **BPM** (and related wiring).
+- Master header includes **VOL**, **DIST**, **BPM**, **EQ**, **RVB**.
 - **RVB**: slider bound to `masterReverbWetNotifier` / `setMasterReverbWet` (global **send-level** shim that writes the same value to every layer's single send amp).
 - EQ: band label **LOW / MID / HIGH** with chevrons to cycle band; [`WheelSelectWidget`](../../../lib/widgets/sequencer/v1/wheel_select_widget.dart) shows dB for the active band and calls `setMasterEqBandDb`.
 
@@ -1309,6 +1315,7 @@ Implementations: [`app/native/playback_sunvox.mm`](../../../native/playback_sunv
 - **EQ** / **RVB** header toggles use `_buildMasterStyleHeaderButton` (same visual language as master **EQ** / **RVB** in `SoundSettingsWidget`).
 - **EQ** tab: per-**section** / per-**layer** three-band editor (same LOW/MID/HIGH + wheel pattern as master EQ) via `getSectionLayerEqBandDb` / `setSectionLayerEqBandDb`.
 - **REVERB** tab: per-**section** / per-**layer** **send** slider for the current `uiSelectedSection` and `uiSelectedLayer`, via `getSectionLayerReverbSend` / `setSectionLayerReverb` (room/damp are stored in native table state; expose in UI if needed later).
+- **DIST** uses `BusDriveControl` for the selected section and layer; master uses the same control for project-wide settings. Both menus place VOL immediately before DIST.
 
 ### Mapping notes (EQ dB vs SunVox)
 

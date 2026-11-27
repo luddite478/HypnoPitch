@@ -1,8 +1,74 @@
 # SunVox Library Source Modifications
 
 **Original Version:** 2.1.2b  
-**Purpose:** Add seamless pattern looping, pattern loop counting, sequencing, and independent microphone monitoring  
-**Date Modified:** October 10-15, 2025; January 12, 2026; April 22, 2026
+**Purpose:** Add seamless pattern looping, pattern loop counting, sequencing, microphone monitoring, and host recording/edit hooks
+
+**Date Modified:** October 10-15, 2025; January 12, 2026; April 22, 2026; November 8-12, 2026
+
+**Maintenance rule:** Every library-source change must update this file in the
+same change. Record its purpose, affected files/APIs, behavior and locking
+contracts, rebuild requirements, and actual verification. Application wrapper,
+capture and processing-model changes belong in the application documentation.
+Older dated sections describe their own implementation stage, not guarantees
+about every later modification.
+
+## Rapid section navigation hardening (November 12, 2026)
+
+- `sunvox_engine.h`, `sunvox_engine.cpp`, `sunvox_engine_audio_callback.cpp`,
+  `sunvox_lib.cpp`: `sv_set_position_and_trigger` retains the latest host
+  position/pattern until older queued transport commands are consumed. The render loop then
+  reasserts that target and schedules its first row. Multiple seeks before a
+  callback coalesce; an old queued PLAY cannot redirect the last request.
+  `sv_set_position_and_start` also records desired running state, so a queued
+  STOP or completed Song cannot suppress a newer running seek. `sv_stop_async`
+  records a coalesced Stop (-2 in the pending-position field); the renderer
+  handles STOP and ALL_NOTES_OFF without cleaning shared effect buffers. It
+  avoids the stock Stop's unsynchronized playing-flag wait, reproduced under
+  ThreadSanitizer. Plain position/rewind cancels a seek but retains pending Stop;
+  `sv_set_position_and_trigger` also retains pending Stop, while an explicit
+  running seek replaces it. All three host requests require the slot lock.
+  `sv_get_render_line`
+  reports the accepted target while its first row is pending. The fields are
+  engine runtime state (pending line, pattern and desired play), not
+  project/undo/FFI data. `sunvox.h` declares/imports the new host APIs.
+- `sunvox.h`, `sunvox_lib.cpp`: added `sv_set_module_ctl_value_now`, with the
+  same scaling/clamping and module controller handler as the queued setter.
+  Caller must hold `sv_lock_slot`; it changes controls directly and does not
+  fill the bounded live-event ring. Application mixer configuration uses it
+  under render exclusion so rapid seeks cannot leave a backlog of old section
+  settings. It is a control-thread API, not a general real-time setter for
+  arbitrary modules whose controller handlers may allocate.
+- Native application changes (all-pattern voice retirement, unified Loop/Song
+  seek, coherent render-cursor polling and fade cancellation) are documented in
+  the app's native synchronization/current-status docs.
+- Rebuild required: engine struct layout and exported API changed. Rebuild the
+  complete host archive and iOS device/Android arm64-v8a/x86_64 libraries; a normal
+  Flutter build does not compile these sources. All these engine rebuilds have
+  completed. The real-engine mic regression and section navigation stress pass;
+  the full stress suite passes with AddressSanitizer and ThreadSanitizer, and the
+  mic regression with AddressSanitizer. Immediate/queued controllers match across
+  Amplifier, EQ, Distortion, Delay and Reverb. Existing native publication/live
+  voice/restore, render-lock, bus audio and playback restoration checks pass.
+  See the app [review](../../docs/features/section_navigation_stability.md) for
+  final app build/deployment evidence and remaining device timing/listening limits.
+
+---
+
+## Delay buffer reservation (November 12, 2026)
+
+Affected file: `lib_sunvox/psynth/psynths_delay.cpp`. HypnoPitch's six
+tempo-synced Delay modules use at most 2000 ms. `PS_CMD_INIT` now allocates a
+two-second stereo ring for every Delay module. This prevents the first live
+increase in time/BPM division from calling `smem_resize2()` in
+`PS_CMD_RENDER_REPLACE`, provided the host keeps Delay Unit in milliseconds,
+multiplier at one, and delay L/R at or below 2000. Controller writes still
+require the host's SunVox render exclusion. This is a source and binary change:
+rebuild the vendored iOS/Android engine libraries before device testing.
+
+Verification completed: source inspection, iOS ARM64 device archive rebuild,
+Android arm64-v8a and x86_64 shared-library rebuild, and successful iOS and
+Android release app builds. Callback allocation measurement and device audio
+listening remain pending.
 
 ---
 
@@ -25,6 +91,8 @@ This document lists **only the modifications made to the original SunVox library
 12. **Added dual-pass rendering system** - Independent monitoring and recording control (Jan 12, 2026)
 13. **Added render flags system** - `PSYNTH_RENDER_FLAG_MONITORING` and `PSYNTH_RENDER_FLAG_RECORDING` (Jan 12, 2026)
 14. **Added comprehensive logging** - Debug logging throughout audio pipeline (Jan 12, 2026)
+15. **Added microphone-to-cell render hooks and voice ownership tracking** (Nov 8, 2026; details below)
+16. **Added nonblocking edit, render-position, pattern-capacity and sampler-idle APIs** (Nov 8, 2026)
 
 **Bug Fixes:**
 - Fixed `sv_play()` to preserve `single_pattern_play` state (Oct 14)
@@ -33,6 +101,243 @@ This document lists **only the modifications made to the original SunVox library
 - Fixed loop counter preservation during pattern resize (Oct 22)
 - Fixed iOS build script for ARM64 device-only builds (Jan 12, 2026)
 - Added Android linker flag in `lib_sundog/sundog_makefile.inc` for 16 KB page-size compatible `.so` builds (Apr 22, 2026)
+- Protected custom transport setters; fixed retained-capacity resizing and the sequence-end negative pattern lookup (Nov 8, 2026)
+
+---
+
+## Live pitch and source-position reads (November 12, 2026)
+
+Affected files: `lib_sunvox/sunvox_engine.h`,
+`lib_sunvox/sunvox_engine_audio_callback.cpp`,
+`lib_sunvox/psynth/psynths_sampler.{h,cpp}`, and
+`sunvox_lib/{headers/sunvox.h,main/sunvox_lib.cpp}`.
+The weak `hypnopitch_cell_pitch(pattern,track,line,module)` hook returns pitch
+in SunVox units, or INT_MAX for no target. Internal pattern state caches the
+last host target. Changes send `PS_CMD_SET_FREQ` to the existing voice ID and
+update retained event/current/target pitch so future ticks cannot restore the
+old value. Cursor, envelope and velocity are retained; Sampler speed/duration
+change normally. This uses the same render-excluded ownership contract as live
+volume. Deletion/overwrite still takes precedence. Hosts omitting the hook keep
+their existing behavior.
+
+Sampler voices also retain the originating line. The new
+`sv_sampler_voice_position(slot,module,pattern,track,line)` returns the actual
+source frame of a sustained pattern voice, or -1. Negative filters are wildcards;
+virtual previews/released tails are excluded. Forward-loop positions are
+normalized at the buffer boundary. The caller must exclude rendering/sample
+replacement. The app uses a nonblocking ownership/slot try-lock snapshot and
+returns -2 when busy, preserving accepted UI cursors. No public saved-state
+layout changes; internal structs and new API require complete engine rebuilds
+on iOS and both Android ABIs. Complete iOS arm64/Android arm64-v8a/x86_64 rebuilds
+pass. Production host rendering verifies exact retained source cursor progression
+at 2x/0.5x/1x, shared-Sampler isolation, inherited/explicit pitch, restored state,
+wrap/end, current Song anchors, excluded preview voices and nonblocking busy
+queries. The application handoff records 63 focused Flutter checks and deployment.
+
+## Live recording volume (November 12, 2026)
+
+Affected files: `lib_sunvox/sunvox_engine.h` and
+`lib_sunvox/sunvox_engine_audio_callback.cpp`. The optional weak host hook
+`hypnopitch_cell_velocity(pattern, track, line, module)` returns a running
+voice's desired velocity (0..256), or -1 when it has no host target. Pattern
+state caches the last host value at note-on. The existing bounded render
+observer sends `PS_CMD_SET_VELOCITY` to the originating voice ID only when the
+host value changes, updating its retained velocity too. It keeps sample
+position, pitch and envelopes and uses Sampler's existing velocity smoothing.
+Zero remains a live silent voice and can be raised again without note-on.
+Deletion/overwrite retirement takes precedence over volume updates. Virtual
+preview voices bypass this observer. Hosts without the hook retain behavior.
+
+The host resolves cell/sample inheritance and the current section anchor for
+a continuous Song Sub-tracks voice. Hook reads run under SunVox render exclusion;
+canonical table/bank writes hold that same exclusion through pattern sync.
+The host hook adds no file IO, allocation, native control lock or blocking wait;
+velocity commands use SunVox's existing event queue and its existing capacity
+growth policy, rather than a new audio resource or worker.
+Mute/solo's separate 5 ms gate remains independent. This changes internal
+pattern-state layout, not public FFI prefixes or saved project format. Rebuild
+the complete iOS archive and both Android ABIs before building apps.
+
+Verification: the real production table/bank/wrapper render harness covers
+normal and Sub-tracks voices, shared-slot isolation, half-volume attenuation,
+zero and zero-start recovery, inherited sample gain, state restoration, Loop
+wraps and current Song-anchor resolution. Existing publication/restore and
+mute/solo render regressions pass. All 32 focused Flutter volume/microphone tests
+pass. Complete iOS arm64 device and Android arm64-v8a/x86_64 engine libraries were
+rebuilt and published to the app's linked paths; a signed iOS app build passes.
+Device deployment and listening are recorded separately in the app handoff.
+
+## Live voice mute/solo (November 10, 2026)
+
+Affected file: `lib_sunvox/psynth/psynths_sampler.cpp`. Adds the optional host
+hook `hypnopitch_cell_is_audible(pattern, track)` (weak import on Apple, weak
+symbol elsewhere). Each Sampler voice remembers its originating pattern/track
+at note-on. Its final voice output ramps linearly to the host's target gain over
+5 ms; changing direction starts a new ramp from the current gain. New muted
+voices start silent. Sample position and envelopes continue while muted, so
+unmute resumes the current position without a new note or a loop boundary.
+Voices sharing a Sampler can have independent gains. Preview/virtual-pattern
+notes bypass the gate; hosts without the hook retain unity gain.
+
+The hook runs under existing render exclusion, without allocation, waiting or
+IO. Host audibility writes must acquire the same slot lock; the callback must
+not acquire the host's control mutex. No public struct or saved format changes.
+Muted notes must remain in the host's patterns, and mute must not be treated as
+deletion by the separate sustain hook. Rebuild the iOS static archive and both
+supported Android shared libraries (`arm64-v8a`, `x86_64`) before app builds.
+
+Verification: the production table/wrapper host-render regression checks layer
+and column mute/solo, shared sample isolation, ordinary and Sub-tracks voices,
+muted note-on, exact 240-frame ramps at 48 kHz, reversing an unfinished ramp,
+and in-position unmute. Existing delete-playing-cell audio and prepared mic
+publication/restore tests also pass. Live-device listening remains separate.
+
+## Microphone-to-cell recording and prepared edits (November 8, 2026)
+
+Scope: the library-source diff from application commit `2597e693bc5df` to the
+current `microphone` working tree. Some boundary/transport fixes are already in
+the branch history; subsequent safety changes remain uncommitted. This section
+describes current source, not a claim that the microphone feature is merge-ready.
+
+### Render integration
+
+Affected files:
+
+- `lib_sunvox/sunvox_engine_audio_callback.cpp`
+- `lib_sunvox/sunvox_engine.h`
+
+The engine exposes optional weak host hooks:
+
+| Hook | Purpose |
+| --- | --- |
+| `hypnopitch_mic_loop_boundary(frame_offset)` | Report the exact in-buffer Loop boundary. Compiled for iOS/Android. |
+| `hypnopitch_mic_pattern_boundary(frame_offset, pattern, next_pattern)` | Report section/repeat transitions for Song capture. Compiled for iOS/Android. |
+| `hypnopitch_mic_pass_boundary(frame_offset, pattern, next_pattern, next_repeat)` | Report each completed repeat after the engine chooses the next section/repeat, including Loop mode wraps. The host may append a bounded marker without allocation or waiting. |
+| `hypnopitch_cell_should_trigger(pattern, track, line, loop, frame_offset)` | Let the host suppress a cell command during column overwrite or later repeats of a one-shot Song take. |
+| `hypnopitch_mic_overwrite_column()` | Identify the recording column so existing voices/effects on that track can be retired. |
+| `hypnopitch_cell_should_sustain(pattern, track, line, module)` | Let the host retire a voice whose originating cell/sample disappeared or changed. |
+
+`sunvox_pattern_state` now retains each track's originating pattern and local
+row. This is internal voice ownership, not a saved project-format change. The
+render observer sends zero velocity through Sampler's existing smoothing and
+then note-off to the affected voice ID. It does not mute the entire sampler;
+another column using the same sample can continue sounding. It also clears that
+track's effects so an overwritten track cannot retrigger through retained effects.
+Hosts that omit the optional hooks do not receive this app-specific filtering.
+
+The November 9 Sub-tracks hook change affects
+`lib_sunvox/sunvox_engine_audio_callback.cpp`. It calls the weak host hook at
+the selected next repeat's exact callback frame, before the existing pattern
+boundary callback. It runs under SunVox render exclusion, so the host may only
+write to its preallocated marker spool; no file IO, allocation, or blocking
+lock belongs in the hook. Rebuild the iOS engine archive and every Android ABI
+after this source change. The host pass-planning and native publication tests
+pass. On November 9, `MAKE_IOS_DEVICE` rebuilt the ARM64 device archive and
+`MAKE_ANDROID` rebuilt all four Android ABIs; the weak hook symbol is present in
+the linked iOS archive and Android shared libraries. Device handoff and audible
+cross-section continuity testing remain pending. `MAKE_IOS_DEVICE` now copies
+its device archive to `ios/libsunvox.a`, the path linked by the app. `MAKE_IOS`
+still replaces that path with a simulator archive when building for Simulator.
+
+The same callback now checks the host voice-sustain hook immediately after the
+pass-boundary hook. If an edited section jumps to a nonadjacent source offset,
+or a section has no recorded part for its next repeat, it sends zero velocity
+and note-off at that boundary's render offset. This prevents up to one callback
+of the following section's audio from leaking into a silent repeat. The check
+uses existing pattern/track state, allocates nothing, and runs under SunVox's
+render exclusion. The iOS device archive and all four Android ABI libraries
+were rebuilt again after this change; phone audio verification is still
+outstanding.
+
+At sequence completion, `single_pattern_play` may become `-1`. The boundary code
+now checks for a valid pattern before reading its timeline position and lets the
+existing stop/wrap path handle the end. Informational logging is disabled by
+default in this render translation unit (`NATIVE_LOG_LEVEL=1` unless supplied).
+
+The app's optional finish-only Loop Overdub uses the existing loop-boundary hook
+to publish a prepared column mix at the exact restart. The hook executes under
+the engine sound mutex; the host attempts native ownership without waiting, uses
+the recursive render guard, and copies prepared metadata/cells/events only.
+Contention defers publication to a later boundary. Capture, decoding, mixing and
+file IO remain outside the library and render callback. This host use adds no
+engine source change or export and needs no additional engine rebuild beyond the
+current hook-enabled libraries. Normal Overwrite publication remains unchanged.
+
+### Edit and transport APIs
+
+Affected files:
+
+- `sunvox_lib/main/sunvox_lib.cpp`
+- `sunvox_lib/headers/sunvox.h` (static declarations and dynamic-loader entries)
+
+| API | Contract and reason |
+| --- | --- |
+| `sv_try_lock_slot(slot)` | Returns `0` when the existing sound mutex is acquired, `-1` when busy/unavailable. No waiting/spinning; unlock only on success. Rejects `ONE_THREAD`, which bypasses normal slot exclusion. Audio publication can defer instead of waiting for a control edit. |
+| `sv_get_render_line(slot)` | Reads the engine cursor while the caller owns the slot lock. The normal UI line getter uses latency-adjusted history and must not determine a structural edit's exact cursor. |
+| `sv_get_pattern_capacity_lines(slot, pattern)` | Reads retained row storage while locked. Capacity is distinct from visible length; prepared undo can establish that a resize will not allocate during commit. |
+| `sv_set_position_and_trigger(slot, line)` | Caller holds the slot lock. Selects the destination and schedules its row for evaluation on the next render while playback remains active. Used when the playing section is removed, so the destination's first step is actually triggered. Does not send global note-off or clean effect tails. |
+| `sv_sampler_has_active_voices(slot, module)` | Caller holds the slot lock and serializes sample replacement. Returns `1` active, `0` idle, `-1` invalid. Preparation must not overwrite an apparently unused sampler that still has sounding voices. |
+
+Custom setters `sv_set_pattern_loop()`, `sv_set_pattern_loop_count()`,
+`sv_set_pattern_sequence()`, `sv_set_pattern_current_loop()` and
+`sv_set_position()` now acquire the recursive slot lock internally. Callers may
+already own it. The diagnostic `g_sv_locked[]` counters are static atomics;
+increment happens after acquisition and decrement before release. These counters
+are diagnostics, not thread ownership checks and not a replacement for locking.
+
+`sv_set_pattern_size()` now compares requested dimensions against visible
+`channels`/`lines`, not only allocated capacity, and propagates a line-resize
+failure. Previously shrinking 16 rows to 15 retained capacity 16; restoring 16
+then skipped the setter and incorrectly left the pattern at 15 visible rows.
+Preparation may grow storage before a commit; this API does not itself make
+allocation or sorting realtime-safe.
+
+### Sampler activity query
+
+Affected files:
+
+- `lib_sunvox/psynth/psynths_sampler.cpp`
+- `lib_sunvox/psynth/psynths_sampler.h`
+
+Added `sampler_has_active_voices()`, exposed through the library API above. It
+reads existing channel `GEN_CHANNEL_FLAG_PLAYING` flags under the caller's render
+exclusion. It does not change Sampler DSP, envelopes or sample data. Application
+undo uses it before preparing missing audio in a logically empty resource slot.
+
+### Integration and rebuild requirements
+
+- `sunvox_pattern_state` has changed internal layout. Rebuild all engine objects;
+  do not mix old objects/archives with these headers.
+- Rebuild every shipped Android ABI and the iPhone archive. The new exported APIs
+  are required by the current wrapper; an old prebuilt library is insufficient.
+  Android must leave `SV_INIT_FLAG_ONE_THREAD` disabled for slot locking to work.
+- This fork's dynamic loader now expects the added exports. A vanilla upstream
+  library is not a compatible replacement for the current application binary.
+- Capture, WAV publication, model inference, route selection and duration policy
+  remain in application code. Note 61 and exact-rate sample loading are applied
+  by the app-side timing helper using existing sampler parameter APIs.
+- The current implementation is not globally lock-free. Render-hook reads rely
+  on the sound mutex; host canonical writes need matching exclusion and resource
+  lifetime protection. See [the native state contract](../../docs/native_state_sync_pattern.md).
+
+### Verification and current limits
+
+- Rebuilt the macOS arm64 host archive, Android arm64/x86_64 shared libraries and
+  iPhone arm64 archive. Verified the five added API exports in the Android library.
+  Old local mobile binaries were backed up before replacement.
+- Host regressions exercise real SunVox rendering for column overwrite,
+  selective voice deletion, note-61/exact-rate playback, recursive/nonblocking
+  locks, prepared publication and coherent table/bank/event restoration.
+- Extended native integration passes ASan/UBSan and ThreadSanitizer, including
+  delayed cold preparation with continuous backing, retained voices during
+  resize, step-clock preservation, Song repeats, section removal/recreation and
+  failed/discarded preparation. The linked engine archive itself is not
+  sanitizer-instrumented; these runs do not establish engine-wide race freedom.
+- Timing evidence and validation limits are consolidated in the
+  [microphone handoff](../../docs/features/microphone_recording_status.md).
+  Built-in Android routing and long-take regressions were checked at the app
+  level. Full-load phone callback budgets and hardware interruption/route
+  recovery remain incomplete; the handoff also records deferred application bugs.
 
 ---
 
@@ -433,7 +738,8 @@ if( pnum >= 0 )
 
 ## Backward Compatibility
 
-- ✅ All modifications are **additive** (no existing functionality changed)
+- Earlier API additions extend the library; later dated sections also document
+  behavior fixes, locking changes and internal layout changes.
 - ✅ Patterns without `NO_NOTES_OFF` flag behave exactly as before
 - ✅ `sv_set_pattern_loop(-1)` returns to normal SunVox behavior
 - ✅ Classic mode (non-supertracks) completely unchanged

@@ -30,9 +30,25 @@ IN THE SOFTWARE.
 #include "sunvox_engine.h"
 
 // ===== REHORSED MODIFICATION: Use unified logging system =====
+#ifndef NATIVE_LOG_LEVEL
+#define NATIVE_LOG_LEVEL 1 // No informational logging in the realtime render path.
+#endif
 #include "../../../log.h"
 #undef LOG_TAG
 #define LOG_TAG "SUNVOX_ENGINE"
+#if defined(OS_IOS) || defined(OS_ANDROID)
+// Optional host observer; normal hosts need not supply this symbol.
+extern "C" void hypnopitch_mic_loop_boundary(int frame_offset) __attribute__((weak));
+extern "C" void hypnopitch_mic_pattern_boundary(int frame_offset, int pattern, int next_pattern) __attribute__((weak));
+extern "C" void hypnopitch_mic_pass_boundary(int frame_offset, int pattern, int next_pattern, int next_repeat) __attribute__((weak));
+#endif
+extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, int loop, int frame_offset) __attribute__((weak));
+extern "C" int hypnopitch_mic_overwrite_column(void) __attribute__((weak));
+extern "C" int hypnopitch_cell_should_sustain(int pattern, int track, int line, int module) __attribute__((weak));
+// 0..256 velocity for the originating voice, or -1 when the host has no target.
+extern "C" int hypnopitch_cell_velocity(int pattern, int track, int line, int module) __attribute__((weak));
+// SunVox pitch units; INT_MAX means no host target.
+extern "C" int hypnopitch_cell_pitch(int pattern, int track, int line, int module) __attribute__((weak));
 // ===== END MODIFICATION =====
 void sunvox_send_user_command( sunvox_user_cmd* cmd, sunvox_engine* s ) 
 {
@@ -560,6 +576,17 @@ static void sunvox_handle_command(
 		module_evt.note.pitch = eff->evt_pitch;
 		psynth_add_event( mod_num, &module_evt, net );
 		state->track_module[ track_num ] = mod_num;
+                if( pat_num != SUNVOX_VIRTUAL_PATTERN )
+                {
+                    state->track_origin_pattern[track_num] = pat_num;
+                    state->track_origin_line[track_num] = s->line_counter - pat_info->x;
+                    state->track_host_velocity[track_num] = hypnopitch_cell_velocity
+                        ? hypnopitch_cell_velocity(pat_num, track_num,
+                            state->track_origin_line[track_num], mod_num) : -1;
+                    state->track_host_pitch[track_num] = hypnopitch_cell_pitch
+                        ? hypnopitch_cell_pitch(pat_num, track_num,
+                            state->track_origin_line[track_num], mod_num) : 0x7fffffff;
+                }
 		state->track_status |= track_bit;
 		pat_info->track_status |= track_bit;
 		eff->vib_phase = 0;
@@ -1629,6 +1656,86 @@ static bool sunvox_render_piece_of_sound_level2(
     int frames = rdata->frames;
     int channels = rdata->channels;
     psynth_reset_events( s->net );
+    // Stop only voices owned by the recording column, including tails started
+    // before live REC. Module-wide mute would silence shared samples elsewhere.
+    const int overwrite_track = hypnopitch_mic_overwrite_column ? hypnopitch_mic_overwrite_column() : -1;
+    if( (overwrite_track >= 0 && overwrite_track < MAX_PATTERN_TRACKS) ||
+        hypnopitch_cell_should_sustain || hypnopitch_cell_velocity || hypnopitch_cell_pitch )
+    {
+        for( int state_index = 0; state_index < s->pat_state_size; ++state_index )
+        {
+            sunvox_pattern_state* state = &s->pat_state[state_index];
+            for( int track = 0; track < MAX_PATTERN_TRACKS; ++track )
+            {
+            const uint32_t bit = 1u << track;
+            const bool overwriting = track == overwrite_track;
+            if( overwriting ) sunvox_reset_track_effect(&state->effects[track]);
+            if( !(state->track_status & bit) ) continue;
+            const int mod = state->track_module[track];
+            const bool deleted = hypnopitch_cell_should_sustain &&
+                !hypnopitch_cell_should_sustain(state->track_origin_pattern[track], track,
+                    state->track_origin_line[track], mod);
+            if( !overwriting && !deleted )
+            {
+                const int velocity = hypnopitch_cell_velocity
+                    ? hypnopitch_cell_velocity(state->track_origin_pattern[track], track,
+                        state->track_origin_line[track], mod) : -1;
+                if( velocity >= 0 && velocity <= 256 &&
+                    velocity != state->track_host_velocity[track] &&
+                    (unsigned)mod < s->net->mods_num )
+                {
+                    state->track_host_velocity[track] = velocity;
+                    state->effects[track].cur_vel = velocity;
+                    psynth_event volume;
+                    smem_clear_struct(volume);
+                    volume.command = PS_CMD_SET_VELOCITY;
+                    volume.id = (state_index << 16) | track;
+                    volume.offset = 0;
+                    volume.note.velocity = velocity;
+                    psynth_add_event(mod, &volume, s->net);
+                }
+                const int pitch = hypnopitch_cell_pitch
+                    ? hypnopitch_cell_pitch(state->track_origin_pattern[track], track,
+                        state->track_origin_line[track], mod) : 0x7fffffff;
+                if( pitch != 0x7fffffff && pitch != state->track_host_pitch[track] &&
+                    (unsigned)mod < s->net->mods_num )
+                {
+                    state->track_host_pitch[track] = pitch;
+                    sunvox_track_eff* eff = &state->effects[track];
+                    eff->cur_pitch = eff->evt_pitch = eff->target_pitch = pitch;
+                    eff->flags &= ~EFF_FLAG_PITCH_CHANGED;
+                    psynth_event change;
+                    smem_clear_struct(change);
+                    change.command = PS_CMD_SET_FREQ;
+                    change.id = (state_index << 16) | track;
+                    change.note.pitch = pitch;
+                    change.note.velocity = eff->cur_vel;
+                    psynth_add_event(mod, &change, s->net);
+                }
+                continue;
+            }
+            sunvox_reset_track_effect(&state->effects[track]);
+            if( (unsigned)mod < s->net->mods_num )
+            {
+                psynth_event off;
+                smem_clear_struct(off);
+                off.command = PS_CMD_NOTE_OFF;
+                off.id = (state_index << 16) | track;
+                off.offset = 0;
+                // NOTE_OFF alone can leave a long instrument release. Zero
+                // this voice's velocity through Sampler's normal smoothing,
+                // then release it; other tracks in the same module survive.
+                off.command = PS_CMD_SET_VELOCITY;
+                off.note.velocity = 0;
+                psynth_add_event(mod, &off, s->net);
+                off.command = PS_CMD_NOTE_OFF;
+                off.note.velocity = 256;
+                psynth_add_event(mod, &off, s->net);
+            }
+            state->track_status &= ~bit;
+            }
+        }
+    }
     int f_off = SUNVOX_VF_BUF_SRATE * f_current_buffer;
     int ptr2_step = ( freq << 8 ) / SUNVOX_VF_BUF_SRATE;
     int f_prev_size = s->f_buffer_size[ f_current_buffer ];
@@ -2245,6 +2352,37 @@ static bool sunvox_render_piece_of_sound_level2(
 	    sring_buf_read_unlock( s->user_commands );
 	}
 	if( jump_to_start_of_main_loop ) continue; 
+        if( s->host_position_pending == -2 )
+        {
+            s->host_position_pending = -1;
+            s->host_play_pending = false;
+            sunvox_note stop;
+            smem_clear_struct( stop );
+            stop.note = NOTECMD_STOP;
+            sunvox_handle_command( ptr, &stop, s->net, SUNVOX_VIRTUAL_PATTERN, 0, s );
+            stop.note = NOTECMD_ALL_NOTES_OFF;
+            sunvox_handle_command( ptr, &stop, s->net, SUNVOX_VIRTUAL_PATTERN, 0, s );
+        }
+        if( s->host_position_pending >= 0 && ( s->playing || s->host_play_pending ) )
+        {
+            const int line = s->host_position_pending;
+            const int pattern = s->host_pattern_pending;
+            if( !s->playing )
+            {
+                sunvox_note play;
+                smem_clear_struct( play );
+                play.note = NOTECMD_PLAY;
+                play.ctl_val = pattern + 1;
+                sunvox_handle_command( ptr, &play, s->net, SUNVOX_VIRTUAL_PATTERN, 0, s );
+            }
+            sunvox_set_position( line, s );
+            s->single_pattern_play = pattern;
+            s->next_single_pattern_play = -1;
+            s->line_counter--;
+            s->tick_counter = PSYNTH_TICK_SIZE( s->net->sampling_freq, s->bpm );
+            s->speed_counter = s->speed - 1;
+            s->jump_request = false;
+        }
 	if( s->psynth_events )
 	{
 	    for( uint i = 0; i < s->psynth_events_count; i++ )
@@ -2308,6 +2446,10 @@ static bool sunvox_render_piece_of_sound_level2(
 			    
 			    if( new_line_counter >= s->pats_info[ pnum ].x + s->pats[ pnum ]->lines )
 			    {
+#if defined(OS_IOS) || defined(OS_ANDROID)
+                                if( hypnopitch_mic_loop_boundary )
+                                    hypnopitch_mic_loop_boundary(s->level1_offset + ptr);
+#endif
 				// ===== REHORSED MODIFICATION: Pattern loop counting =====
 				
 				// Check if pattern has a loop limit (0 = infinite)
@@ -2359,7 +2501,58 @@ static bool sunvox_render_piece_of_sound_level2(
 				{
 				    s->single_pattern_play = s->next_single_pattern_play;
 				}
-				new_line_counter = s->pats_info[ s->single_pattern_play ].x;
+#if defined(OS_IOS) || defined(OS_ANDROID)
+                                // One marker per completed repeat, after the engine has
+                                // selected its next section and repeat. The host only
+                                // appends to a bounded lock-free marker spool here.
+                                if( hypnopitch_mic_pass_boundary )
+                                {
+                                    int next_pat = s->single_pattern_play;
+                                    int next_repeat = (unsigned)next_pat < SUNVOX_MAX_PATTERN_LOOP_TRACKING
+                                        ? s->pattern_current_loop[ next_pat ] : 0;
+                                    hypnopitch_mic_pass_boundary(s->level1_offset + ptr, pnum, next_pat, next_repeat);
+                                }
+                                // A Song mic lane can run out of recorded parts at
+                                // this repeat or jump to a nonadjacent source range
+                                // after a section edit. Retire its voice at the exact
+                                // boundary, rather than at the next render callback.
+                                if( hypnopitch_cell_should_sustain )
+                                {
+                                    for( int state_index = 0; state_index < s->pat_state_size; ++state_index )
+                                    {
+                                        sunvox_pattern_state* state = &s->pat_state[state_index];
+                                        for( int track = 0; track < MAX_PATTERN_TRACKS; ++track )
+                                        {
+                                            const uint32_t bit = 1u << track;
+                                            if( !(state->track_status & bit) ) continue;
+                                            const int mod = state->track_module[track];
+                                            if( hypnopitch_cell_should_sustain(state->track_origin_pattern[track], track,
+                                                    state->track_origin_line[track], mod) ) continue;
+                                            sunvox_reset_track_effect(&state->effects[track]);
+                                            if( (unsigned)mod < s->net->mods_num )
+                                            {
+                                                psynth_event off;
+                                                smem_clear_struct(off);
+                                                off.id = (state_index << 16) | track;
+                                                off.offset = ptr;
+                                                off.command = PS_CMD_SET_VELOCITY;
+                                                off.note.velocity = 0;
+                                                psynth_add_event(mod, &off, s->net);
+                                                off.command = PS_CMD_NOTE_OFF;
+                                                off.note.velocity = 256;
+                                                psynth_add_event(mod, &off, s->net);
+                                            }
+                                            state->track_status &= ~bit;
+                                        }
+                                    }
+                                }
+                                if( hypnopitch_mic_pattern_boundary )
+                                    hypnopitch_mic_pattern_boundary(s->level1_offset + ptr, pnum, s->single_pattern_play);
+#endif
+				// At the end of the sequence single_pattern_play can become -1.
+                                // Keep the end position for the timeline's normal stop/wrap path.
+                                if( s->single_pattern_play >= 0 )
+                                    new_line_counter = s->pats_info[ s->single_pattern_play ].x;
 			    }
 			}
 		    }
@@ -2584,7 +2777,10 @@ static bool sunvox_render_piece_of_sound_level2(
 			int pat_ptr = ( s->line_counter - pat_info->x ) * pat->data_xsize;
 			for( int track = 0; track < pat->channels; track++ )
 			{
-			    sunvox_handle_command( ptr, &pat->data[ pat_ptr ], s->net, pat_num, track, s );
+                            const int repeat = (unsigned)pat_num < SUNVOX_MAX_PATTERN_LOOP_TRACKING ? s->pattern_current_loop[pat_num] : 0;
+                            if( !hypnopitch_cell_should_trigger ||
+                                hypnopitch_cell_should_trigger(pat_num, track, s->line_counter - pat_info->x, repeat, s->level1_offset + ptr) )
+			        sunvox_handle_command( ptr, &pat->data[ pat_ptr ], s->net, pat_num, track, s );
 			    pat_ptr++;
 			}
 			if( !s->playing ) break;

@@ -23,6 +23,16 @@ final class Cell extends ffi.Struct {
 
   @ffi.Int32()
   external int is_processing;
+
+  @ffi.Int32()
+  external int play_once;
+
+  @ffi.Int32()
+  external int mic_start_frame;
+  @ffi.Int32()
+  external int mic_pass_count;
+  @ffi.Int32()
+  external int mic_section_frames;
 }
 
 // Native Section structure matching C definition
@@ -41,6 +51,13 @@ final class Layer extends ffi.Struct {
 }
 
 // Native PublicTableState structure for seqlock pattern
+final class NativeBusDriveSettings extends ffi.Struct {
+  @ffi.Float()
+  external double gainDb;
+  @ffi.Float()
+  external double distortion;
+}
+
 final class NativeTableState extends ffi.Struct {
   @ffi.Uint32()
   external int version;
@@ -56,6 +73,7 @@ final class NativeTableState extends ffi.Struct {
   external ffi.Pointer<Cell> table_ptr;
   external ffi.Pointer<Section> sections_ptr;
   external ffi.Pointer<Layer> layers_ptr;
+  external ffi.Pointer<NativeBusDriveSettings> layer_drive_ptr;
 }
 
 /// Data holder for section updates (used for bulk section updates)
@@ -72,6 +90,10 @@ class CellData {
   final double pitch;
   final double pan;
   final bool isProcessing;
+  final bool playOnce;
+  final int micStartFrame;
+  final int micPassCount;
+  final int micSectionFrames;
 
   const CellData({
     required this.sampleSlot,
@@ -79,6 +101,10 @@ class CellData {
     required this.pitch,
     required this.pan,
     required this.isProcessing,
+    this.playOnce = false,
+    this.micStartFrame = 0,
+    this.micPassCount = 0,
+    this.micSectionFrames = 0,
   });
 
   factory CellData.fromPointer(ffi.Pointer<Cell> cellPtr) {
@@ -99,6 +125,10 @@ class CellData {
       pitch: cell.settings.pitch,
       pan: cell.settings.pan,
       isProcessing: cell.is_processing != 0,
+      playOnce: cell.play_once != 0,
+      micStartFrame: cell.mic_start_frame,
+      micPassCount: cell.mic_pass_count,
+      micSectionFrames: cell.mic_section_frames,
     );
   }
 
@@ -113,12 +143,17 @@ class CellData {
         other.volume == volume &&
         other.pitch == pitch &&
         other.pan == pan &&
-        other.isProcessing == isProcessing;
+        other.isProcessing == isProcessing &&
+        other.playOnce == playOnce &&
+        other.micStartFrame == micStartFrame &&
+        other.micPassCount == micPassCount &&
+        other.micSectionFrames == micSectionFrames;
   }
 
   @override
   int get hashCode {
-    return Object.hash(sampleSlot, volume, pitch, pan, isProcessing);
+    return Object.hash(sampleSlot, volume, pitch, pan, isProcessing, playOnce,
+        micStartFrame, micPassCount, micSectionFrames);
   }
 
   @override
@@ -129,7 +164,30 @@ class CellData {
 }
 
 /// FFI bindings for native table functions
+enum SectionResizeAction { addRow, removeRow, doubleContents, halveContents }
+
 class TableBindings {
+  late final int Function(int, int, int, int) resizeSection =
+      NativeLibrary.instance.lookupFunction<
+          ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Uint32),
+          int Function(int, int, int, int)>('table_resize_section');
+  late final int Function() resizeGeneration = NativeLibrary.instance
+      .lookupFunction<ffi.Uint32 Function(), int Function()>(
+          'table_resize_generation');
+  late final void Function() cancelResize = NativeLibrary.instance
+      .lookupFunction<ffi.Void Function(), void Function()>(
+          'table_cancel_resize');
+  late final int Function() stateVersion = NativeLibrary.instance
+      .lookupFunction<ffi.Uint32 Function(), int Function()>(
+          'table_get_version');
+  late final int Function() stateSize = NativeLibrary.instance
+      .lookupFunction<ffi.IntPtr Function(), int Function()>(
+          'table_state_size');
+  late final int Function(ffi.Pointer<NativeTableState>, int) readState =
+      NativeLibrary.instance.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<NativeTableState>, ffi.Int32),
+          int Function(ffi.Pointer<NativeTableState>, int)>('table_read_state');
+
   TableBindings() {
     final lib = NativeLibrary.instance;
 
@@ -146,14 +204,25 @@ class TableBindings {
 
     _tableSetCellPtr = lib.lookup<
         ffi.NativeFunction<
-            ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Float,
-                ffi.Float, ffi.Float, ffi.Int32)>>('table_set_cell');
-    tableSetCell = _tableSetCellPtr
-        .asFunction<void Function(int, int, int, double, double, double, int)>();
+            ffi.Void Function(
+                ffi.Int32,
+                ffi.Int32,
+                ffi.Int32,
+                ffi.Float,
+                ffi.Float,
+                ffi.Float,
+                ffi.Int32,
+                ffi.Int32)>>('table_set_cell_ex');
+    tableSetCell = _tableSetCellPtr.asFunction<
+        void Function(int, int, int, double, double, double, int, int)>();
+    tableSetMicCellMetadata = lib.lookupFunction<
+        ffi.Int32 Function(
+            ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32),
+        int Function(int, int, int, int, int)>('table_set_mic_cell_metadata');
     _tableSetCellSettingsPtr = lib.lookup<
         ffi.NativeFunction<
-            ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float, ffi.Float,
-                ffi.Int32)>>('table_set_cell_settings');
+            ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float,
+                ffi.Float, ffi.Int32)>>('table_set_cell_settings');
     tableSetCellSettings = _tableSetCellSettingsPtr
         .asFunction<void Function(int, int, double, double, double, int)>();
     _tableSetCellSampleSlotPtr = lib.lookup<
@@ -193,15 +262,15 @@ class TableBindings {
     tableBeginEditTransaction =
         _tableBeginEditTransactionPtr.asFunction<void Function()>();
 
-    _tableMarkStepTouchedPtr = lib.lookup<
-        ffi.NativeFunction<ffi.Void Function(ffi.Int32)>>(
+    _tableMarkStepTouchedPtr =
+        lib.lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int32)>>(
       'table_mark_step_touched',
     );
     tableMarkStepTouched =
         _tableMarkStepTouchedPtr.asFunction<void Function(int)>();
 
-    _tableEndEditTransactionPtr = lib.lookup<
-        ffi.NativeFunction<ffi.Void Function(ffi.Int32)>>(
+    _tableEndEditTransactionPtr =
+        lib.lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int32)>>(
       'table_end_edit_transaction',
     );
     tableEndEditTransaction =
@@ -292,6 +361,12 @@ class TableBindings {
                 ffi.Int32, ffi.Int32, ffi.Int32)>>('table_reorder_section');
     tableReorderSection =
         _tableReorderSectionPtr!.asFunction<void Function(int, int, int)>();
+    _tablePasteSectionPtr = lib.lookup<
+        ffi.NativeFunction<
+            ffi.Int32 Function(
+                ffi.Int32, ffi.Int32, ffi.Int32)>>('table_paste_section');
+    tablePasteSection =
+        _tablePasteSectionPtr.asFunction<int Function(int, int, int)>();
     // New single setters for batch updates
     _tableSetSectionPtr = lib.lookup<
         ffi.NativeFunction<
@@ -368,14 +443,16 @@ class TableBindings {
   late final ffi.Pointer<
       ffi.NativeFunction<
           ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Float,
-              ffi.Float, ffi.Float, ffi.Int32)>> _tableSetCellPtr;
-  late final void Function(int, int, int, double, double, double, int) tableSetCell;
+              ffi.Float, ffi.Float, ffi.Int32, ffi.Int32)>> _tableSetCellPtr;
+  late final void Function(int, int, int, double, double, double, int, int)
+      tableSetCell;
+  late final int Function(int, int, int, int, int) tableSetMicCellMetadata;
   late final ffi.Pointer<
-          ffi.NativeFunction<
-              ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float,
-                  ffi.Float, ffi.Int32)>>
-      _tableSetCellSettingsPtr;
-  late final void Function(int, int, double, double, double, int) tableSetCellSettings;
+      ffi.NativeFunction<
+          ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Float, ffi.Float,
+              ffi.Float, ffi.Int32)>> _tableSetCellSettingsPtr;
+  late final void Function(int, int, double, double, double, int)
+      tableSetCellSettings;
   late final ffi.Pointer<
           ffi.NativeFunction<
               ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32)>>
@@ -483,6 +560,11 @@ class TableBindings {
       _tableReorderSectionPtr;
   void Function(int, int, int)?
       tableReorderSection; // (fromIndex, toIndex, undo)
+  late final ffi.Pointer<
+          ffi
+          .NativeFunction<ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32)>>
+      _tablePasteSectionPtr;
+  late final int Function(int, int, int) tablePasteSection;
   // Single setters for batch updates
   late final ffi.Pointer<
           ffi.NativeFunction<

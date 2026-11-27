@@ -195,6 +195,8 @@ int sv_audio_callback2( void* buf, int frames, int latency, uint32_t out_time, i
 int sv_open_slot( int slot ) SUNVOX_FN_ATTR;
 int sv_close_slot( int slot ) SUNVOX_FN_ATTR;
 int sv_lock_slot( int slot ) SUNVOX_FN_ATTR;
+// Host extension: 0 = acquired, -1 = busy/unavailable; pair success with unlock.
+int sv_try_lock_slot( int slot ) SUNVOX_FN_ATTR;
 int sv_unlock_slot( int slot ) SUNVOX_FN_ATTR;
 
 /*
@@ -362,6 +364,16 @@ int sv_send_event( int slot, int track_num, int note, int vel, int module, int c
 */
 int sv_get_current_line( int slot ) SUNVOX_FN_ATTR; /* Get current line number */
 int sv_get_current_line2( int slot ) SUNVOX_FN_ATTR; /* Get current line number in fixed point format 27.5 */
+/* Host edit view: exact render cursor. Caller holds sv_lock_slot(). */
+int sv_get_render_line( int slot ) SUNVOX_FN_ATTR;
+/* Host structural edit: trigger destination row next render; caller holds slot lock. */
+int sv_set_position_and_trigger( int slot, int line_num ) SUNVOX_FN_ATTR;
+/* Running host seek. Coalesces behind pending transport commands and starts if
+   stopped; caller holds slot lock. Does not stop/clean an already running engine. */
+int sv_set_position_and_start( int slot, int line_num ) SUNVOX_FN_ATTR;
+/* Nonblocking host Stop. Caller holds slot lock; latest Stop/running seek wins.
+   Releases voices without cleaning shared effects on the next render. */
+int sv_stop_async( int slot ) SUNVOX_FN_ATTR;
 int sv_get_current_signal_level( int slot, int channel ) SUNVOX_FN_ATTR; /* From 0 to 255 */
 
 /*
@@ -429,6 +441,11 @@ int sv_load_module_from_memory( int slot, void* data, uint32_t data_size, int x,
 int sv_sampler_load( int slot, int mod_num, const char* file_name, int sample_slot ) SUNVOX_FN_ATTR;
 int sv_sampler_load_from_memory( int slot, int mod_num, void* data, uint32_t data_size, int sample_slot ) SUNVOX_FN_ATTR;
 int sv_sampler_par( int slot, int mod_num, int sample_slot, int par, int par_val, int set ) SUNVOX_FN_ATTR;
+/* Host preparation: 1=active, 0=idle, -1=invalid. Caller holds slot lock. */
+int sv_sampler_has_active_voices( int slot, int mod_num ) SUNVOX_FN_ATTR;
+// Caller excludes rendering. Source frame of a sustained pattern voice, or -1.
+// Negative pattern/track/line filters are wildcards; previews are excluded.
+int sv_sampler_voice_position( int slot, int mod_num, int pattern, int track, int line ) SUNVOX_FN_ATTR;
 
 /*
    sv_metamodule_load() - load a file into the MetaModule; supported file formats: sunvox, mod, xm, midi;
@@ -573,6 +590,9 @@ int sv_get_module_ctl_value( int slot, int mod_num, int ctl_num, int scaled ) SU
    sv_set_module_ctl_value() - send the value to the specified module controller; (sv_send_event() will be used internally)
 */
 int sv_set_module_ctl_value( int slot, int mod_num, int ctl_num, int val, int scaled ) SUNVOX_FN_ATTR;
+/* Immediate control-side configuration; caller holds sv_lock_slot(). Same value
+   conversion as sv_set_module_ctl_value(), without its live-event queue. */
+int sv_set_module_ctl_value_now( int slot, int mod_num, int ctl_num, int val, int scaled ) SUNVOX_FN_ATTR;
 
 /*
 */
@@ -715,6 +735,8 @@ int sv_set_pattern_xy( int slot, int pat_num, int x, int y ) SUNVOX_FN_ATTR; /* 
 */
 int sv_get_pattern_tracks( int slot, int pat_num ) SUNVOX_FN_ATTR;
 int sv_get_pattern_lines( int slot, int pat_num ) SUNVOX_FN_ATTR;
+/* Retained storage, independent of visible length. Caller holds sv_lock_slot(). */
+int sv_get_pattern_capacity_lines( int slot, int pat_num ) SUNVOX_FN_ATTR;
 
 /*
 */
@@ -816,6 +838,7 @@ typedef int (SUNVOX_FN_ATTR *tsv_audio_callback2)( void* buf, int frames, int la
 typedef int (SUNVOX_FN_ATTR *tsv_open_slot)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_close_slot)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_lock_slot)( int slot );
+typedef int (SUNVOX_FN_ATTR *tsv_try_lock_slot)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_unlock_slot)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_init)( const char* config, int freq, int channels, uint32_t flags );
 typedef int (SUNVOX_FN_ATTR *tsv_deinit)( void );
@@ -840,6 +863,12 @@ typedef int (SUNVOX_FN_ATTR *tsv_set_event_t)( int slot, int set, int t );
 typedef int (SUNVOX_FN_ATTR *tsv_send_event)( int slot, int track_num, int note, int vel, int module, int ctl, int ctl_val );
 typedef int (SUNVOX_FN_ATTR *tsv_get_current_line)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_get_current_line2)( int slot );
+typedef int (SUNVOX_FN_ATTR *tsv_get_render_line)( int slot );
+typedef int (SUNVOX_FN_ATTR *tsv_sampler_has_active_voices)( int slot, int mod_num );
+typedef int (SUNVOX_FN_ATTR *tsv_sampler_voice_position)( int slot, int mod_num, int pattern, int track, int line );
+typedef int (SUNVOX_FN_ATTR *tsv_set_position_and_trigger)( int slot, int line_num );
+typedef int (SUNVOX_FN_ATTR *tsv_set_position_and_start)( int slot, int line_num );
+typedef int (SUNVOX_FN_ATTR *tsv_stop_async)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_get_current_signal_level)( int slot, int channel );
 typedef const char* (SUNVOX_FN_ATTR *tsv_get_song_name)( int slot );
 typedef int (SUNVOX_FN_ATTR *tsv_set_song_name)( int slot, const char* name );
@@ -882,6 +911,7 @@ typedef int (SUNVOX_FN_ATTR *tsv_get_number_of_module_ctls)( int slot, int mod_n
 typedef const char* (SUNVOX_FN_ATTR *tsv_get_module_ctl_name)( int slot, int mod_num, int ctl_num );
 typedef int (SUNVOX_FN_ATTR *tsv_get_module_ctl_value)( int slot, int mod_num, int ctl_num, int scaled );
 typedef int (SUNVOX_FN_ATTR *tsv_set_module_ctl_value)( int slot, int mod_num, int ctl_num, int val, int scaled );
+typedef int (SUNVOX_FN_ATTR *tsv_set_module_ctl_value_now)( int slot, int mod_num, int ctl_num, int val, int scaled );
 typedef int (SUNVOX_FN_ATTR *tsv_get_module_ctl_min)( int slot, int mod_num, int ctl_num, int scaled );
 typedef int (SUNVOX_FN_ATTR *tsv_get_module_ctl_max)( int slot, int mod_num, int ctl_num, int scaled );
 typedef int (SUNVOX_FN_ATTR *tsv_get_module_ctl_offset)( int slot, int mod_num, int ctl_num );
@@ -896,6 +926,7 @@ typedef int (SUNVOX_FN_ATTR *tsv_get_pattern_y)( int slot, int pat_num );
 typedef int (SUNVOX_FN_ATTR *tsv_set_pattern_xy)( int slot, int pat_num, int x, int y );
 typedef int (SUNVOX_FN_ATTR *tsv_get_pattern_tracks)( int slot, int pat_num );
 typedef int (SUNVOX_FN_ATTR *tsv_get_pattern_lines)( int slot, int pat_num );
+typedef int (SUNVOX_FN_ATTR *tsv_get_pattern_capacity_lines)( int slot, int pat_num );
 typedef int (SUNVOX_FN_ATTR *tsv_set_pattern_size)( int slot, int pat_num, int tracks, int lines );
 typedef const char* (SUNVOX_FN_ATTR *tsv_get_pattern_name)( int slot, int pat_num );
 typedef int (SUNVOX_FN_ATTR *tsv_set_pattern_name)( int slot, int pat_num, const char* name );
@@ -920,6 +951,7 @@ SV_FN_DECL tsv_audio_callback2 sv_audio_callback2 SV_FN_DECL2;
 SV_FN_DECL tsv_open_slot sv_open_slot SV_FN_DECL2;
 SV_FN_DECL tsv_close_slot sv_close_slot SV_FN_DECL2;
 SV_FN_DECL tsv_lock_slot sv_lock_slot SV_FN_DECL2;
+SV_FN_DECL tsv_try_lock_slot sv_try_lock_slot SV_FN_DECL2;
 SV_FN_DECL tsv_unlock_slot sv_unlock_slot SV_FN_DECL2;
 SV_FN_DECL tsv_init sv_init SV_FN_DECL2;
 SV_FN_DECL tsv_deinit sv_deinit SV_FN_DECL2;
@@ -944,6 +976,12 @@ SV_FN_DECL tsv_set_event_t sv_set_event_t SV_FN_DECL2;
 SV_FN_DECL tsv_send_event sv_send_event SV_FN_DECL2;
 SV_FN_DECL tsv_get_current_line sv_get_current_line SV_FN_DECL2;
 SV_FN_DECL tsv_get_current_line2 sv_get_current_line2 SV_FN_DECL2;
+SV_FN_DECL tsv_get_render_line sv_get_render_line SV_FN_DECL2;
+SV_FN_DECL tsv_sampler_has_active_voices sv_sampler_has_active_voices SV_FN_DECL2;
+SV_FN_DECL tsv_sampler_voice_position sv_sampler_voice_position SV_FN_DECL2;
+SV_FN_DECL tsv_set_position_and_trigger sv_set_position_and_trigger SV_FN_DECL2;
+SV_FN_DECL tsv_set_position_and_start sv_set_position_and_start SV_FN_DECL2;
+SV_FN_DECL tsv_stop_async sv_stop_async SV_FN_DECL2;
 SV_FN_DECL tsv_get_current_signal_level sv_get_current_signal_level SV_FN_DECL2;
 SV_FN_DECL tsv_get_song_name sv_get_song_name SV_FN_DECL2;
 SV_FN_DECL tsv_set_song_name sv_set_song_name SV_FN_DECL2;
@@ -986,6 +1024,7 @@ SV_FN_DECL tsv_get_number_of_module_ctls sv_get_number_of_module_ctls SV_FN_DECL
 SV_FN_DECL tsv_get_module_ctl_name sv_get_module_ctl_name SV_FN_DECL2;
 SV_FN_DECL tsv_get_module_ctl_value sv_get_module_ctl_value SV_FN_DECL2;
 SV_FN_DECL tsv_set_module_ctl_value sv_set_module_ctl_value SV_FN_DECL2;
+SV_FN_DECL tsv_set_module_ctl_value_now sv_set_module_ctl_value_now SV_FN_DECL2;
 SV_FN_DECL tsv_get_module_ctl_min sv_get_module_ctl_min SV_FN_DECL2;
 SV_FN_DECL tsv_get_module_ctl_max sv_get_module_ctl_max SV_FN_DECL2;
 SV_FN_DECL tsv_get_module_ctl_offset sv_get_module_ctl_offset SV_FN_DECL2;
@@ -1000,6 +1039,7 @@ SV_FN_DECL tsv_get_pattern_y sv_get_pattern_y SV_FN_DECL2;
 SV_FN_DECL tsv_set_pattern_xy sv_set_pattern_xy SV_FN_DECL2;
 SV_FN_DECL tsv_get_pattern_tracks sv_get_pattern_tracks SV_FN_DECL2;
 SV_FN_DECL tsv_get_pattern_lines sv_get_pattern_lines SV_FN_DECL2;
+SV_FN_DECL tsv_get_pattern_capacity_lines sv_get_pattern_capacity_lines SV_FN_DECL2;
 SV_FN_DECL tsv_set_pattern_size sv_set_pattern_size SV_FN_DECL2;
 SV_FN_DECL tsv_get_pattern_name sv_get_pattern_name SV_FN_DECL2;
 SV_FN_DECL tsv_set_pattern_name sv_set_pattern_name SV_FN_DECL2;
@@ -1066,6 +1106,7 @@ int sv_load_dll2( LIBNAME_STR_TYPE filename )
 	IMPORT( g_sv_dll, tsv_open_slot, "sv_open_slot", sv_open_slot );
 	IMPORT( g_sv_dll, tsv_close_slot, "sv_close_slot", sv_close_slot );
 	IMPORT( g_sv_dll, tsv_lock_slot, "sv_lock_slot", sv_lock_slot );
+	IMPORT( g_sv_dll, tsv_try_lock_slot, "sv_try_lock_slot", sv_try_lock_slot );
 	IMPORT( g_sv_dll, tsv_unlock_slot, "sv_unlock_slot", sv_unlock_slot );
 	IMPORT( g_sv_dll, tsv_init, "sv_init", sv_init );
 	IMPORT( g_sv_dll, tsv_deinit, "sv_deinit", sv_deinit );
@@ -1090,6 +1131,12 @@ int sv_load_dll2( LIBNAME_STR_TYPE filename )
 	IMPORT( g_sv_dll, tsv_send_event, "sv_send_event", sv_send_event );
 	IMPORT( g_sv_dll, tsv_get_current_line, "sv_get_current_line", sv_get_current_line );
 	IMPORT( g_sv_dll, tsv_get_current_line2, "sv_get_current_line2", sv_get_current_line2 );
+	IMPORT( g_sv_dll, tsv_get_render_line, "sv_get_render_line", sv_get_render_line );
+	IMPORT( g_sv_dll, tsv_sampler_has_active_voices, "sv_sampler_has_active_voices", sv_sampler_has_active_voices );
+	IMPORT( g_sv_dll, tsv_sampler_voice_position, "sv_sampler_voice_position", sv_sampler_voice_position );
+	IMPORT( g_sv_dll, tsv_set_position_and_trigger, "sv_set_position_and_trigger", sv_set_position_and_trigger );
+	IMPORT( g_sv_dll, tsv_set_position_and_start, "sv_set_position_and_start", sv_set_position_and_start );
+	IMPORT( g_sv_dll, tsv_stop_async, "sv_stop_async", sv_stop_async );
 	IMPORT( g_sv_dll, tsv_get_current_signal_level, "sv_get_current_signal_level", sv_get_current_signal_level );
 	IMPORT( g_sv_dll, tsv_get_song_name, "sv_get_song_name", sv_get_song_name );
 	IMPORT( g_sv_dll, tsv_set_song_name, "sv_set_song_name", sv_set_song_name );
@@ -1132,6 +1179,7 @@ int sv_load_dll2( LIBNAME_STR_TYPE filename )
 	IMPORT( g_sv_dll, tsv_get_module_ctl_name, "sv_get_module_ctl_name", sv_get_module_ctl_name );
 	IMPORT( g_sv_dll, tsv_get_module_ctl_value, "sv_get_module_ctl_value", sv_get_module_ctl_value );
 	IMPORT( g_sv_dll, tsv_set_module_ctl_value, "sv_set_module_ctl_value", sv_set_module_ctl_value );
+	IMPORT( g_sv_dll, tsv_set_module_ctl_value_now, "sv_set_module_ctl_value_now", sv_set_module_ctl_value_now );
 	IMPORT( g_sv_dll, tsv_get_module_ctl_min, "sv_get_module_ctl_min", sv_get_module_ctl_min );
 	IMPORT( g_sv_dll, tsv_get_module_ctl_max, "sv_get_module_ctl_max", sv_get_module_ctl_max );
 	IMPORT( g_sv_dll, tsv_get_module_ctl_offset, "sv_get_module_ctl_offset", sv_get_module_ctl_offset );
@@ -1146,6 +1194,7 @@ int sv_load_dll2( LIBNAME_STR_TYPE filename )
 	IMPORT( g_sv_dll, tsv_set_pattern_xy, "sv_set_pattern_xy", sv_set_pattern_xy );
 	IMPORT( g_sv_dll, tsv_get_pattern_tracks, "sv_get_pattern_tracks", sv_get_pattern_tracks );
 	IMPORT( g_sv_dll, tsv_get_pattern_lines, "sv_get_pattern_lines", sv_get_pattern_lines );
+	IMPORT( g_sv_dll, tsv_get_pattern_capacity_lines, "sv_get_pattern_capacity_lines", sv_get_pattern_capacity_lines );
 	IMPORT( g_sv_dll, tsv_set_pattern_size, "sv_set_pattern_size", sv_set_pattern_size );
 	IMPORT( g_sv_dll, tsv_get_pattern_name, "sv_get_pattern_name", sv_get_pattern_name );
 	IMPORT( g_sv_dll, tsv_set_pattern_name, "sv_set_pattern_name", sv_set_pattern_name );

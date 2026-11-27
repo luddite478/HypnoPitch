@@ -11,6 +11,7 @@ import '../widgets/sequencer/v1/edit_buttons_widget.dart' as v1;
 import '../widgets/sequencer/v1/top_multitask_panel_widget.dart' as v1;
 import '../widgets/sequencer/v1/sequencer_body.dart';
 import '../widgets/sequencer/v1/value_control_overlay.dart';
+import '../widgets/sequencer/v1/microphone_editor_lock.dart';
 import '../widgets/pattern_recordings_overlay.dart';
 import '../widgets/sequencer_bottom_sheet.dart';
 import '../state/patterns_state.dart';
@@ -41,6 +42,8 @@ import '../services/snapshot/snapshot_table_validator.dart';
 import '../services/cache/working_state_cache_service.dart';
 import '../state/app_state.dart';
 import '../config/debug_flags.dart';
+import '../config/feature_flags.dart';
+import '../state/sequencer/mic_recording.dart';
 
 class SequencerScreenV2 extends StatefulWidget {
   final Map<String, dynamic>? initialSnapshot;
@@ -93,6 +96,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   late final SectionSettingsState _sectionSettingsState;
   late final SliderOverlayState _sliderOverlayState;
   late final UndoRedoState _undoRedoState;
+  MicRecordingState? _micRecording;
+  static Future<void> _pendingNativeRelease = Future<void>.value();
+  String? _lastUndoError;
 
   // Start covered to avoid one-frame flicker before bootstrap begins.
   bool _isInitialLoading = true;
@@ -130,6 +136,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     // Initialize sequencer state system (reuse Provider-managed states)
     Log.d('Initializing sequencer state system', 'SEQUENCER_V2');
     _undoRedoState = UndoRedoState();
+    _undoRedoState.addListener(_onUndoRedoChanged);
     _tableState = Provider.of<TableState>(context, listen: false);
     _playbackState = Provider.of<PlaybackState>(context, listen: false);
     _sampleBankState = Provider.of<SampleBankState>(context, listen: false);
@@ -151,6 +158,18 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     _microphoneState = MicrophoneState();
     _recordingWaveformState = RecordingWaveformState();
     _editState = EditState(_tableState, _uiSelectionState);
+    if ((Platform.isIOS || Platform.isAndroid) && enableMicSampleRecording) {
+      _micRecording = MicRecordingState(
+        table: _tableState,
+        playback: _playbackState,
+        samples: _sampleBankState,
+        edit: _editState,
+      );
+    }
+    _recordingState.setBeforeRecordingStart(() async {
+      await UndoRedoState.waitForPending();
+      return _micRecording?.releasePreparedGraph() ?? true;
+    });
     _sectionSettingsState = SectionSettingsState();
     _sliderOverlayState = SliderOverlayState();
 
@@ -166,6 +185,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
     // Initialize timer with dependencies
     _timerState = TimerState(
+      micRecordingState: _micRecording,
       tableState: _tableState,
       playbackState: _playbackState,
       sampleBankState: _sampleBankState,
@@ -196,6 +216,42 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
     // Listen to sample bank changes (sample loads/unloads)
     _sampleBankState.addListener(_onSequencerStateChanged);
+  }
+
+  void _onUndoRedoChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final error = _undoRedoState.error;
+    if (error != null && error != _lastUndoError) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(error)));
+    }
+    _lastUndoError = error;
+  }
+
+  Future<void> _lifecycleSuspension = Future<void>.value();
+
+  Future<void> _recoverForegroundAudio() async {
+    try {
+      // MIC shutdown hands rendering back to miniaudio asynchronously. Wait
+      // for that handoff before recovering the interrupted output device.
+      await _lifecycleSuspension;
+      if (!mounted ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)
+        return;
+      if (!_playbackState.resumeAudioDevice()) {
+        Log.e(
+            'Could not restore audio output; Play will retry', 'SEQUENCER_V2');
+      }
+    } catch (error) {
+      Log.e('Audio output recovery failed', 'SEQUENCER_V2', error);
+    }
+  }
+
+  Future<void> _suspendNativeOperations() async {
+    await TableState.waitForPendingResize(cancel: true);
+    await UndoRedoState.cancelPendingAndWait();
+    await _micRecording?.suspend();
   }
 
   // Triggered when any sequencer state changes
@@ -260,6 +316,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   /// Persists the current shared sequencer state to working storage for [patternId].
   Future<bool> _saveWorkingStateForPatternId(String patternId) async {
+    await TableState.waitForPendingResize();
     final patternsState = _patternsStateRef;
     if (patternsState == null) return false;
 
@@ -293,6 +350,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _onBeforeActivePatternSwitch() async {
+    await TableState.waitForPendingResize(cancel: true);
+    await UndoRedoState.cancelPendingAndWait();
+    await _micRecording?.cancelAndWait();
     if (!_bootstrapComplete || _loadedPatternId == null || _suppressAutoSave) {
       return;
     }
@@ -537,6 +597,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       });
     }
     try {
+      await _pendingNativeRelease;
+      await MicRecordingState.waitForShutdown();
+      await _undoRedoState.initialize();
+      if (!mounted) return;
       _timerState.start();
       _sampleBrowserState.initialize();
 
@@ -554,6 +618,12 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       // Always enter at section 1 grid (index 0) and keep section-creation closed.
       _tableState.setUiSelectedSection(0);
       _sectionSettingsState.closeSectionCreationOverlay();
+      if (_tableState.sectionsCount > 0 &&
+          _tableState.getSectionStepCount(0) > 0 &&
+          _tableState.getVisibleCols().isNotEmpty) {
+        _editState.selectSingleCell(0);
+        _multitaskPanelState.showCellSettings();
+      }
 
       // Sequencer ready
       Log.i('Sequencer initialized successfully', 'SEQUENCER_V2');
@@ -910,6 +980,16 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       audioPlayer.stop();
     } catch (_) {}
 
+    _undoRedoState.removeListener(_onUndoRedoChanged);
+    final mic = _micRecording;
+    final previousRelease = _pendingNativeRelease;
+    _pendingNativeRelease = () async {
+      await previousRelease;
+      await TableState.waitForPendingResize(cancel: true);
+      await UndoRedoState.cancelPendingAndWait();
+      mic?.dispose();
+      await MicRecordingState.waitForShutdown();
+    }();
     _timerState.dispose();
     _sampleBrowserState.dispose();
     _multitaskPanelState.dispose();
@@ -928,11 +1008,14 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      Log.d('App resumed - reconfiguring Bluetooth audio session',
-          'SEQUENCER_V2');
+      unawaited(_recoverForegroundAudio());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      if (state != AppLifecycleState.inactive) {
+        _lifecycleSuspension = _suspendNativeOperations();
+        unawaited(_lifecycleSuspension);
+      }
       // App going to background or being closed - force immediate save
       Log.d('App leaving foreground - forcing auto-save', 'SEQUENCER_V2');
       _autoSaveTimer?.cancel();
@@ -950,8 +1033,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     // done, mute/unmute) update via notifyListeners without changing the step enum.
     final appState = context.watch<AppState>();
     final tutorialStep = appState.activeTutorialStep;
-    return MultiProvider(
+    final content = MultiProvider(
       providers: [
+        if (_micRecording != null)
+          ChangeNotifierProvider.value(value: _micRecording!),
         ChangeNotifierProvider.value(value: _tableState),
         ChangeNotifierProvider.value(value: _playbackState),
         ChangeNotifierProvider.value(value: _sampleBankState),
@@ -989,10 +1074,17 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
               left: 0,
               right: 0,
               bottom: 0,
-              child: _buildFloatingPlaybackBar(
-                tutorialStep: tutorialStep,
-                appState: appState,
-              ),
+              child: _micRecording == null
+                  ? _buildFloatingPlaybackBar(
+                      tutorialStep: tutorialStep, appState: appState)
+                  : ListenableBuilder(
+                      listenable: _micRecording!,
+                      builder: (_, child) => AbsorbPointer(
+                          absorbing: _micRecording!.transportBlocked,
+                          child: child),
+                      child: _buildFloatingPlaybackBar(
+                          tutorialStep: tutorialStep, appState: appState),
+                    ),
             ),
 
             // Value slider dim over playback bar (must be above bar in z-order;
@@ -1026,6 +1118,12 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                     child: CircularProgressIndicator(
                         color: AppColors.sequencerAccent),
                   ),
+                ),
+              ),
+            if (_undoRedoState.busy)
+              const Positioned.fill(
+                child: AbsorbPointer(
+                  child: Center(child: CircularProgressIndicator()),
                 ),
               ),
             if (_isFinalizingTake)
@@ -1245,9 +1343,51 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                 text:
                     'Open the menu, then tap Patterns to return to the patterns page.',
               ),
+            Positioned.fill(
+                child: ValueListenableBuilder<bool>(
+              valueListenable: TableState.resizeBusyNotifier,
+              builder: (_, busy, __) => busy
+                  ? ValueListenableBuilder<bool>(
+                      valueListenable: TableState.resizeProgressNotifier,
+                      builder: (_, showProgress, __) => Stack(children: [
+                            ModalBarrier(
+                                dismissible: false,
+                                color: showProgress
+                                    ? const Color(0x66000000)
+                                    : Colors.transparent),
+                            if (showProgress)
+                              Center(
+                                  child: Material(
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(24),
+                                          child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const CircularProgressIndicator(),
+                                                const SizedBox(height: 16),
+                                                const Text('Resizing section…'),
+                                                TextButton(
+                                                    onPressed: () => TableState
+                                                        .waitForPendingResize(
+                                                            cancel: true),
+                                                    child:
+                                                        const Text('Cancel')),
+                                              ])))),
+                          ]))
+                  : const SizedBox.shrink(),
+            )),
           ],
         ),
       ),
+    );
+    return WillPopScope(
+      onWillPop: () async {
+        if (_scaffoldKey.currentState?.isEndDrawerOpen == true) return true;
+        await _suspendNativeOperations();
+        return mounted;
+      },
+      child: content,
     );
   }
 
@@ -1369,6 +1509,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _navigateBackToPatterns() async {
+    await _suspendNativeOperations();
+    if (!mounted) return;
     if (_playbackState.isPlaying) _playbackState.stop();
     context.read<AppState>().markPatternMenuBackAction();
     try {
@@ -1394,7 +1536,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   void _openLibraryFromNavMenu(BuildContext menuContext) {
     Navigator.of(menuContext).pop();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _suspendNativeOperations();
       if (!mounted) return;
       context.read<AppState>().markProjectsLibraryFolderOpenAction();
       Navigator.of(context).push(
@@ -1612,6 +1756,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
       if (!mounted) return;
 
+      await TableState.waitForPendingResize(cancel: true);
+      await UndoRedoState.cancelPendingAndWait();
+      await _micRecording?.cancelAndWait();
+      if (!mounted) return;
       final snapshotService = _buildSnapshotService();
       var restoredEmbeddedSamples = 0;
       bool success;
@@ -1983,8 +2131,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
               ),
               Expanded(
                 flex: _editButtonsFlex,
-                child: RepaintBoundary(
-                  child: const v1.EditButtonsWidget(),
+                child: MicrophoneEditorLock(
+                  child: RepaintBoundary(
+                    child: const v1.EditButtonsWidget(),
+                  ),
                 ),
               ),
               Expanded(
@@ -1996,9 +2146,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   child: const v1.MultitaskPanelWidget(),
                 ),
               ),
-              const SizedBox(
-                  height:
-                      _floatingPlaybackBarHeight), // Keep panel stacked above floating playback bar
+              const SizedBox(height: _floatingPlaybackBarHeight),
             ],
           ),
         ),
@@ -2434,7 +2582,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                           color: Colors
                                                               .transparent,
                                                           child: InkWell(
-                                                            onTap: () {
+                                                            enableFeedback:
+                                                                _micRecording
+                                                                        ?.enabled !=
+                                                                    true,
+                                                            onTap: () async {
                                                               if (!appState
                                                                   .canInteractWithTutorialTarget(
                                                                 TutorialInteractionTarget
@@ -2442,16 +2594,31 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               )) {
                                                                 return;
                                                               }
-                                                              HapticFeedback
-                                                                  .lightImpact();
+                                                              // Mechanical feedback can reach the built-in mic.
+                                                              if (_micRecording
+                                                                      ?.enabled !=
+                                                                  true) {
+                                                                HapticFeedback
+                                                                    .lightImpact();
+                                                              }
                                                               if (isPlaying) {
                                                                 playbackState
                                                                     .stop();
                                                                 appState
                                                                     .markStopAction();
                                                               } else {
-                                                                playbackState
-                                                                    .start();
+                                                                if (_micRecording !=
+                                                                    null) {
+                                                                  final started =
+                                                                      await _micRecording!
+                                                                          .startPlayback();
+                                                                  if (!started) {
+                                                                    return;
+                                                                  }
+                                                                } else {
+                                                                  playbackState
+                                                                      .start();
+                                                                }
                                                                 appState
                                                                     .markPlayAction();
                                                                 appState
@@ -2750,7 +2917,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     }
   }
 
-  void _navigateToSettings(BuildContext context) {
+  Future<void> _navigateToSettings(BuildContext context) async {
+    await _suspendNativeOperations();
+    if (!context.mounted) return;
     // Pass existing providers to settings screen
     Navigator.push(
       context,

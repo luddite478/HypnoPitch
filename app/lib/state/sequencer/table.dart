@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'dart:ffi' as ffi;
+import 'dart:isolate';
+import 'dart:async';
+import 'package:ffi/ffi.dart';
 // removed unused json ffi imports
 import '../../ffi/table_bindings.dart';
 import '../../ffi/playback_bindings.dart';
@@ -94,6 +97,47 @@ enum EditButtonsLayoutMode { v1, v2 }
 enum LayerMode { sequence, rec }
 
 class TableState extends ChangeNotifier {
+  static Future<int>? _pendingResize;
+  static final resizeBusyNotifier = ValueNotifier<bool>(false);
+  static final resizeProgressNotifier = ValueNotifier<bool>(false);
+  static Future<void> waitForPendingResize({bool cancel = false}) async {
+    final pending = _pendingResize;
+    if (pending == null) return;
+    if (cancel) TableBindings().cancelResize();
+    try {
+      await pending;
+    } catch (_) {/* The command owner reports the error. */}
+  }
+
+  Future<int> resizeSection(SectionResizeAction action) async {
+    if (_pendingResize != null) return 6;
+    final section = uiSelectedSection;
+    final generation = _table_ffi.resizeGeneration();
+    resizeBusyNotifier.value = true;
+    // Row taps stay visually immediate, including cross-section cut updates.
+    // Only prolonged multiplier operations need a progress surface.
+    final rowEdit = action == SectionResizeAction.addRow ||
+        action == SectionResizeAction.removeRow;
+    final progressTimer = rowEdit
+        ? null
+        : Timer(const Duration(milliseconds: 350), () {
+            resizeProgressNotifier.value = true;
+          });
+    final pending = Isolate.run(() =>
+        TableBindings().resizeSection(section, action.index, 0, generation));
+    _pendingResize = pending;
+    try {
+      final result = await pending;
+      if (result == 0) syncTableState();
+      return result;
+    } finally {
+      progressTimer?.cancel();
+      resizeProgressNotifier.value = false;
+      _pendingResize = null;
+      resizeBusyNotifier.value = false;
+    }
+  }
+
   static const int defaultSectionSteps = 16;
   static const int maxLayersPerSection = 5;
   static const int maxColsPerLayer = 4;
@@ -101,6 +145,24 @@ class TableState extends ChangeNotifier {
 
   final TableBindings _table_ffi;
   final PlaybackBindings _playback_ffi;
+  late final ffi.Pointer<NativeTableState> _readBuffer;
+  int _readDepth = 0;
+
+  /// Refresh a reusable read result; native remains the only editable table.
+  bool refreshReadBuffer() =>
+      _readDepth > 0 || _table_ffi.readState(_readBuffer, 0) != 0;
+
+  int get nativeReadVersion => _table_ffi.stateVersion();
+
+  T withReadSnapshot<T>(T Function() read, {bool refresh = true}) {
+    if (refresh) refreshReadBuffer();
+    _readDepth++;
+    try {
+      return read();
+    } finally {
+      _readDepth--;
+    }
+  }
 
   // Auto-save callback (set by ThreadsState)
   void Function()? _onStateChanged;
@@ -159,7 +221,8 @@ class TableState extends ChangeNotifier {
   int _lastSyncedContentEpoch = -1;
   int _lastVisibleSection = -1;
   int _lastVisibleLayer = -1;
-  final SyncProfiler _syncProfiler = SyncProfiler(profileLabel: 'TABLE_PROFILE');
+  final SyncProfiler _syncProfiler =
+      SyncProfiler(profileLabel: 'TABLE_PROFILE');
 
   TableState()
       : _table_ffi = TableBindings(),
@@ -170,6 +233,11 @@ class TableState extends ChangeNotifier {
   void _initializeTable() {
     debugPrint('🏗️ [TABLE_STATE] Initializing native table');
     _table_ffi.tableInit();
+    _readBuffer = calloc<ffi.Uint8>(_table_ffi.stateSize()).cast();
+    _table_ffi.readState(_readBuffer, 1);
+    _tablePtr = _readBuffer.ref.table_ptr;
+    _sectionsPtr = _readBuffer.ref.sections_ptr;
+    _layersPtr = _readBuffer.ref.layers_ptr;
     _maxSteps = _table_ffi.tableGetMaxSteps();
     _maxCols = _table_ffi.tableGetMaxCols();
 
@@ -332,8 +400,7 @@ class TableState extends ChangeNotifier {
     // Layer mute state propagates to all columns in this layer.
     _setAllColumnsMutedForLayer(layer, muted);
 
-    // Rebuild all section patterns so mute/solo changes are audible immediately.
-    syncAllSectionsToSunVox();
+    // Native voice gates apply immediately without rebuilding patterns.
     layerMuteSoloNotifier.value = null;
     // Layer mute mirrors to every column — widgets keyed on columnMuteSoloNotifier must rebuild.
     columnMuteSoloNotifier.value = null;
@@ -358,8 +425,7 @@ class TableState extends ChangeNotifier {
     // Layer solo state propagates to all columns in this layer.
     _setAllColumnsSoloedForLayer(layer, soloed);
 
-    // Rebuild all section patterns so mute/solo changes are audible immediately.
-    syncAllSectionsToSunVox();
+    // Native voice gates apply immediately without rebuilding patterns.
     layerMuteSoloNotifier.value = null;
     // Layer solo mirrors to every column — widgets keyed on columnMuteSoloNotifier must rebuild.
     columnMuteSoloNotifier.value = null;
@@ -400,7 +466,7 @@ class TableState extends ChangeNotifier {
     _layerColumnMuted[key] = muted;
     _table_ffi.tableSetLayerColMute(layer, colInLayer, muted ? 1 : 0);
 
-    syncAllSectionsToSunVox();
+    // Native voice gates apply immediately without rebuilding patterns.
     columnMuteSoloNotifier.value = null;
     notifyListeners();
   }
@@ -429,7 +495,7 @@ class TableState extends ChangeNotifier {
     _layerColumnSoloed[key] = soloed;
     _table_ffi.tableSetLayerColSolo(layer, colInLayer, soloed ? 1 : 0);
 
-    syncAllSectionsToSunVox();
+    // Native voice gates apply immediately without rebuilding patterns.
     columnMuteSoloNotifier.value = null;
     notifyListeners();
   }
@@ -459,21 +525,34 @@ class TableState extends ChangeNotifier {
 
   /// Get pointer to native cell (direct memory access)
   ffi.Pointer<Cell> getCellPointer(int step, int col) {
-    return _table_ffi.tableGetCell(step, col);
+    if (step < 0 || step >= _maxSteps || col < 0 || col >= _maxCols) {
+      return ffi.nullptr;
+    }
+    refreshReadBuffer();
+    return _readBuffer.ref.table_ptr + step * _maxCols + col;
   }
 
   /// Get pointer to native table state (for snapshot export)
   ffi.Pointer<NativeTableState> getTableStatePtr() {
-    return _table_ffi.tableGetStatePtr();
+    refreshReadBuffer();
+    return _readBuffer;
   }
 
   /// CRUD operations (delegate to native and update UI)
   void setCell(int step, int col, int sampleSlot, double volume, double pitch,
-      {double pan = -1.0, bool undoRecord = true}) {
-    _table_ffi.tableSetCell(
-        step, col, sampleSlot, volume, pitch, pan, undoRecord ? 1 : 0);
+      {double pan = -1.0, bool undoRecord = true, bool? playOnce}) {
+    _table_ffi.tableSetCell(step, col, sampleSlot, volume, pitch, pan,
+        undoRecord ? 1 : 0, playOnce == null ? -1 : (playOnce ? 1 : 0));
     // debugPrint('✏️ [TABLE_STATE] Set cell [$step, $col]: slot=$sampleSlot, vol=${volume.toStringAsFixed(2)}');
   }
+
+  bool setMicCellMetadata(int step, int col,
+          {required int startFrame,
+          required int passCount,
+          required int sectionFrames}) =>
+      _table_ffi.tableSetMicCellMetadata(
+          step, col, startFrame, passCount, sectionFrames) ==
+      0;
 
   void clearCell(int step, int col, {bool undoRecord = true}) {
     _table_ffi.tableClearCell(step, col, undoRecord ? 1 : 0);
@@ -566,7 +645,7 @@ class TableState extends ChangeNotifier {
     if (nextPan >= 0.0) nextPan = nextPan.clamp(0.0, 1.0);
 
     _table_ffi.tableSetCell(step, col, current.sample_slot, nextVolume,
-        nextPitch, nextPan, undoRecord ? 1 : 0);
+        nextPitch, nextPan, undoRecord ? 1 : 0, -1);
     debugPrint(
         '🎚️ [TABLE_STATE] Set cell settings [$step, $col]: vol=${nextVolume.toStringAsFixed(2)}, pitch=${nextPitch.toStringAsFixed(2)}, pan=${nextPan.toStringAsFixed(2)}');
   }
@@ -607,16 +686,23 @@ class TableState extends ChangeNotifier {
     }
     final numRows = cellsFlat.length ~/ _maxCols;
     int idx = 0;
-    for (int r = 0; r < numRows; r++) {
-      final step = startRow + r;
-      for (int c = 0; c < _maxCols; c++) {
-        final cell = cellsFlat[idx++];
-        final isLast = (r == numRows - 1) && (c == _maxCols - 1);
-        _table_ffi.tableSetCell(
-            step, c, cell.sampleSlot, cell.volume, cell.pitch, cell.pan,
-            isLast ? 1 : 0);
+    runCellBatchEdit(() {
+      for (int r = 0; r < numRows; r++) {
+        final step = startRow + r;
+        for (int c = 0; c < _maxCols; c++) {
+          final cell = cellsFlat[idx++];
+          _table_ffi.tableSetCell(step, c, cell.sampleSlot, cell.volume,
+              cell.pitch, cell.pan, 0, cell.playOnce ? 1 : 0);
+          if (cell.micPassCount > 0) {
+            setMicCellMetadata(step, c,
+                startFrame: cell.micStartFrame,
+                passCount: cell.micPassCount,
+                sectionFrames: cell.micSectionFrames);
+            markBatchStepTouched(step);
+          }
+        }
       }
-    }
+    });
     debugPrint(
         '🧩 [TABLE_STATE] Updated many cells from row $startRow, rows=$numRows');
   }
@@ -682,8 +768,8 @@ class TableState extends ChangeNotifier {
     if (!_initialized) return;
 
     final syncWatch = Stopwatch()..start();
-    final ffi.Pointer<NativeTableState> ptr = _table_ffi.tableGetStatePtr();
-    if (ptr.address == 0) return;
+    if (!refreshReadBuffer()) return;
+    final ptr = _readBuffer;
     int tries = 0;
     const maxTries = 3;
     late final _NativeTableState nativeTableState;
@@ -710,7 +796,8 @@ class TableState extends ChangeNotifier {
       if (++tries >= maxTries) return;
     }
 
-    _updateStateFromNative(nativeTableState);
+    withReadSnapshot(() => _updateStateFromNative(nativeTableState),
+        refresh: false);
 
     syncWatch.stop();
     _syncProfiler.recordCall(
@@ -729,15 +816,16 @@ class TableState extends ChangeNotifier {
     var lastNativeCount = -1;
     for (var i = 0; i < maxAttempts; i++) {
       syncTableState();
-      final nativeCount = _table_ffi.tableGetSectionsCount();
+      final nativeCount = getTableStatePtr().ref.sections_count;
       final dartCount = _sectionsCount;
-      final stableNow = nativeCount == dartCount && nativeCount == lastNativeCount;
+      final stableNow =
+          nativeCount == dartCount && nativeCount == lastNativeCount;
       if (stableNow) {
         return true;
       }
       lastNativeCount = nativeCount;
     }
-    return _table_ffi.tableGetSectionsCount() == _sectionsCount;
+    return getTableStatePtr().ref.sections_count == _sectionsCount;
   }
 
   /// Update local state when native state changes
@@ -756,6 +844,9 @@ class TableState extends ChangeNotifier {
 
     if (_sectionsCount != nativeTableState.sectionsCount) {
       _sectionsCount = nativeTableState.sectionsCount;
+      if (_uiSelectedSection >= _sectionsCount) {
+        _uiSelectedSection = _sectionsCount > 0 ? _sectionsCount - 1 : 0;
+      }
       anyChanged = true;
       shouldSyncVisibleCells = true;
     }
@@ -851,7 +942,8 @@ class TableState extends ChangeNotifier {
             current.volume == cell.settings.volume &&
             current.pitch == cell.settings.pitch &&
             current.pan == cell.settings.pan &&
-            current.isProcessing == (cell.is_processing != 0);
+            current.isProcessing == (cell.is_processing != 0) &&
+            current.playOnce == (cell.play_once != 0);
         if (!sameAsCurrent) {
           notifier.value = CellData.fromPointer(cellPtr);
         }
@@ -872,25 +964,19 @@ class TableState extends ChangeNotifier {
   }
 
   void appendSection({int? copyFrom, bool undoRecord = true}) {
+    final previousCount = _sectionsCount;
     _table_ffi.tableAppendSection!(
         defaultSectionSteps, (copyFrom ?? -1), undoRecord ? 1 : 0);
     // Native count updates immediately; Dart `_sectionsCount` otherwise stays
     // stale until the next periodic sync, so the section PageView still used
     // `sectionsCount + 1` pages with the last page = creation UI.
     syncTableState();
-    if (_sectionsCount != _table_ffi.tableGetSectionsCount()) {
+    if (_sectionsCount != getTableStatePtr().ref.sections_count) {
       syncTableState();
     }
-    _uiSelectedSection = _sectionsCount - 1;
-    // Keep native playback "current section" aligned with the UI section; otherwise
-    // playhead / engine state can stay on the previous section while the grid reads
-    // the newly selected range via uiSelectedSection.
-    if (_initialized) {
-      _playback_ffi.switchToSectionImmediate(_uiSelectedSection);
-    }
-    notifyListeners();
-    debugPrint(
-        '🆕 [TABLE_STATE] Appended section and selected index $_uiSelectedSection');
+    if (_sectionsCount <= previousCount) return;
+    // The native append already moves transport to the new section.
+    setUiSelectedSection(_sectionsCount - 1);
   }
 
   void deleteSection(int sectionIndex, {bool undoRecord = true}) {
@@ -928,18 +1014,22 @@ class TableState extends ChangeNotifier {
   }
 
   // Helper: Insert section and reorder to target position
-  void _insertSectionAt(int targetPosition, {int? copyFrom}) {
-    final newIndex = _sectionsCount; // Read BEFORE appending
-    appendSection(copyFrom: copyFrom ?? -1, undoRecord: true);
+  bool _insertSectionAt(int targetPosition, {int? copyFrom}) {
+    final newIndex = _sectionsCount;
+    if (targetPosition < 0 || targetPosition > newIndex) return false;
+    appendSection(copyFrom: copyFrom, undoRecord: true);
+    if (_sectionsCount <= newIndex) return false;
 
     if (newIndex != targetPosition) {
       reorderSection(newIndex, targetPosition);
+      _playback_ffi.switchToSection(targetPosition);
+      setUiSelectedSection(targetPosition);
     }
-
-    _uiSelectedSection = targetPosition;
+    return true;
   }
 
   void pasteSection(int targetSection) {
+    refreshReadBuffer();
     if (!_hasValidClipboard()) return;
 
     if (targetSection < 0 || targetSection >= sectionsCount) {
@@ -947,35 +1037,12 @@ class TableState extends ChangeNotifier {
       return;
     }
 
-    // Get section pointers and bounds
-    final sourceSectionPtr = _sectionsPtr + _copiedSectionIndex!;
-    final targetSectionPtr = _sectionsPtr + targetSection;
-    final sourceStartStep = sourceSectionPtr.ref.start_step;
-    final sourceStepCount = sourceSectionPtr.ref.num_steps;
-    final targetStartStep = targetSectionPtr.ref.start_step;
-    final targetStepCount = targetSectionPtr.ref.num_steps;
-
-    // Resize target if needed
-    if (targetStepCount != sourceStepCount) {
-      setSectionStepCount(targetSection, sourceStepCount, undoRecord: true);
+    if (_table_ffi.tablePasteSection(_copiedSectionIndex!, targetSection, 1) ==
+        0) {
+      debugPrint('⚠️ [TABLE_STATE] Section paste preparation failed');
+      return;
     }
-
-    // Copy all cells
-    for (int step = 0; step < sourceStepCount && step < _maxSteps; step++) {
-      for (int col = 0; col < _maxCols; col++) {
-        final sourceCell = getCellPointer(sourceStartStep + step, col).ref;
-        final targetStep = targetStartStep + step;
-
-        if (sourceCell.sample_slot >= 0) {
-          setCell(targetStep, col, sourceCell.sample_slot,
-              sourceCell.settings.volume, sourceCell.settings.pitch,
-              pan: sourceCell.settings.pan,
-              undoRecord: false);
-        } else {
-          clearCell(targetStep, col, undoRecord: false);
-        }
-      }
-    }
+    syncTableState();
 
     debugPrint(
         '📋 [TABLE_STATE] Pasted section $_copiedSectionIndex contents into section $targetSection');
@@ -985,23 +1052,22 @@ class TableState extends ChangeNotifier {
   void pasteSectionAfter(int afterIndex) {
     if (!_hasValidClipboard()) return;
 
-    _insertSectionAt(afterIndex + 1, copyFrom: _copiedSectionIndex);
+    if (!_insertSectionAt(afterIndex + 1, copyFrom: _copiedSectionIndex)) return;
     debugPrint(
         '📋 [TABLE_STATE] Pasted section from clipboard after section $afterIndex');
-    notifyListeners();
   }
 
-  void addSectionAfter(int afterIndex) {
-    _insertSectionAt(afterIndex + 1);
+  bool addSectionAfter(int afterIndex) {
+    if (!_insertSectionAt(afterIndex + 1)) return false;
     debugPrint('➕ [TABLE_STATE] Added new section after section $afterIndex');
-    notifyListeners();
+    return true;
   }
 
   // Getters
   int get maxSteps => _maxSteps;
   int get maxCols => _maxCols;
   int get sectionsCount => _sectionsCount;
-  int getNativeSectionsCount() => _table_ffi.tableGetSectionsCount();
+  int getNativeSectionsCount() => getTableStatePtr().ref.sections_count;
   int get uiSelectedSection => _uiSelectedSection;
   int get uiSelectedLayer => _uiSelectedLayer;
   bool get initialized => _initialized;
@@ -1035,6 +1101,7 @@ class TableState extends ChangeNotifier {
 
   // Get section-specific data using direct sections access
   int getSectionStepCount([int? sectionIndex]) {
+    refreshReadBuffer();
     final index = sectionIndex ?? _uiSelectedSection;
     if (_sectionsPtr == ffi.nullptr || index >= _sectionsCount)
       return 16; // default
@@ -1042,6 +1109,7 @@ class TableState extends ChangeNotifier {
   }
 
   int getSectionStartStep([int? sectionIndex]) {
+    refreshReadBuffer();
     final index = sectionIndex ?? _uiSelectedSection;
     if (_sectionsPtr == ffi.nullptr || index >= _sectionsCount)
       return 0; // default
@@ -1049,6 +1117,7 @@ class TableState extends ChangeNotifier {
   }
 
   int getSectionAtStep(int step) {
+    refreshReadBuffer();
     if (_sectionsPtr == ffi.nullptr)
       return _table_ffi.tableGetSectionAtStep(step);
 
@@ -1081,6 +1150,7 @@ class TableState extends ChangeNotifier {
 
   // Helper methods for UI layer calculations
   int getLayerStartCol([int? layer]) {
+    refreshReadBuffer();
     final targetLayer = layer ?? _uiSelectedLayer;
     if (_layersPtr == ffi.nullptr || _uiSelectedSection >= _sectionsCount)
       return targetLayer * maxColsPerLayer;
@@ -1094,6 +1164,7 @@ class TableState extends ChangeNotifier {
   }
 
   int getLayerEndCol([int? layer]) {
+    refreshReadBuffer();
     final targetLayer = layer ?? _uiSelectedLayer;
     if (_sectionsPtr == ffi.nullptr || _layersPtr == ffi.nullptr) {
       return ((targetLayer + 1) * maxColsPerLayer).clamp(0, _maxCols);
@@ -1291,7 +1362,7 @@ class TableState extends ChangeNotifier {
     if (_tablePtr == ffi.nullptr || _sectionsPtr == ffi.nullptr) return;
     _lastVisibleSection = _uiSelectedSection;
     _lastVisibleLayer = _uiSelectedLayer;
-    _updateVisibleCells();
+    withReadSnapshot(_updateVisibleCells);
   }
 
   @override
@@ -1317,6 +1388,7 @@ class TableState extends ChangeNotifier {
     layerModeNotifier.dispose();
     layerMuteSoloNotifier.dispose();
     columnMuteSoloNotifier.dispose();
+    calloc.free(_readBuffer);
 
     super.dispose();
   }
