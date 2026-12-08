@@ -55,19 +55,19 @@ Future<void> showExportVisualPreview(
     builder: (ctx) => PopScope(
       canPop: false,
       child: AlertDialog(
-        backgroundColor: AppColors.sequencerSurfaceRaised,
+        backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(1.0),
-          side: const BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
         content: Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 24,
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                color: AppColors.sequencerAccent,
+                color: AppColors.of(context).sequencerAccent,
               ),
             ),
             const SizedBox(width: 16),
@@ -75,7 +75,7 @@ Future<void> showExportVisualPreview(
               child: Text(
                 'Preparing preview…',
                 style: TextStyle(
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -193,10 +193,10 @@ class _MuxedVideoPreviewDialogState extends State<_MuxedVideoPreviewDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.sequencerSurfaceRaised,
+      backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(1.0),
-        side: const BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+        side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 24),
       child: ConstrainedBox(
@@ -211,7 +211,7 @@ class _MuxedVideoPreviewDialogState extends State<_MuxedVideoPreviewDialog> {
               alignment: Alignment.centerRight,
               child: IconButton(
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close, color: AppColors.sequencerText),
+                icon: Icon(Icons.close, color: AppColors.of(context).sequencerText),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               ),
@@ -222,20 +222,20 @@ class _MuxedVideoPreviewDialogState extends State<_MuxedVideoPreviewDialog> {
                 child: Text(
                   'Could not play preview',
                   style: TextStyle(
-                    color: AppColors.sequencerAccent,
+                    color: AppColors.of(context).sequencerAccent,
                     fontSize: 14,
                   ),
                 ),
               )
             else if (!_ready)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(48),
                 child: SizedBox(
                   width: 32,
                   height: 32,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    color: AppColors.sequencerAccent,
+                    color: AppColors.of(context).sequencerAccent,
                   ),
                 ),
               )
@@ -292,7 +292,7 @@ class _MuxedVideoPreviewDialogState extends State<_MuxedVideoPreviewDialog> {
                 child: Text(
                   'Tap video to play or pause',
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: 12,
                   ),
                 ),

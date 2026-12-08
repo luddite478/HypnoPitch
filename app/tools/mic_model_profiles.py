@@ -6,7 +6,7 @@ APP = Path(__file__).resolve().parents[1]
 PROFILE_FILE = APP / ".dart_tool/mic_models/profile.json"
 PROFILES = {
     "focused": {
-        "modes": [2, 9],
+        "modes": [2, 9, 10],
         "models": ["DTLN_AEC_512_Part1.mlmodelc", "DTLN_AEC_512_Part2.mlmodelc",
                    "NKFGain.mlmodelc", "UVR-MDX-NET-Voc_FT.mlmodelc"],
         # Apache notice remains necessary for retained experimental frontend
@@ -16,7 +16,7 @@ PROFILES = {
         "data": [],
     },
     "all": {
-        "modes": list(range(10)),
+        "modes": list(range(11)),
         "models": ["DTLN_AEC_512_Part1.mlmodelc", "DTLN_AEC_512_Part2.mlmodelc",
                    "NKFGain.mlmodelc", "UVR-MDX-NET-Voc_FT.mlmodelc",
                    "localvqe-v1.3-4.8M-256ms.mlmodelc", "LocalVQEAECResidualMask.mlmodelc"],

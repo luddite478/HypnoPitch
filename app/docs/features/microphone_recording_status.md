@@ -1,516 +1,925 @@
-# Microphone recording: current status and next experiments
+# Microphone recording — current implementation and handoff
 
-Updated 2026-11-05. This is the current product direction and experiment handoff.
-It supersedes conflicting defaults, workflows and proposed designs in the older
-[proof-of-concept plan](microphone_sample_poc_plan.md). Detailed implementation,
-model provenance, measurements and iteration history remain in the
-[neural experiment log](microphone_neural_poc.md).
+Updated 2026-11-15. This is the single current microphone update document,
+consolidating the former status, architecture review, pre-merge review and safety
+plan. The [archived notes](archive/microphone_update_history_2026-11-08.md) preserve
+the old implementation history; conflicting old plans/checkpoints are superseded.
 
-## End goal: easy vocal sampling
+The earlier consolidation retained two known microphone bugs for later work.
+Sub-tracks is implemented in this working tree with validation still outstanding;
+the earlier proposed commit title `initial microphone setup (only built-in)`
+predates this added scope.
 
-**Current decision (2026-11-04):** focus on speaker bleed with **NKF → Vocals**
-as the working candidate. Hold further model/approach exploration unless normal
-use exposes a specific unresolved failure. Street/environment noise removal is
-a [separate deferred issue](street_noise_removal.md), not part of this phase's
-test plan or acceptance gate.
+For app-wide orientation, read the [architecture/feature map](../README.md) and
+[current working-tree status](../current_status.md).
 
-The app should make recording a vocal into a sequencer cell easy. Users should
-not need to understand echo cancellers, neural models or signal-processing chains.
-Preserve singing, humming, sustained notes, vibrato and quiet tails, as well as
-speech. A recorded take becomes an ordinary sample, plays with existing cells,
-and survives project/sample-library persistence.
+## Wired audio routes — November 15
 
-There are two different recording situations:
+Lightning second follow-up: after a failed prepare, phase Error was treated as
+not enabled, so later settings taps changed only Dart flags without retrying the
+native graph. Route edits in MIC mode now retry even after failure; errors are
+visible inside settings. iOS permits explicit wired-input attempts too, since
+speaker routing can hide input ports. Wired preparation removes DefaultToSpeaker,
+clears prior route preferences, deactivates/reactivates the suspended session and
+validates the resulting ports. The opt-in existing output check accepts
+HP_MIC_ROUTE_CHECK=wired (headset mic) or builtin (phone mic + wired output),
+and reports ports before input selection/fallback. It uses only an empty in-memory
+arrangement on the projects screen and never records or edits project files.
+34 focused UI/capture tests pass. The user clarified that the Lightning port is
+shared between Mac cable and headphones: the earlier Mac-connected diagnostic had
+no headphones attached and is not evidence of accessory incompatibility.
 
-| Situation | Product intent | Work status |
-| --- | --- | --- |
-| Phone's built-in speaker plays the backing while its built-in mic records | Remove speaker bleed, including earlier vocal samples from the same singer, while preserving the new performance. Heavier processing is acceptable here. | Current experiment, iPhone first. |
-| Headphones/earphones play the backing | Focus on the recording environment's ambience/noise, with lighter or optional cleanup as appropriate. Heavy speaker-echo removal should not be imposed on this path. | Later work; route/microphone selection and wired/Bluetooth behavior are not implemented or validated by this demo. |
+November 17 continuation: first MIC entry preserves an already-connected wired
+output unless the user explicitly chose a route; Bluetooth remains excluded.
+Preparation now writes Documents/mic_recording_route_check.json on success/failure
+before fallback, so an unplug-Mac → connect-headphones → test → reconnect-Mac
+workflow retains actual route evidence. Failed wired setup stops transport before
+restoring the ordinary output, preventing spill to the phone speaker. The revised
+session-policy build still needs physical headphone confirmation. No project or
+recording cleanup/changes are involved.
 
-Processing should follow the actual playback/capture route. A built-in microphone
-used with earphone playback is not automatically the same acoustic problem as
-built-in speaker playback. The future headphone path must preserve musical voice
-quality too; lower expected speaker bleed is not a reason to apply an aggressive
-speech suppressor by default.
+November 17 input-default follow-up: automatic first-entry routing now selects
+both detected wired mic and wired output, with built-in input retained for
+output-only headphones. A saved failure report exposed only built-in mic/receiver
+after MIC configuration. This does not establish that the accessory was absent
+before the switch: reports now include the pre-session port types/category/options
+as well. The user then confirmed these Lightning earphones also connect through Bluetooth.
+Their missing route in MIC mode is explained by the requested Bluetooth exclusion;
+this is not a physical wired-headset compatibility result. No further diagnostic
+installation is needed for this accessory. Actual wired headset validation remains
+pending. Automatic wired-mic preference is resolved after session activation,
+when the input list is available; output-only headphones retain built-in input.
 
-For the current speaker experiment, prefer normal playback volume. Lowering it
-helps, but automatic attenuation is undesirable and is not the default. The user
-accepts several seconds of local processing after recording, and heavier models
-if they produce a worthwhile improvement. No cloud processing or live microphone
-monitoring is part of the present proof of concept.
+Lightning follow-up: iOS's speaker override hides connected outputs from
+`currentRoute`; availability discovery must not disable wired output selection.
+iOS now always permits an explicit wired-output attempt while stopped/idle.
+Preparation clears the preferred input and speaker override, then validates the
+actual wired output. Missing headphones still fail explicitly without Bluetooth
+fallback. Physical Lightning confirmation remains pending.
 
-## Processing options (not final product tiers)
+Microphone settings now select built-in/wired input and speaker/wired output.
+The default remains built-in mic/speaker, even with Bluetooth connected.
+Bluetooth routes are excluded and the settings explain that they are unsupported.
+An ordinary headphone cable without a microphone offers output only. Route changes
+require stopped transport and no active take/preparation/publication. Reopen
+microphone settings after connecting or disconnecting a device to refresh the
+available routes.
 
-The microphone model menu is a research interface. Do not turn every
-experiment into a permanent product mode. A possible simple built-in-speaker
-offering is:
+On iOS, input choice 2 selects an available wired headset/USB/line input, while
+output choice 1 clears the speaker override and requires an actual wired output.
+Speaker selects built-in input too (an AVAudioSession restriction); choosing a
+wired mic therefore selects wired output. Explicit route verification prevents
+silent Bluetooth or built-in fallback. Capture keeps the existing 48 kHz hardware
+input contract (AVAudioSinkNode requires the hardware input format). Accessories
+that cannot supply 48 kHz receive a clear error; no unvalidated input conversion
+is introduced. Headphone playback retains stereo during capture and the output
+mixer uses the hardware output format. The renderer remains the sole hardware
+owner. A route notification faults capture only when the selected route is lost;
+connecting Bluetooth alone does not fault a still-valid built-in route.
 
-| Candidate option | Current example | Decision condition |
-| --- | --- | --- |
-| Simple recording cleanup | DTLN 512 | Useful quality with immediate recording and little setup. |
-| Stronger cleanup | NKF → VOCALS is the current working candidate; FILTER → VOCALS remains a comparison baseline | A worthwhile reduction in backing bleed while retaining singing and tails during normal handheld use. |
-| Optional calibrated recording | Quiet-loop calibration, possibly followed by vocal separation | Keep as a third option only if it gives a noticeable, repeatable improvement that justifies the extra quiet loop and stationary-phone requirement. Otherwise simplify or omit it. |
+Android discovers whitelisted wired AudioDeviceInfo inputs/outputs and sends
+explicit IDs to the existing duplex device owner (legacy ABI name
+`playback_set_builtin_mic_devices`). Its actual device-ID validation remains in
+place. Selected routes live for the current sequencer state; no project JSON or
+FFI prefix changes. Processing choices remain explicit, unchanged by routing.
 
-These are candidate processing tiers, not final labels, fixed model choices, or
-a commitment to ship three modes. Prefer the smallest useful set. Calibration
-must earn its place through listening and usability evidence; it should not
-become a mandatory step for ordinary recording. Keep diagnostic files, model
-names, filter settings and comparison tools out of the eventual normal flow.
+37 focused Flutter routing/control/capture/FFI tests pass, including 230/430/768
+pixel layouts, disabled controls and absent-device rejection. Android arm64
+native and Kotlin release compilation pass. Signed iOS release builds. Physical
+wired-device recording and plug/unplug listening still require device validation;
+44.1 kHz-only microphones are currently unsupported; compiling does not establish their audio quality.
 
-Latest usability constraint (2026-11-04): the user reports a somewhat better
-result with unchanged volume and a completely stationary phone, but explicitly
-finds that requirement unrealistic for everyday use. Treat static quiet-loop
-calibration as an optional/diagnostic candidate. The everyday speaker path must
-be tested with normal handheld movement; a stationary-only improvement does not
-meet that requirement.
+The installed NKF is an echo canceller, and DTLN is the AEC model (not the
+separate DTLN noise-suppression model). DTLN-AEC can suppress additional noise,
+but headphone ambience cleanup is not validated. MDX Vocals is a music/voice
+separator, not target-speaker isolation. With headphones, No processing is the
+clean baseline; a dedicated noise suppressor should be evaluated separately for
+voice/tail damage. See [environmental noise](street_noise_removal.md).
 
-## Current source and installed build
+## Recording displayed as an ordinary sample — November 14
 
-**Checkpoint (2026-11-05):** cell-based MIC/REC recording, continuous Song
-capture split into one sample per section, native-state/FFI integration, and
-layer/master gain and distortion are implemented. A signed release containing
-these features was installed and launched on the iPhone SE 2020 / A13.
-The later **KEY → PITCH** label change and **GAIN → DIST → RVB** button order
-are in source and tested, but have not yet been installed.
+The reported voice at section 2 / loop 2 came from a 96-second output-mix MP3
+automatically inserted at section 1 / E1 in preview slot 100. Isolated production
+rendering of the backed-up file confirmed playback there and silence after its
+origin trigger was cleared. It was a rendered song containing earlier voices,
+not an undeleted mic anchor in section 2. Output-mix Stop no longer automatically
+loads/places that mix or clears the last layer. Its saved recording/checkpoint
+workflow is retained.
 
-The focused build bundles and exposes only **DTLN 512** (2) and
-**NKF → Vocals** (9). Native diagnostic reports still identify the processing
-experiment as **mic-neural-11**; that label does not identify the latest UI
-checkpoint. The floating research panel is no longer the active sequencer UI.
-All other implementations, model IDs, download pins and cached model resources
-remain available for later experiments. Restore the all profile and rebuild as
-shown in the [build instructions](microphone_self_build.md). Native and Dart
-defaults remain **DTLN 512**; a default is not a claim of best quality.
+A separate reload path reset mic metadata to ordinary-sample defaults. Same
+file/ID reloads now retain mode, parts and source metadata; different assets do
+not inherit it. UI recording provenance additionally follows recording IDs/paths,
+independent of playback mode, and displays REC even when an old save lacks mode
+metadata. This does not infer or change an unknown recording's playback policy.
+64 focused Flutter checks and native residency/reload regressions pass. The
+corrected release is installed on iPhone 14 (PID 3887).
 
-Initial r10 phone listening feedback: NKF alone is bad, while NKF → Vocals is
-pretty decent. After three vocal samples, the user did not notice earlier vocals
-accumulating in newer takes; VOCALS alone retained noticeable instruments even
-in the first recording. Keep NKF → Vocals as the working candidate. Speed, route
-recovery, longer overdub sequences and normal-motion robustness remain to test.
+The requested latest-pattern cleanup encountered a manual transfer error; all
+data was restored from the complete backup and the user confirms patterns are
+back. All 12 pattern entries, 24 indexed checkpoints and 742 original audio files
+were verified. Newer user takes/checkpoints were retained. See the
+[incident, evidence and mandatory transfer safeguards](iphone_data_recovery_2026-11-14.md).
 
-The focused-profile signed release build passes. Packaging checks verify only the four
-required compiled resources, preservation of the full source cache and restoration
-of the all profile. Flutter analysis and four transport tests pass. The app is
-about 313 MB uncompressed (75.2 MB model resources), down from 334.0 MB. User data and
-recordings are separate from these sizes.
+## Recording selection and section footer (November 13 follow-up)
 
-The latest installation updated the existing app and launched it normally;
-no uninstall was performed. The earlier r11 installation verified existing
-project files remained present. No new listening or recording-quality verdict
-was established by the subsequent UI/gain installation.
+November 14 deletion follow-up: overlapping wrapped recordings could redirect
+both selected anchors to the top waveform, leaving the underlying take behind.
+A real ordinary sample under a waveform could be skipped too. Both cases were
+reproduced in widget tests; populated cells now retain their own targets while
+empty continuation cells redirect to the waveform anchor. Native reconciliation
+also clears deleted Sub-tracks trigger state. A render regression reproduced a
+second issue: deleting A while its connected B piece played cut B because the
+voice still depended on A's anchor. Voice ownership now follows B, while deleting
+B itself retires its audio. Other section pieces and independent column copies
+remain outside the selection. Re-adding a deleted loop can trigger again.
+54 focused Flutter checks, real-engine Song/Loop deletion and live repeat edits
+at 64/257/480/1024-frame blocks, AddressSanitizer, and navigation stress pass.
+Host evidence: `/private/tmp/hp-live-repeat-delete-regression/` and
+`/private/tmp/hp-live-repeat-delete-asan/`.
+The signed iPhone update is installed and launched (PID 3407). All 785 Documents
+files remain, all 736 audio hashes match and all 542 saved audio references
+resolve; only startup timestamps/container paths changed. Both Android native
+release ABIs rebuilt. Device interaction/listening has not been exercised here.
+Deployment evidence:
+`/private/tmp/hp-live-loops-delete-iphone.ghs9fP/verification-reviewed.json`.
 
-**UI handoff (2026-11-05):** the user will test later and explicitly wants to move
-to UI now. Listening checks are deferred, not an acceptance gate for UI work:
-normal handheld movement, held notes/vibrato/quiet tails, five successive vocal
-overdubs with the newest sample auditioned alone, and stop/save/reopen behavior.
-Reopen model exploration only for a concrete failure. Street noise stays deferred.
-The user has now specified the cell-based controls below. Candidate processing
-tier labels above are not a final product decision.
+Latest header refinement: the compact selector/mode background is lighter and
+borderless. Responsive padding keeps it within 90% of header height. SELECT SAMPLE
+and the selected sample name stay white; inactive mode switches use regular
+button colors and active MIC is light orange. Mic display names strip `.wav`
+through the shared sample metadata reader, including existing takes and saved
+display metadata; file paths, regular sample names and FFI layouts are unchanged.
+The signed iPhone 14 release is installed and launched (PID 3182), with all 731
+files retained, all 690 audio hashes matching and 513 audio references resolving.
+Only display names/timestamps/container paths changed; arrangement data matches.
+Evidence: `/private/tmp/hp-header-micnames-iphone.4notCE/verification-reviewed.json`.
 
-### Cell microphone UI (current source, 2026-11-05)
+The compact sample/MIC header and recording-name follow-up is installed and
+running on iPhone 14 (PID 3160). The release compile errors in the last-placement
+cleanup helper are fixed by reading through `CellData`, without importing the
+conflicting FFI `Size` name. All 725 Documents files remain, all 684 audio hashes
+match, and 514 saved audio references resolve. Startup changed only timestamps
+and relocated container paths. Build/install/data evidence:
+`/private/tmp/hp-mic-controls-iphone.zC5roN/verification-reviewed.json`.
+Latest interaction/listening checks have not been performed on the phone.
 
-- The floating research microphone panel is removed from the sequencer screen.
-  Select one grid cell to find **MIC** next to **SELECT SAMPLE** (or the current
-  sample name). This uses the existing iOS microphone feature gate.
-- **MIC** switches the cell panel to **SAMPLE · MIC · REC · VOL · SETTINGS · PITCH · PAN**.
-  MIC is highlighted. SAMPLE is an unselected, clickable mode button that returns
-  to the ordinary sample controls and disarms recording. The header remains
-  horizontally scrollable, as before.
-- Entering MIC prepares the input without arming a take. **REC** toggles arming;
-  when active, the next main **Play** records once. It stays highlighted during
-  capture and becomes inactive after the take. It does not start recording by
-  itself. Press REC again to arm another take.
-- The controller area shows setup, arming, capture duration, input level,
-  processing, completion and errors. **VOL**, **PITCH** and **PAN** keep their
-  existing selected-cell sample controls; they do not change microphone gain.
-- **SETTINGS** opens a Takes-style overlay with the same 88% width, height range,
-  surfaces, border and close button. Voice isolation lists only bundled models.
-  Model changes are locked during playback/setup/capture/processing. Input and
-  output show the only current choices: **Built-in microphone** and **Phone
-  speakers**. There are no earphone or Bluetooth options.
-- Stop/save, sample publication and the Microphone library flow are retained.
-  Loop/Song capture behavior is described below. Backing stays at the existing 0 dB default; the
-  old research attenuation control is no longer exposed in this panel.
+SELECT owns grid taps/drags even while MIC remains prepared. Finger gestures keep
+their original touch-down anchor when crossing from regular cells into recordings
+or back; they never switch to column-only MIC selection mid-gesture. Drawing,
+hit-testing and edit targets resolve the same recording geometry. One section
+piece counts once regardless of covered rows or Sub-tracks parts. The rectangle
+keeps empty placement cells outlined when it reaches a populated sample; settings
+and counts resolve sound targets separately. Only recording-covered cells replace
+their individual outlines with the complete recording boundary. Copy retains
+its mic metadata; delete touches its real anchor once. Selection stays in the
+current section/layer, and established linked-take pitch gestures remain intact.
 
-The old recording-layer feature remains separate from this microphone-to-cell
-experiment.
+Custom Select chips show a recording's color plus **REC**, or **REC 2** etc. for
+matching copies in that section's visible grid. They count placed recording
+anchors, never continuation cells or the sample-bank slot number. Tapping a chip
+selects all matching copies. Ordinary sample chips retain their existing labels.
+Chips follow table changes and fit their text to the available width.
 
-- While stopped, select one sequencer grid cell, press **MIC**, then **REC**, then
-  the main **Play** button. REC arms one take. The selected cell is the
-  destination, not a trigger that delays recording until that step.
-- Normal models record immediately with playback. **Loop mode** saves one loop
-  (or a partial take on Stop), while backing playback can continue.
-- **Song mode** records continuously from the selected section through the end
-  of the song. Each section produces **one sample covering all its repeats**.
-  Sections of different lengths and repeat counts retain their actual audio-clock
-  boundaries. Destinations are the **first step of each section in the selected
-  grid column**, including the starting section. It does not duplicate takes per
-  repeat. Stop saves completed sections plus the current partial section; an
-  interval shorter than the existing 50 ms minimum is omitted.
-- Song input and speaker reference are continuously spooled to temporary files
-  by a worker using bounded rings. The audio engine stays running across section
-  changes; no model, file, allocation, or mic restart occurs in a handoff callback.
-  Cleanup and publication run sequentially after capture. Each saved sample has
-  the existing 5 ms fades, and carries a persisted `play_once` cell flag so Song
-  playback sustains it through repeats instead of restarting it each loop.
-  Ordinary samples and Loop-mode triggers retain their existing behavior.
-- In the restored all-experiments profile, **Calibrate → Vocals** requires **Loop mode**. The first loop shows **STAY
-  QUIET**; the second shows **SING NOW** and records the voice. Only the voice
-  loop becomes the sample. Stop during calibration cancels; Stop during singing
-  saves a partial voice take. Keep the phone still and volume unchanged.
-- Processing/sample publication may take a few seconds. The next Play plays
-  the new voice and existing samples; it can queue while the take is preparing.
-  **REC** explicitly arms another recording.
-- Takes go into an unused sample-bank slot and the selected cell, then the
-  Microphone sample-library folder. Existing shared samples are not overwritten.
-- Bottom/Omnidirectional microphone, 48 kHz capture, one AVAudioEngine rendering
-  SunVox and capturing input/reference, Apple voice processing off, no monitoring.
-  Front-mic selection was rejected and removed from the demo UI.
-- Recording backing defaults to **0 dB**. Manual −6/−12/−18 dB choices remain
-  internal test controls. Recording/preparation must not leave ordinary playback quieter.
-- One voice take is limited to 30 seconds: **per section including repeats** in
-  Song mode, per loop in Loop mode. Every destination requires a free, unreferenced
-  sample-bank slot; all slots and section durations are checked before playback.
-  There is no 30-second total-song limit. Calibration adds one preceding quiet
-  loop and remains Loop-mode-only. These are demo limits, not final requirements.
+Continuous Song pieces show chevrons at connected section edges. Selection has
+no top/bottom cap at those edges; actual endpoints remain closed. Disconnected
+source ranges or changed repeat counts do not acquire false continuation marks.
+Per-strip playback cursors are removed; the general blue playhead, active-part
+shading, paging and counters remain. Waveform bounds follow the source clock.
 
-### Song recording verification
+The footer has centered circular **−**, **+**, **/2**, **2×** controls, 48 points
+on phones and 56 on wider layouts. Icons center **−**/**+**; multiplier text fits
+inside centered content bounds. Gaps are 16 points within pairs and 40 between
+them. On narrow layouts the two pairs wrap into centered rows with full-size tap
+targets. Tutorial anchors, disabled limits and success haptics remain.
+Holding **+**/**−** repeats after a 350 ms hold, with 75 ms between completed
+edits. The repeat loop awaits native completion instead of queueing work; release,
+cancel, moving the finger away, limits, section changes, errors and disposal stop
+it. A stable grid pointer listener survives footer rebuilds and scrolling; added
+rows keep the footer visible. Releasing does not also trigger a final tap.
+**/2**/**2×** remain single actions per tap, including after a long press.
 
-The microphone bridge now follows the app's
-[native state synchronization pattern](../native_state_sync_pattern.md):
-`MicRecordingNativeState` → `MicRecordingBindings` → `MicRecordingState.syncFromNative()` via
-`TimerState`/`SyncFrequencyPolicy`. Meter/time changes use dedicated ValueNotifiers;
-the experimental inline lookups and independent Dart polling timer are removed.
-The native worker publishes a coherent seqlock prefix; audio-clock boundaries and
-disk/model work stay native. A cancellation generation prevents project switches
-from reusing recording buffers before the worker acknowledges cancellation.
+Sub-tracks (`mic_mode == 2`) now has one automatic rule for **+**, **−**,
+**2×** and **/2**: repartition the chronological source into the new section
+length without changing audio order, speed or pitch. Four 16-step parts become
+two 32-step parts, then one 64-step part. Growing further leaves one recording
+with empty rows after it. The final part retains its logical length separately
+from playback padding; padding is silent and never becomes new recorded audio.
+Shrinking splits the same tape into more parts, including an incomplete last part.
+Legacy trimmed maps recover their retained source tails before repartitioning.
 
-Portable native checks cover continuous frame partitioning across unequal
-sections, repeated loops, partial Stop, zero-valued faded edges, ring wraparound,
-backpressure and concurrent producer/worker ordering. Dart checks cover distinct
-destination reservations and the duration check including repeats, alongside the
-MIC UI/transport regressions. Compilation and these checks do not establish a
-listening verdict for actual phone transitions.
+There is no rearrangement confirmation or policy choice. The Dart API exposes
+only a typed resize action; the old native policy argument stays reserved for ABI
+compatibility and has the same automatic semantics. Overwrite/Overdub recordings
+and ordinary samples keep their existing behavior. Empty rows after a short final
+part accept ordinary samples; genuine overlapping recording footprints reject
+the whole edit. Recording colors follow the existing take-lineage identity.
 
-On the phone, record a held vocal through three sections with different lengths
-and repeat counts, then replay in Song mode. Check that each section has one
-sample, the voice does not restart at its internal repeats, and neither capture
-nor replay clicks at the handoffs. Repeat with Stop midway through a later section
-and exactly at a handoff, then save/reopen and verify the same playback behavior.
+For connected cross-section takes, the section cuts move through the same source:
+shrinking carries audio forward, growing consumes later audio. Song repeat counts
+stay unchanged, disconnected columns/takes remain independent, and source beyond
+Song end remains in the saved map. Expansion can consume all later anchors;
+shrinking afterward recreates available continuations without losing the source.
 
-## Layer/master gain and distortion
+Row edits show no progress surface. Multipliers show progress only after 350 ms.
+Competing edits stay blocked through the atomic publication. Preparation does not
+hold render exclusion. Ordinary edits preserve transport; replacing mic playback
+assets retains the safe stopped commit because seamless live replacement has not
+been verified. The user's preference is to continue playback only without a gap.
 
-Imported samples and recorded voice samples share the same playback buses.
-Layer GAIN/DIST settings are per section; master settings are project-wide.
-Gain is -12 to +12 dB (0.5 dB steps), and distortion is 0–100% SunVox saturation4
-Power. Defaults are 0 dB and distortion off. The insert order is gain → distortion
-→ existing output volume; the UI order is **GAIN → DIST → RVB**. Gain at 0 dB
-preserves the input level, so distortion still works without a gain boost.
+The recording header now places **MODE** after **REC** and before **VOL**. MODE
+opens three inline buttons below the header: **Sub-tracks**, **Overwrite** and
+**Overdub**, using the existing control-panel styling. These choices are compact:
+32 points high, at most 100 points wide, left-aligned with 8-point gaps; widths
+and labels shrink to fit narrow panels instead of stretching across wide ones. The selector has moved out
+of Microphone Settings, which retains voice processing and device routes.
+Sub-tracks is the initial choice in Dart and the shared iOS/Android native state;
+existing recorded sample modes are unchanged. Choices are locked while armed,
+recording, processing or playing; Song shows Sub-tracks selected and disables
+Loop-only choices. Returning to Loop retains the previous Loop choice.
 
-Settings persist in projects/autosave and native undo snapshots, follow section
-copy/reorder/delete, and use the existing native-owned state and central FFI
-sync. Source files and live microphone cleanup are unchanged by these playback
-effects. See [gain/distortion implementation](sunvox_integration/gain_distortion.md).
+Ordinary **2×** appends a copy of the section's sample cells; **/2** keeps the
+first half, rounding upward for odd lengths. The four-row minimum and full-song
+capacity checks remain. Reflow may create/remove continuation anchors, but never
+automatically creates sections. Source past Song end stays in the WAV's HPST v2
+map as extra final-section parts, excluded from Song playback and available to
+later expansion. A destination occupied by another sound rejects the whole edit.
+Pasted pieces resolve through live anchor offsets rather than stale map sections.
 
-## Checkpoint validation and remaining work
+Import now clears old history **and records the loaded arrangement as the Undo
+baseline**. Previously the first rearrangement after opening a project could
+become history entry zero, leaving nothing to undo. Resize completion also refreshes
+Undo availability immediately. Undo/Redo restores rows, recording maps, anchors,
+settings and resident/cold audio resources together; history is session-local.
 
-- The combined Flutter gain/control and microphone UI/bindings/plan/transport
-  suite passes: **22 tests**. The four cell UI tests were rerun after renaming
-  PITCH and reordering buttons and still pass.
-- Native audio checks verify neutral buses are bit-identical, gain ratios match,
-  and saturation remains finite and bounded. Native state checks cover section
-  copy/reorder/delete, snapshot restore and FFI offsets. The earlier Song capture
-  checks cover frame boundaries, repeats, partial Stop and ring ordering.
-- Targeted Flutter analysis reports no errors or warnings; style notices remain.
-  iOS native syntax checks, unsigned release build, signed build, installation
-  and launch passed before the final button-only changes.
-- The latest UI labels/order need the next signed build/install. Phone listening
-  checks remain pending for held vocals across section boundaries, repeat-free
-  playback, partial Stop, save/reopen, successive overdubs, gain/distortion sound
-  and normal handheld movement. Compilation and synthetic checks do not establish
-  click-free phone transitions or vocal-isolation quality.
-- Headphone/Bluetooth routing and street-noise work remain deferred. Only the
-  built-in microphone and phone-speaker routes are offered now.
+The footer invokes `table_resize_section` on a Dart worker. Native control
+ownership pins the source identities throughout preparation; WAV IO/decoding
+never holds render exclusion. Prepared assets, row movement, anchors and events
+publish together under render exclusion with one Undo edit. Failed/cancelled
+preparation preserves the arrangement/history. Mic structural edits still stop
+transport on successful publication. Competing edits are blocked while preparing;
+project teardown cancels/drains pending work. FFI prefixes/project JSON are unchanged.
 
-Regression tests live in `app/tool_tests` so they are included in the checkpoint
-(the repository's broad `test` ignore rule otherwise hides newly added tests):
+Recording colors follow a stable take lineage across replacement WAV slots,
+repeated resizing and Undo/Redo. Derived resource IDs stay unique and carry a
+visual lineage key; existing per-slot project color JSON remains unchanged. Color
+reconciliation uses accepted native bank snapshots and preserves saved colors on
+reopen, without tying unrelated recordings to a recycled slot.
+
+Verification for automatic repartitioning/MODE: **106 focused Flutter tests**
+pass for recording UI, selection, layout, color, Undo, source maps/paths, live mic
+and FFI layout. Hold-to-repeat tests cover footer movement, release while pending,
+sliding away, the minimum row limit and single-action multipliers. MODE fits 230/320/430/768-pixel panels, appears in
+the requested order, and opens below the header without a dialog. Production
+resize ASan verifies repeated row taps, join/split, a single part plus silent
+padding, source identity/order, trailing ordinary samples, other mic modes,
+first/middle/last Song edits, unchanged repeats, collapsed-take recovery,
+conflicts/failures/cancellation and real Undo/Redo. Pure-map ASan/UBSan covers
+retained legacy tails and map reopen. Existing production Song handoff/seek tests
+pass. Scoped production analysis has no errors/warnings; informational lints
+remain. Logs use `/private/tmp/hp-auto-parts-` and `/private/tmp/hp-mode-panel-`.
+
+The automatic Sub-tracks/MODE revision was installed in place and launched on
+iPhone 14 (PID 3108), with all 535 original files present and all 494 audio hashes
+unchanged. One startup working-state save only refreshed timestamps, container
+paths and two display labels; arrangement settings/audio identities are unchanged.
+All project-index entries remain, with one timestamp updated, and all 508 audio
+references resolve. Backup/evidence:
+`/private/tmp/hp-auto-parts-iphone.g8ONMC/verification-reviewed.json`.
+
+The compact MODE/hold-to-repeat follow-up was subsequently signed, installed
+in place and launched on iPhone 14 (PID 3126). All 600 Documents files, including
+559 audio files, project index and working states, are checksum-identical before
+and after; all 511 audio references resolve. Evidence:
+`/private/tmp/hp-hold-compact-iphone.eijxus/verification.json`.
+
+The following deployment records describe earlier revisions and are retained as
+backup history; they do not override the automatic rules above.
+
+The earlier November 13 revision was installed on iPhone 14 with all 485 files /
+445 audio files preserved; its backup remains
+`/private/tmp/hp-ui-resize-iphone-install.P94i0a/`. This follow-up was subsequently
+installed in place and launched on iPhone 14. All 489 pre-update files remain;
+all 449 original audio files are checksum-identical. The post-copy contains
+16 newer recording/resize assets and one newer structurally valid working state;
+these were preserved. All ten project-index entries remain (only one timestamp
+changed), twelve checkpoints only rebase container paths, and all 506 saved
+audio/source references resolve. Evidence:
+`/private/tmp/hp-select-followup-iphone.ErfY5i/verification-reviewed.json`.
+The final selection-area/color correction was installed in place afterward.
+Its backup `/private/tmp/hp-selection-color-iphone.xSdEWe/` verifies all 507 files
+and 467 audio files byte-for-byte, unchanged project index/working states and
+505 resolved audio references. After the phone was unlocked, the updated app launched successfully and remained
+running (PID 2440); launch/process evidence is stored alongside that backup.
+Audible phone checks remain separate from host testing and startup validation.
+
+Run the production resize harness with:
 
 ```sh
-cd app
-flutter test --no-pub tool_tests/bus_drive_test.dart tool_tests/bus_drive_control_test.dart tool_tests/microphone_cell_ui_test.dart tool_tests/mic_recording_bindings_test.dart tool_tests/mic_recording_plan_test.dart tool_tests/mic_recording_transport_test.dart
-python3 tool_tests/mic_model_profiles_test.py
+python3 app/tool_tests/run_mic_song_playback_test.py --test section_resize_native_test
+python3 app/tool_tests/run_mic_song_playback_test.py --test section_resize_native_test --sanitize address
 ```
 
-Build prerequisites, pinned model preparation and the required SunVox device
-library rebuild are in [the self-build guide](microphone_self_build.md). Compiled
-model caches and generated libraries are excluded from Git; the model manifest,
-licenses, scripts and small NKF source package are included.
+## Latest verified checkpoint (November 12)
 
-## What we tried and what the evidence says
+- Latest signed source, including the section navigation hardening, is now
+  installed in place and running on iPhone 14. All 438 Documents files remain;
+  all 398 audio files and project index/latest states match the pre-update
+  checksums. Twelve checkpoint metadata files only rebase their audio path's
+  container prefix; their other fields and relative targets are unchanged.
+  All 124 saved audio references resolve. Backup and verification evidence:
+  `/private/tmp/hp-latest-iphone-install.OK18KV/`. No uninstall/storage clearing.
+- Song mic playback handoff: a replacement take clears the previous voice's
+  retirement flag when its anchor starts. Previously, a different take in the
+  same column could start and then be stopped by the next render observer.
+  Manual section seeks in both modes evaluate the destination's first row using
+  `sv_set_position_and_start`. Native ownership and one recursive
+  render exclusion cover the retirement request, target/mic state, effects and that seek.
+  Song-to-Song seeks reuse the existing sequence/prepared audio. Old mic voices
+  are retired by their pattern-owned IDs through the render observer, rather
+  than a live-event NOTE_OFF that can leave a shared take overlapping the new one.
+  The original first-repeat gate remains; the earlier removal was reverted.
+  The device-free production regression reproduces the silent first repeat and
+  old-voice overlap with their fixes removed, then checks separate/shared/discontinuous takes, ordinary
+  samples, missing parts, changed repeats, source offsets and stopped navigation
+  at 64/257/480/1024-frame callback sizes. A separate concurrent render check
+  performs 20 forward/back seeks. The
+  existing native publication/restore/live voice suite also passes. The broader
+  [section navigation review](section_navigation_stability.md) covers rapid
+  switching, pending transport requests, effects, coherent polling and fade
+  cancellation; it supersedes the earlier Song-only manual seek implementation.
+  Normal and sanitizer runs pass, as do iOS/Android engine/app builds. The broader
+  Android update was installed in place after phone approval at 14:39 on
+  2026-11-12, launched and stayed resumed. Its installed APK matches the tested
+  release by checksum; the earlier narrower deployment below is retained as history.
+  These are
+  playback fixes; audio assets are loaded before the reproduced failure.
+  Run `python3 app/tool_tests/run_mic_song_playback_test.py` on macOS. This builds
+  a temporary host engine with the production mobile boundary hooks enabled.
+  The signed Android `prod` release was installed in place on Redmi Note 8 and
+  launched. APK certificates match and the original install time/data directory
+  remain. Private assets could not be checksum-read through ADB; audible device
+  confirmation is pending. The previous APK and regression logs are retained at
+  `/private/tmp/hp-song-playback-review/`.
+- Live recording VOL updates the held voice without restart or an overlapping
+  preview. Native rendering checks smooth changes, silence/recovery, shared-slot
+  isolation, inherited/restored levels, Loop wrap and current Song anchors.
+- Live PITCH also updates held voices in place. Preview is used only when the
+  selected sound is inactive, including while transport is playing. Sub-tracks
+  waveform lengths follow pitch and part/cursor displays follow actual source
+  frames rather than transport repeats.
+- All 67 focused pitch/volume/waveform/microphone Flutter checks pass. Complete iOS
+  device and Android arm64-v8a/x86_64 engine libraries were rebuilt, and the signed
+  iOS release build passed. Android app/device validation remains separate.
+- Installed the whole-take Song pitch layout update in place on iPhone 14.
+  Launch was blocked because the phone was locked. All 436 Documents files match
+  the pre-update checksums, including
+  all 396 audio files, the project index and latest states; all 124 saved audio
+  references resolve. Backup/manifests:
+  `/private/tmp/hp-whole-take-install.CXyZvs/`. A network interruption during the
+  post-update copy was resolved by copying its remaining files and re-copying
+  the interrupted file; the complete comparison has no missing/changed/added
+  files. User listening remains pending.
 
-User listening is the quality evidence below. Device integration checks and
-synthetic measurements establish different things and must not be substituted
-for a successful musical-vocal recording.
+## Earlier verified checkpoint (November 10)
 
-| Approach | Result / limitation | Current position |
-| --- | --- | --- |
-| Earlier dual-output/monitoring approaches and Apple voice-processing AEC | Earlier playback/session problems; dense/loud backing caused disrupted or robotic vocals and leakage. Low speaker volume helped. | Historical approaches; not the active neural capture path. |
-| LocalVQE v1.3, **Enhanced** | Decent results mainly with backing reduced to −18 dB; poor full-volume results. | Available comparison. |
-| LocalVQE v1.4 adaptive frontend + residual mask, **Echo only** | Did not resolve the preservation/leakage tradeoff. | Available comparison. |
-| **DTLN 512** | One of the stronger candidates; processing speed acceptable. Singing preservation needs testing beyond speech. | Simple-path candidate and current demo default. |
-| UVR MDX-Net Voc FT, **VOCALS** | Preserves musical vocal sounds well, but also retains vocal samples coming from the speaker. | Useful separation stage; alone cannot distinguish live from backing vocals. |
-| **DTLN → VOCALS** | Quieter and trims some sustained-note tails. The stage responsible has not yet been isolated by intermediate listening. | Comparison; gain loss and missing tails must be evaluated separately. |
-| Adaptive frontend without its suppression mask, **FILTER ONLY** | Too much playback captured at backing 0 dB. | Not suitable alone in the tested configuration; retained for diagnosis. |
-| **FILTER → VOCALS** | Best subjective compromise so far. By the third vocal overdub, earlier vocal tracks were still faintly audible. | Current stronger-cleanup baseline, not a solved result. |
-| Public **Deep Echo Path Modeling** checkpoint, Interspeech 2024 | Local PyTorch evaluation underperformed DTLN on our controlled fixtures. | Not ported or bundled. This does not invalidate its paper's different benchmarks. |
-| **CALIBRATE → VOCALS** | Initially decent with tolerable lo-fi bleed; a subsequent loud-singing → speech overdub test produced strong singing leakage in the speech sample. Integration/timing/Stop checks pass. | Not reliable for this overdub case; use exported stages and a quiet-to-quiet capture to diagnose it. |
-| **NKF / NKF → VOCALS** | User says NKF alone is bad; NKF → Vocals is decent, with no earlier vocals noticed after three vocal samples. VOCALS alone still retains instruments. | Explicitly retained as a final-solution candidate. Validate consistency, musical tails, normal handheld use and longer overdub chains. |
+- Sub-tracks, waveform/bounded selection, Overwrite wrap display, 5 ms mute/solo
+  gating, visible mode settings, foreground-output recovery and local path
+  relocation are implemented in the working tree and installed on iPhone 14.
+- Latest focused suites passed: 16 mic-grid tests, 10 settings tests and six
+  local-audio-path tests. Native checks cover cassette rotation/coverage,
+  real-engine wrap/mute behavior, prepared publication/restore and hardware-output
+  recovery. These were separate targeted runs, not a new full-app regression run.
+- After the path-repair update, all 169 root mic WAV/source files matched the
+  pre-update checksums. The seven original projects were retained; a separate
+  **Recovered mic recordings** project preserves the earlier mic arrangement.
+- **User confirmed:** the recovered project opens and plays, and its recordings
+  survive closing/reopening the app without a missing-samples notification.
+  The earlier apparent loss came from stale iOS Data-container paths.
+- Foreground-output recovery has build/native-test evidence, but a direct
+  background → foreground → Play confirmation is still not recorded. The full
+  Android/cross-section listening matrix and deferred MIC-1/MIC-2 bugs remain open.
 
-Latest user listening feedback (2026-11-04): an initial **Calibrate → Vocals**
-result was decent with some acceptable lo-fi leakage, but a later loud singing
-sample leaked strongly into the following speech sample, both recorded in that
-mode. Do not treat the earlier tolerance of small leaks as acceptance of this
-strong-overdub failure. The user stayed quiet during calibration but may have
-changed volume. Saved start volumes were 75% for singing and 90% for speech;
-this proves a between-take difference, not a within-take volume change. Changing
-volume between takes is compatible with a fresh calibration at the new level.
-Both revision-9 stage exports are available locally. The second take's final
-gain was −1.68 dB, so output gain boosting does not explain this failure.
-Preserve musical voice while investigating the larger residual.
+## Scope and product behavior
 
-The later intended quiet-to-quiet capture has an **unverified quiet annotation**.
-After reviewing file provenance, the user cannot remember the exact performance
-and asks to move on to different solutions. Its earlier −0.08 dB template,
-roughly 1.7 dB DTLN/FILTER → VOCALS and 0.044 dB frozen-FIR figures are total-signal
-energy changes; do not use them as established echo-rejection scores or proof of
-cancellation failure. Wanted live voice could contribute to that energy. Keep
-the files for diagnostics, but do not gate further comparisons on this case.
+Record a vocal into the sequencer using the phone's built-in microphone and
+speakers. Cleanup must preserve singing, humming, held notes, vibrato and quiet
+tails. Audio stays local. No live microphone monitoring or cloud processing is
+used. Wired routing is implemented as described above; Bluetooth routing and
+[street-noise removal](street_noise_removal.md) remain deferred. Normal handheld use is the quality target; stationary-phone
+calibration is not part of the normal workflow.
 
-The user deleted the previous take from the destination cell before earlier
-tests. Accidental reuse of that take was not the explanation. Later experiments
-intentionally contain earlier vocals elsewhere in the backing; those are the
-real interference that successive overdubs must reject.
+### Controls and selection
 
-**Reference provenance audit (2026-11-04):** the user hears only one voice in
-the exported digital reference. The current project snapshot's two voice cells
-are newer takes: slot 75 `Mic_1793793666224` and slot 76 `Mic_1793793701886`.
-The latter is the output created by the very capture being analysed. Both copied
-library files match their project hashes and reconstruct sample-exactly from
-their archived final stages. Slot 75 is identified in both digital reference
-loops after accounting for playback pitch. The new slot-76 file could not itself
-have played as backing before it was produced. Thus the current project's two
-voices do **not** establish two playback voices during that capture. There is
-not yet proof of a missing-reference bug. The user cannot remember whether they
-performed during SING NOW and explicitly wants faster trials of alternatives.
-Treat the earlier backing-only interpretation and echo scores as unverified,
-without asking more historical questions as a gate. No app code or installed
-build changed during the audit.
+- Opening a pattern selects its first cell. MIC appears next to SELECT SAMPLE
+  or the current sample name, using the same UI on Android and iPhone.
+- MIC opens SAMPLE · MIC · REC · VOL · SETTINGS · PITCH · PAN. MIC is selected;
+  VOL is initially unselected. VOL/PITCH/PAN edit the selected cell/sample,
+  rather than microphone input gain. SAMPLE disarms REC and restores sample controls.
+- Tapping a mic recording in MIC or SAMPLE selects its bounded column piece.
+  One outline surrounds the piece; its underlying cells have no individual
+  selection outlines. Empty MIC columns select the current section's full height.
+  Selecting a layer tab A–E clears the lane selection and shows layer controls.
+- REC is light when idle, dark red when armed and red during capture. While
+  stopped, REC arms the next main Play. During playback, REC punches in immediately
+  at the playhead without restarting transport. The tapped cell's row does not
+  determine a live take's start. A second REC tap finishes capture while playback
+  continues; main Stop finishes both.
+- Capture locks competing grid/section edits while retaining vertical scrolling
+  and access to REC/Stop. The recording lane uses uniform, subdued mic styling
+  without a bright start cell or anchor icon. A pulsing red edge and dot mark
+  the live lane in every mic mode until capture stops. Preview never creates
+  sample references in trailing cells.
+- Both platforms show **Processing mic sample...** with a progress bar and no
+  percentage or model-specific helper prose. Publication remains part of the
+  busy state; another take waits until it completes.
+- SETTINGS offers the three processing choices below and built-in microphone /
+  phone speakers only. Model changes are locked during playback or busy work.
 
-Capture without backing sounds reasonably good. Higher speaker volume and denser
-backing worsen quality. Continuity/clipping checks on affected captures did not
-establish a digital dropout explanation. Speaker distortion, acoustic changes
-and microphone dynamics remain hypotheses to investigate, not a complete proven
-diagnosis.
+### Microphone lifetime
 
-## Important implementation limits
+The first MIC use requests permission if needed and prepares the platform graph.
+There is no app-start microphone prewarm. After successful preparation, foreground
+MIC ↔ SAMPLE switches retain the graph to avoid repeated initialization lag.
+The microphone remains active in SAMPLE: its privacy indicator and power use
+continue, but no take is written until REC starts.
 
-- DTLN and LocalVQE processing runs at 16 kHz. Upsampling does not restore detail
-  removed by that bandwidth or by suppression.
-- FILTER → VOCALS subtracts the 16 kHz frontend's estimated echo from the
-  original 48 kHz mic, then runs MDX at 44.1 kHz. It preserves upper mic
-  frequencies but **does not cancel upper-band echo**.
-- Calibration performs acoustic-template subtraction at 48 kHz before MDX.
-  Its template comes from the quiet loop. Alignment and constant gain are
-  derived from digital playback, never fitted to the live singing.
-- Current calibration alignment uses whole-sample shifts. Matching digital
-  backing proves neither acoustic repeatability nor cancellation quality. Phone
-  movement, hand/posture changes, speaker/mic gain dynamics, first-loop startup
-  and reverb carried across loops can all cause residual bleed.
-- The existing calibration option always runs VOCALS for the published sample.
-  Revision 9 additionally exports the **calibration-only** interval, exact MDX
-  input and unscaled vocal output for developer comparison. There is no separate
-  calibration-only app mode. See the [comparison guide](microphone_calibration_comparison.md).
-- Current calibration needs the matching complete backing loop. Adding a new
-  vocal track changes that backing, so a previous acoustic template cannot be
-  assumed valid for the next overdub.
+Backgrounding, leaving the sequencer, opening Library/Settings or starting the
+separate full-mix recorder releases input. Background/navigation cancels the
+unfinished take and asynchronously waits for native acknowledgement before
+freeing project resources. A running model invocation may need to return before
+cancellation completes. Route interruptions may require preparation again.
 
-Physical checks passed for calibration followed by one full voice loop, quiet-loop
-Stop/cancel with no take created, and early Stop during the voice loop. The saved
-WAV excluded the calibration interval; capture/reference had no reported gaps;
-automatic completion kept playback running. Short phone checks took about four
-seconds to process. They do not establish full-volume singing quality or speed
-for every take length.
+The main transport Record button starts the output-mix recorder even when MIC is
+selected. Starting it releases the prepared microphone graph and switches the
+cell panel to SAMPLE; it does not arm a microphone take. An active or processing
+mic take must finish before the graph can be released.
 
-## Next practical tests
+### Loop recording
 
-The user wants to keep NKF → Vocals as a final-solution candidate without needing
-to establish exactly why it sounds better first. Prioritize short practical tests:
+**Overwrite is the initial default.** REC can remain on across wraps. The latest
+audio at each reached tape position replaces the earlier pass, including a final
+partial overwrite; this is not a latest-complete-loop rule. Cleanup publishes
+one sample at the original punch-in row, rotating the captured interval back to
+that anchor. Native coverage identifies overlapping old cells/tails to replace
+in the destination column. Other columns and shared source files remain intact.
+The old destination column is suppressed during capture and pending publication.
 
-1. **Normal handheld use and musical preservation:** usual speaker volume, ordinary
-   hand/posture changes; include an onset, held note, vibrato and a quiet tail.
-2. **Longer overdub chain:** extend the encouraging three-vocal result to at least
-   five additions. Audition each new sample alone after saving, so the full backing
-   does not mask residual earlier voices. Some lo-fi bleed is acceptable; strong
-   accumulating old vocals or damaged new voice are failures.
-3. **Practical limits and usability:** try sparse/dense backing at normal volume,
-   then a somewhat louder physical speaker setting. Check save/reopen persistence,
-   repeated Play/Stop, interruptions and processing delay after audio quality is
-   consistent. Retain ordinary playback level after recording.
+**Overwrite display/selection correction (November 10):** one-shot mic takes
+are now laid out from their own trigger row and WAV duration, with the same
+semitone-quantized pitch as playback. A late Loop take is drawn as a bottom
+piece followed by its continuation at the top, cropping the chronological
+waveform at the wrap instead of squeezing it into the remaining bottom rows.
+Partial takes leave uncovered rows empty; later step expansion exposes only the
+actual audio duration. Song drawing clips at the section end instead of wrapping.
+Sub-tracks retain their mapped original bounds.
 
-Street ambience and future route-aware headphone cleanup are tracked in the
-[separate deferred issue](street_noise_removal.md). No outdoor mode comparison
-or environmental-noise target is required in this speaker-bleed phase.
+The grid retains all mic anchors in a column, rather than one preferred anchor.
+Tap hit-testing resolves the recording at that row in MIC and SAMPLE views.
+Both wrapped pieces select the same recording, with separate bounded outlines
+when there is an empty gap; settings retain the original trigger row. Untouched
+Overwrite recordings/sample cells remain available. A blank MIC-column tap
+selects the column instead of jumping back to an unrelated recorded piece.
 
-Resume new model trials only for a concrete issue, such as accumulating old vocal
-tracks, lost musical tails, unacceptable normal-motion behavior or excessive
-processing cost. Prefer a targeted fix/comparison to another broad model menu.
+White recording outlines use each selected recording's waveform spans, even
+when MIC arming selects the whole column. An eight-step recording inside a
+sixteen-step section therefore has an eight-step outline. Empty columns have
+only the existing column highlight. The outline shares normal cell selection's
+thick bottom/left and thin top/right edges; wrapped pieces remain separately
+bounded. Fourteen focused mic-grid tests cover this behavior.
 
-## Diagnostic experiments (available, not a gate on further trials)
+Verification: 40 focused Flutter regressions cover waveform loading, wrapped
+geometry, step-15 full/partial takes, independent takes, pitch, selection and
+recording state. Native cassette tests include repeated passes with a partial
+final overwrite at a row-15 anchor; circular replacement/conflict checks and
+real SunVox capture suppression and wrap-edge renders at 16/44.1/48 kHz pass.
+These checks found no capture/rotation defect for the reproduced layout cases;
+device listening remains a separate check.
 
-### 1. Separate subtraction quality from vocal-separator damage
+### Reopen after iOS updates (November 10)
 
-Revision 9 implements local stage exports and a Mac listening-export tool; user
-singing comparison is the next gate. Follow the
-[comparison guide](microphone_calibration_comparison.md) to compare **the same capture**, using the current workflow:
-one quiet loop followed by one singing loop. No second singing performance is
-needed. Compare:
+Saved local paths can contain a previous iOS Data-container UUID. Local audio
+resolution now rebases the complete Documents-relative path into the current
+container before basename fallbacks, and includes mic WAVs at Documents root.
+The same resolution applies to continuous mic sources on snapshot import and
+archive export, so playback and nondestructive step editing retain their files.
+Six filesystem regressions cover moved containers, root mic WAVs, source WAVs,
+nested paths with duplicate basenames, relative/file-URI paths and missing files.
+Update verification must check referenced audio files as well as pattern IDs.
+The iPhone update preserved all 169 root mic WAV/source files by checksum. The
+user subsequently confirmed that the recovered project plays after app closure
+and reopen without a missing-samples warning.
 
-1. The voice interval after calibration subtraction, with MDX bypassed.
-2. That same interval after VOCALS.
-3. Optionally, their delay-aligned difference: what VOCALS removed. Listen for
-   wanted sustained notes and tails in that removed signal.
+### Foreground audio recovery (November 10)
 
-Preserve the raw 48 kHz mic/reference and unscaled intermediate results. Use
-matched loudness for quality listening and separately report actual gain changes.
-Do not mistake a quiet output for good echo cancellation, or compensate for
-missing tails by simply increasing gain. Make these developer comparison tools;
-do not add several normal recording steps or cells to the product workflow.
+Foreground audio recovery now waits for lifecycle mic shutdown before
+reactivating the iOS audio session and restarting miniaudio output. Play retries
+the same recovery and returns failure if output cannot start, instead of
+briefly starting a transport with no hardware clock. Recovery preserves the
+transport position and never starts miniaudio while the mic AVAudioEngine owns
+rendering. A host regression checks recovery, failure propagation and retained
+transport state; an iPhone background/foreground listening check is still needed.
 
-### 2. Measure acoustic repeatability with a quiet-to-quiet test
+### Live recording volume (November 12)
 
-As a separate optional diagnostic, stay quiet during **both** loops and subtract the first
-acoustic pass from the second, without fitting the canceller to the second mic
-pass. Export the result before MDX. This measures remaining backing without any
-singer to accidentally suppress. Account for cold-start/reverb differences; a
-warmup pass or averaged quiet passes can be explored as diagnostic variations.
-Those extra passes are not yet approved as the normal recording workflow.
-The comparison tool's `--quiet-only` flag reports unscaled pre-MDX residual
-energy, including separate startup/remainder regions, without matching loudness.
+The selected recording's VOL now writes its saved cell volume while the fader
+moves, without waiting for the old trailing debounce. One undo entry is recorded
+on release. Waveform selection resolves the actual audio anchors even outside
+SELECT mode, excluding empty visual continuation cells. VOL never starts a
+preview, whether playback is active or stopped, in either the recording/cell or
+sample panel. During playback it updates the running recording voice; when
+stopped it changes the saved setting silently. PITCH retains preview audition.
 
-If cancellation is poor before any singing, first investigate fractional-delay
-alignment, acoustic gain stability and template repeatability. If cancellation
-is strong and wanted notes disappear only after MDX, focus on the separator or
-its strength instead. With real singing, also check non-additive microphone
-processing; a clean additive synthetic test does not cover that case.
-The intended quiet test's annotation remains unverified. An integer-lag
-diagnostic over ±100 ms found its best whole-pass acoustic correlation at zero
-additional lag, so a simple large fixed timing offset is not established as the
-explanation. Fractional timing, response/gain dynamics and other acoustic changes
-remain open. Additional stationary tests must have a specific diagnostic purpose;
-stationarity is not an accepted everyday recording requirement.
+The optional engine hook `hypnopitch_cell_velocity(pattern, track, line, module)`
+reads the cell's resolved volume under render exclusion. The engine caches its
+last host value and sends a velocity update to that voice ID only when it changes.
+Sampler's existing volume interpolation smooths the change; position, pitch and
+envelopes keep running. Zero silences the voice without retiring it, so raising
+VOL resumes in place. Other columns using the same sample remain independent.
+Continuous Song Sub-tracks follow the current section anchor, including inherited
+sample volume and restored state. Recording VOL still precedes layer/master FX;
+extreme distortion can reduce the perceived attenuation of intermediate values.
 
-Latest direction: park this historical case and use rapid same-performance
-listening comparisons to assess different approaches. Do not turn its uncertain
-annotation into a blocker for new trials or a model ranking.
+The production native render harness checks half volume, smooth attenuation,
+silence, zero-start recovery, in-position restore, sample inheritance, shared-slot
+isolation, Loop wraps and current Song-anchor resolution. Existing mute/solo and
+publication/restore checks also pass. All 34 focused volume/microphone UI tests
+pass. The complete iOS device archive and Android arm64-v8a/x86_64 libraries were
+rebuilt; a normal Flutter build alone would retain the old engine behavior.
+The signed iPhone release including no-VOL-preview behavior was installed in
+place and launched with all files preserved. Device listening remains pending.
 
-### 3. Frozen 48 kHz echo-model diagnostic
+### Live pitch and actual source position (November 12)
 
-The first offline FIR experiment is implemented; see the
-[method, commands and results](microphone_frozen_echo_model.md). It fits/chooses
-the model solely within the first quiet loop. The selected model achieved
-16.39 dB training and 11.34 dB separate quiet validation reduction, but only
-0.044 dB on the following user-designated quiet loop. A known synthetic echo
-using the same playback reference gave 42.26 dB second-loop reduction. This is
-not a useful new recording option. Raw-loop audition revealed an additional voice
-line in the second mic pass; the user clarifies that both voices are saved project
-playback, supporting the backing-only annotation. The raw clips were unprocessed
-diagnostic input, so their audible instruments do not assess isolation quality.
-The first-versus-second audible voice count does not by itself prove the digital
-backing changed. The installed app is unchanged.
+PITCH changes are sent immediately to native cell/sample settings, with one undo
+entry on gesture end. The weak `hypnopitch_cell_pitch` hook retunes the existing
+voice ID and updates retained pitch state without restarting the sample or
+changing its volume/envelope. Shared samples in other columns stay independent;
+sample defaults affect only inheriting cells. Sampler speed and duration change
+normally, as accepted by the user; no duration-preserving pitch DSP is added.
 
-Fit a regularized full-band linear filter from quiet playback/reference data,
-then freeze it during singing. Compare it with the acoustic template and current
-16 kHz frontend, both with and without the same VOCALS stage. If held-out quiet
-captures improve, test nonlinear reference branches to model speaker distortion.
-Keep all fitting outside the live voice interval and validate on audio not used
-for fitting. The linear offline tool now exists; nonlinear branches and app
-integration remain proposals, with no proven gain on the real second quiet pass.
+Preview is used when the selected sound is inactive, whether transport is stopped
+or running. Active-voice queries exclude virtual previews, distinguish the exact
+originating cell, and yield on ownership/slot contention. Pitch previews are also
+retired if a selected pattern voice starts during audition. Sample setting
+notifiers project accepted native volume/pitch after restore/import as well.
 
-A frozen filter, like a frozen acoustic template, does not by itself satisfy the
-handheld-use gate. Use it to diagnose full-band modelling/held-out quiet
-performance, not as a promise of motion tolerance. A practical speaker solution
-must demonstrate reference-specific rejection while the acoustic path changes,
-without erasing the new musical voice.
+The new `sv_sampler_voice_position` API returns the actual source-frame cursor.
+App FFI reads use nonblocking native/render ownership (-2 = busy, retaining the
+accepted UI cursor). A notifier driven every third existing central sync frame
+refreshes waveform overlays without an extra poller or saved-state writes.
+Sub-tracks duration scales with pitch. The active part, page and waveform cursor
+follow source frames, including sample wraps and mid-playback pitch changes.
+If a pitched Song voice has drifted into source audio outside the section's
+planned part range, the display shows that actual part with a take-wide counter.
+Waveform files and capture processing are unchanged.
 
-Unlike matching a whole acoustic waveform, a fitted echo model might learn from
-a shorter representative excerpt and apply to other backing material. That could
-reduce calibration friction, but depends on sufficient excitation and a stable
-signal path; short or reusable calibration is not currently supported or promised.
+Production render checks verify cursor continuity at 2x/0.5x/1x, independent
+shared-slot voices, inherited and explicit pitch, state restore, source wrap/end,
+current Song anchors, preview exclusion and busy snapshots. The 67 focused Flutter
+checks cover live commits/undo, stopped/active/inactive preview policy, waveform
+scaling and actual-source counters, including Song drift across part ranges.
+Engine libraries were rebuilt for iOS arm64 and Android arm64-v8a/x86_64. The
+signed iOS release was installed in place and launched; the data comparison is
+recorded in the latest checkpoint above. Device listening remains pending.
 
-### 4. Expand models only when the comparisons identify a need
+### Whole-take Song pitch layout (November 12)
 
-Other vocal-stem separators remain candidates if they preserve musical voice
-better. Larger speech enhancers, NKF comparisons, custom nonlinear neural echo
-prediction and singing-trained reference-conditioned separation remain research
-options, not the immediate implementation plan. The reviewed research did not
-identify a verified turnkey model for our exact full-volume, same-singer overdub
-scenario. Training a custom model is not yet a product commitment.
+A continuous Sub-tracks take spanning linked Song sections now has one source
+origin and one pitch-scaled time map. Section views show intersections of that
+map with their repeat windows, rather than resizing each section's original
+source slice separately. A source part can continue across a section boundary;
+faster playback can place multiple original parts in an earlier section and
+leave later views empty. Padded frames consume time without stretching the
+recorded waveform. The counter retains whole-take part numbering, and waveform
+clipping, source cursor, repeat paging, hit-testing and selection outlines use
+those same source fragments. Changing selection does not restart the map.
 
-Running VOCALS independently on the mic and acoustic backing and then subtracting
-the stems is a lower-priority experiment: separation is nonlinear, so the backing
-estimates can change when live singing is present. Cancellation before separation
-remains the primary baseline. Removing backing vocals from audible playback is
-a distinct UX tradeoff and would require an explicit user choice.
+Cell PITCH gestures apply to all contiguous anchors of that take in the same
+column, committing one undo step at gesture end. Slot reuse in other columns or
+a discontinuous source range does not link recordings. Sample-default controls
+retain their inheritance semantics. Projection uses current Song step/repeat
+lengths; an edited repeat count that breaks native continuity falls back to the
+existing section view. Existing Song transport boundaries still govern voice
+lifetime; this UI projection does not extend the arrangement.
 
-## Gates for keeping a processing option
+Verification: 67 focused Flutter checks pass, including 0.5x/2x whole-take
+projection across selected sections, repeated windows, padding, and linked pitch
+edits with shared-slot isolation and one undo commit. Scoped analysis has no
+errors or warnings. Native DSP and engine binaries are unchanged by this layout
+follow-up.
 
-- New vocals retain pitch, vibrato, onsets and quiet tails at usable level.
-- Existing vocals, including the same singer, do not accumulate noticeably across
-  successive overdubs. Test at least the observed third-overdub failure and use
-  longer repeated-overdub tests before claiming reliability.
-- Backing playback remains clear and returns to normal level after recording.
-  Compare physical speaker volumes with fresh captures; scaling a saved file is
-  not a simulation of changing speaker distortion.
-- Silent-user recordings reveal leakage; singing captures reveal preservation.
-  Use both, plus controlled additive mixtures with an isolated singing target.
-- Compare identical captures across pipelines. Keep synthetic scores, physical
-  integration, actual simultaneous-recording quality and user preference distinct.
-- Processing time, memory and route/interrupt recovery stay acceptable on the
-  target phone. Save/publication must not disrupt SunVox playback.
-- A calibrated option must noticeably outperform the simpler paths often enough
-  to justify its extra step. If its improvement is marginal or fragile, favor the
-  simpler user flow and continue investigating internally.
-- The everyday built-in-speaker path must tolerate normal handheld movement.
-  Requiring a completely still phone is acceptable for a controlled diagnostic,
-  not evidence that the everyday usability gate has passed.
+### Instant mute/solo (November 10)
 
-## Handoff boundaries
+Layer and column mute/solo now change a per-voice Sampler gain gate instead of
+removing notes from patterns. This covers ordinary samples and continuous mic
+lanes, including Sub-tracks. Running voices fade over 5 ms while retaining their
+sample position, so unmute resumes immediately at the current playback position.
+Other columns sharing the sample remain independent. Native flag writes take
+slot render exclusion; Flutter no longer rebuilds all patterns for each toggle.
+The full-column mic waveform overlay now shows the existing mute/solo shading.
 
-Diagnostic exports, singing/speech capture comparisons and the first quiet-to-quiet
-measurement are complete. The quiet result exposes poor subtraction before MDX;
-the user additionally rejects a stationary-phone requirement for everyday use.
-The first full-band frozen FIR learns the first quiet pass but fails to improve
-the second in total-energy terms; a matching synthetic check succeeds. A later
-project/file audit shows the second current voice file was created by that capture,
-so its presence in today's project does not establish playback during recording.
-The user cannot remember that performance and requests moving on. Do not treat
-its energy as echo rejection, and do not block further trials on reconstructing it.
-NKF and NKF → VOCALS comparisons are exported alongside the current calibrated
-result; the user then requested building/installing the solutions themselves.
-Both are now integrated in source revision 10, with
-[self-build instructions](microphone_self_build.md). Next is user phone testing
-of the two new immediate-recording modes, without a quiet calibration loop.
-Latest user decision narrows this to **NKF → Vocals** as the working candidate:
-validate consistency before exploring further approaches. Street noise is a
-separate deferred issue and should not expand the current speaker-bleed work.
-Keep the handheld-use gate; do not add normal calibration steps. Musical preservation still needs
-listening to the exported stages; quiet energy scores cannot establish it.
-Preserve DTLN 512 and
-FILTER → VOCALS as comparison baselines, bottom input, normal-volume defaults,
-no monitoring, and the ordinary selected-cell/sample-library flow. Keep later
-headphone work separate from the hard built-in-speaker isolation experiment.
+The production host-render regression verifies both recording/sample voices,
+layer/column isolation, muted starts, exact gain ramps, rapid reversal and
+in-position resume. The mic-grid widget regression verifies that shading updates
+immediately. This does not replace a device listening check.
 
-The experiment log contains model pins/licenses, native/Dart file locations,
-device checks and raw-cache formats. Calibration archives additionally contain
-48 kHz playback references and quiet-loop markers for reprocessing. Audio stays
-local; transient recordings/comparison artifacts are not committed to the repo.
+### Sub-tracks implementation (November 9–10)
+
+The new Loop choice is **Sub-tracks**, alongside Overdub and Overwrite. Song
+capture selects Sub-tracks internally. The native callback marks exact pass
+boundaries; both recording workers retain the complete captured interval.
+Partial punch-ins are padded with silence and Song's initial repeat is retained.
+Host-clock boundary conversion allows up to 1 ms of clock variation while
+retaining the exact observed cuts. A slightly late first wrap uses zero initial
+offset; it must not invalidate the whole take. Native Sub-tracks preparation
+failures set explicit messages, and Flutter supplies a fallback for empty errors.
+For Song, cleanup processes the entire cross-section take once and writes one
+continuous playback WAV. One sample-bank slot is shared by its affected section
+anchors. The first encountered anchor starts a SunVox Sampler voice at its saved
+file offset; following anchors from the same take do not retrigger it. An
+explicit seek retires that voice and evaluates the destination section's first
+row immediately, so an anchor at the section start is not skipped.
+The retirement flag is cleared when a new anchor starts, after the boundary has
+retired the preceding voice; it must not silence the replacement on the next
+render callback. Continuous source-adjacent anchors retain their original voice.
+Loop mode configures the same sample to loop only the selected section's frame
+range. If a section loop count changes after capture, the voice stops at that
+section boundary and the next section starts from its own offset. Publication
+validates all affected sections and swaps the single sample and anchors together,
+so a failed batch leaves the previous columns intact. Flutter records one Undo
+after that batch. A Loop-only take still loops its ordered parts in one sample.
+
+The UI shows at most four vertical waveform strips per page. Pages slide and
+fade when playback reaches the next group of four. A nearly transparent counter
+stays at the top of the visible column as the grid scrolls: capture shows the
+current part number, playback shows current/total for this section's piece, and
+idle shows its total. Song parts beyond the configured repeat count are gray.
+Waveform extraction runs in a Dart isolate, reads the saved playback WAV and
+its HPST edit map, and caches peak envelopes independently for each part.
+Original step counts in that map bound both drawing and selection after end
+expansion; transport padding remains silent and appears as empty grid cells.
+The lane styling persists in SAMPLE view. Placing an
+ordinary sample in a Sub-tracks section column clears that section's prior lane
+in the same native cell edit. Archive export includes the continuous source WAV
+and restores its path on import. New mic samples carry mode metadata, so
+single-part recordings retain mic styling.
+
+This remains **unverified on phones**. The source WAV is retained and each new
+Sub-tracks playback WAV now embeds its exact source spans and reversible end
+resize map in a RIFF chunk. The native remapper can trim/pad passes, select
+section groups by their anchor offset, and render a replacement WAV from the
+immutable source. End-step insertion/deletion and direct section-length changes
+now prepare new assets for every affected lane before changing rows, then
+publish their new anchors as one Undo edit. A preparation failure leaves the
+table and prior lanes unchanged. While playing, this edit stops transport
+before publication; seamless live resizing is not implemented. Section delete,
+reorder, duplicate and paste into an existing section also stage replacement
+assets and update all affected anchors before recording one Undo edit. The
+renderer leaves unchanged source-contiguous joins untouched and smooths edited
+joins. A missing Song part becomes silent at the exact repeat boundary.
+
+The iOS device archive and all four Android ABI libraries were rebuilt with the
+pass-boundary hook. A signed iOS release build, a `prod` Android debug APK
+build, and focused Flutter/native tests pass. Both platforms still need an
+audible cross-section continuity test. On-device end resizing, section edits,
+Undo/Redo and archive reopen still need verification before Sub-tracks can be
+considered release-ready.
+
+**Overdub is an optional Loop setting.** It retains every recorded pass while REC
+stays on. After REC stops, the selected model processes the complete interval
+continuously; cleaned passes fold onto one loop, and the existing column is mixed
+in once. Later silent loops do not erase earlier singing. Earlier column audio
+stays audible during capture and participates in the echo reference. Newly
+recorded passes become audible only after Stop, processing and publication.
+
+Overdub writes one full-length 48 kHz stereo WAV at the section's first row,
+preserving punch position inside that audio. Existing gain, pan, pitch and offset
+are baked into it; layer effects remain live. It uses independent worker decoders
+and the shared resampler, not an offline SunVox render, so arbitrary pitched/offset
+columns and short note releases may differ from live Sampler playback. The sum
+is attenuated only when necessary to avoid clipping. During playback, the old
+column switches to the prepared mix at an exact Loop boundary. One Undo restores
+the previous column/assets. The session mode resets to Overwrite after restart.
+
+### Song recording
+
+Song captures continuously from the playing/selected section until Song end or
+REC-off. Each section produces one sample containing all its repeats. Live
+punch-in anchors the first sample at the current row; stopped recording and later
+sections use their first row, always in the chosen column. Stop retains completed
+sections and the current partial interval; intervals below the existing 50 ms
+minimum are omitted. A persisted `play_once` cell flag prevents retriggering at
+each repeat. Audio capture continues through section handoffs; processing and
+publication run sequentially after capture. Settings keeps Sub-tracks, Overdub
+and Overwrite visible in both transport modes. Song selects Sub-tracks and
+disables the Loop-only choices with an explanation to switch to Loop mode.
+
+### Persistence, duration and playback
+
+Final WAVs are private project assets using the normal sample-bank/snapshot flow,
+with save/reopen and Undo support. Normal takes do not create a Microphone-library
+entry or raw/stage archives. Developer archives require explicit
+`HP_MIC_TAKE_DIAGNOSTICS=1` or `HP_MIC_NEURAL_CHECK=1` opt-in. Unreferenced Mic
+cache entries can be reclaimed for slots; referenced samples, preview/processing
+resources and existing audio files are protected.
+
+There is no artificial 30-second take/section cap or hidden 31-second NKF rejection.
+Loop and Song use bounded audio spools, worker-written mic/reference files and
+unlinked, disk-backed processing buffers. Storage, processing time, page residency,
+RIFF size and engine limits still apply. NKF alignment analyzes at most the first
+31 seconds; model state continues through the full take. Each publication needs
+an available unreferenced bank slot. Resource failures must preserve the destination.
+
+Neutral samples use SunVox event **note 61** and exact WAV-rate playback (sampler
+controller 121). Newly written mic WAVs keep 5 ms raised-cosine edge fades,
+including No processing and full Loops, to prevent the reported end/retrigger
+click. These fades retain duration; existing WAVs are not rewritten.
+
+## Processing and platform differences
+
+| Choice | iPhone | Android | Important difference |
+| --- | --- | --- | --- |
+| DTLN 512 (default, model 2) | Core ML | Author's two TFLite models through native C API | 16 kHz processing; 512-sample frame / 128-sample hop. Lost bandwidth is not restored by upsampling. |
+| NKF → Vocals (model 9) | Core ML NKF and MDX Vocals | Pinned NKF checkpoint exported to explicit-state ONNX, original MDX Vocals ONNX through ONNX Runtime | Same intended algorithm/weights, different runtime. Android Vocals took about 27 seconds per chunk with NNAPI on Redmi Note 8; long takes may take minutes. |
+| No processing (model 10) | Captured mic, no model | Captured mic, no model | No automatic output-level adjustment; playback edge fades still apply. |
+
+Processed takes on both platforms use the same automatic output-level adjustment.
+The NKF → Vocals chain remains the preferred listening candidate based on earlier
+iPhone feedback, while DTLN remains the native/UI default. Android synthetic NKF
+matched the iPhone implementation within 3.73e-8 maximum absolute difference;
+that does not prove equivalent real-vocal isolation or complete-chain output.
+
+On iPhone, AVAudioEngine captures input and renders SunVox with Apple voice
+processing disabled. Android uses a 48 kHz miniaudio/AAudio duplex callback with
+explicit built-in mic/speaker selection; ordinary playback retains OpenSL ES.
+Both platforms feed the same mono speaker waveform to the model reference during
+capture, including right-panned backing; idle playback stays stereo. The earlier
+Android opening error came from requesting AAudio while `MA_NO_AAUDIO` disabled
+it; that build conflict is fixed and built-in routing was verified on Redmi.
+
+Legacy filter/calibration experiments and research tooling remain in source/cache;
+they are not extra current UI choices. Calibration comparisons, model pins,
+licences and historical listening evidence live in the
+[neural experiment log](microphone_neural_poc.md). The large model menu and quiet
+calibration loop are not normal product requirements. Reopen model exploration
+only for a specific listening or performance failure.
+
+## Architecture and scope assessment
+
+Native table, sample bank, transport and microphone state remain authoritative.
+Flutter sends FFI commands and projects acknowledged results through the existing
+timer/notifiers. Read buffers, prepared events and resident audio caches are
+lifetime-bound views/resources, not a second editable project. See the shared
+[native synchronization contract](../native_state_sync_pattern.md).
+
+| Boundary | Current mechanism |
+| --- | --- |
+| Native commands/workers | Shared recursive native control mutex; transactions batch edits but do not replace ownership. |
+| Rendering | SunVox sound mutex excludes canonical edits. Android keeps slot locking enabled; `SV_INIT_FLAG_ONE_THREAD` is not used. |
+| Capture/processing | Audio callback appends to bounded spools. Existing worker performs file IO, inference, decoding and event preparation. |
+| Mic publication | `NativeAudioEditLock` tries ownership without waiting; busy publication stays pending. Validate generation, cells, section and sample dependencies, then copy prepared data. |
+| Flutter reads/export | Guarded caller-owned table/bank buffers with rebased pointers. Busy timer reads retain the last accepted result; exports freeze buffers and verify versions. |
+| Undo/redo | Native worker prepares resident/cold sample resources and section events, then commits coherent table/bank/events. Failed staging leaves state and history cursor unchanged. |
+
+Versions and `table_mark_content_changed()` detect/invalidate changes; they do
+not serialize writers or protect borrowed pointer lifetime. Ordinary render read
+hooks use render exclusion; the prepared-publication hook may try native ownership
+but must not wait for a worker. The worker metadata bug below is a remaining
+exception to the intended ownership contract.
+
+Logical unload retains a bounded decoder/sampler cache. Reuse checks identity
+and engine generation. Cold undo stages only in idle, logically empty slots,
+then moves decoder ownership and sampler mappings without loading live modules.
+Section identities let shortening preserve a valid current step/clock. Removing
+the playing section restarts its previous surviving section at step one, or the
+first remaining section if none precedes it. Ordinary undo avoids global note-off.
+
+These safety mechanisms are justified by smooth playback. Cold/structural undo
+and the offline Overdub mixer account for the largest additional complexity;
+they implement requested behavior rather than basic microphone capture alone.
+Keep the architecture; prefer small local fixes. Later cleanup candidates are
+unused filter paths, isolated diagnostics, shared PCM16 WAV writing, named phases,
+one model manifest and generic names/types for prepared events reused by Undo.
+A new global edit-owner thread, command bus or processor registry is unnecessary.
+
+The full review compared local `master` (`2597e693bc5df`), branch commit `141e306`
+and the working tree. Before consolidation, the source inventory was about
+216 files / 47,000 added text lines, including intended untracked files but
+excluding unrelated `wav_sample_picker/` and ignored downloaded artifacts.
+Over half the added lines were vendored libraries; application plus SunVox code
+accounted for about 9,700 additions. Android model payloads add about 103 MiB.
+The previous branch commit already includes layer/master gain and distortion,
+so the eventual merge is broader than “initial microphone setup.” Those effects
+use the ordinary native buses/persistence, not mic cleanup; see
+[gain/distortion](sunvox_integration/gain_distortion.md).
+
+SunVox itself changed in six source/API files for render hooks, nonblocking
+exclusion, transport/pattern queries and sampler voice ownership. Capture/models
+remain outside the fork. Always document library source changes in its dedicated
+[MODIFICATIONS.md](../../native/sunvox_lib/MODIFICATIONS.md). Normal app builds
+consume prebuilt engine binaries; source edits require the explicit rebuild.
+
+## Known bugs — fixes deferred by user
+
+These bugs are documented for later work. They remain in source; no fix is being
+implemented now. This deferral does not establish thread-safety completeness or
+remove the risks below.
+
+### MIC-1: worker sample-pitch read lacks native ownership
+
+**Priority: high. Platforms: Android and iPhone. Status: deferred.**
+
+After processing, overwrite coverage reads `sample->settings.pitch` from the
+canonical pointer returned by `sample_bank_get_sample()`, outside native ownership.
+Locations at review: `android_mic_recording.cpp:348–350` and
+`ios_mic_recording.mm:768–772`. The pitch setter uses `NativeStateLock`; the worker
+reader does not. A later locked duration query cannot protect an earlier read.
+
+**Edge case:** a concurrent native settings change/restore overlaps coverage
+calculation. It can produce inconsistent replacement coverage; unprotected C++
+read/write access is undefined behavior. UI edit gating reduces opportunities
+but does not supply native ownership. A controlled host harness exercised the
+actual Android worker path against a writer using the real native mutex;
+ThreadSanitizer reported the race at Android line 349. This was not a reproduced
+phone UI failure; the matching iOS path was source-inspected only.
+
+**Future minimal fix:** copy required section geometry and sample metadata/durations
+under one short native ownership scope, then calculate privately. Do not hold a
+render lock through file IO, model inference or the processing pass. Add a focused
+contention regression. No new architectural owner is needed.
+
+### MIC-2: cancelled Android output WAV can remain on disk
+
+**Priority: medium. Platform: Android. Status: deferred.**
+
+Worker phase 3 can finish writing `published_path` after cancellation changes the
+generation. It skips publication but does not unlink the successful output;
+phase 9 removes raw mic/reference spools only. iPhone explicitly unlinks its
+successful output on the same generation mismatch.
+
+**Edge case:** REC cancellation/background/navigation lands just after output
+writing and before publication. The unused WAV consumes storage; repeated
+cancellations of long takes can accumulate files. A deterministic host harness
+cancelled immediately after the production writer closed its output: Ready was
+acknowledged, nothing published, and the WAV remained. Mono writers also lack
+unlink-on-write-failure cleanup, unlike the Overdub writer; partial-output cleanup
+was source-inspected, not tested with a full-disk fault.
+
+**Future minimal fix:** give the job ownership of unpublished outputs, clean them
+on failure/cancellation after work drains, and transfer ownership on publication.
+Never unlink an asset referenced by committed state or undo. Test cancelled
+successful output and write failure. This requires no audio-callback file work.
+
+## Validation, installation and remaining limits
+
+Earlier consolidation review: **59 Flutter tests passed**, covering controls, grid,
+transport/planning, FFI, pending undo and bus drive. Native checks passed for
+Overdub, cancellation, long takes, scratch storage, prepared publication and
+real-engine wrap playback. Specific regressions include:
+
+- One voiced Overdub pass followed by two silent loops survives in the saved WAV.
+- 100-second capture with an 80-second Loop result, and 110-second Song capture
+  split into 70-/40-second WAVs; cassette partial-pass behavior and cancellation.
+- Scratch DSP matches heap output; storage allocation failure is recoverable.
+- Neutral note/exact-rate playback and wrap edges at 16/44.1/48 kHz.
+- Continuous backing during delayed cold restore, structural undo, section removal,
+  unchanged state/history on capacity/file failure, coherent publication and no
+  C++ allocation in the prepared commit.
+
+Earlier ASan/UBSan and TSAN integration checks passed within their covered paths;
+the prebuilt SunVox archive itself was not sanitizer-instrumented. The targeted
+MIC-1 audit subsequently exposed the missing worker ownership. The two audit
+harnesses were temporary `/tmp` checks, not committed regression tests.
+
+Isolated Redmi measurements recorded resident commits around 0.44–0.51 ms and a
+maximum-layout mic publication around 0.469 ms. These exclude full live-device
+load. Commits are bounded but can cover 2,048 rows × 20 columns. Pattern creation/
+capacity growth still takes render exclusion during preparation; cold Undo can
+hold native control ownership long enough to delay FFI/UI reads while audio
+continues. Some scratch allocation/processing loops have coarse cancellation
+points. These checks do not establish worst-case callback deadlines or all
+legacy scalar-prefix ownership; those remain review/validation limits.
+
+The latest all-passes Overdub correction was built, update-installed and launched
+on iPhone 14 and Redmi Note 8, retaining existing application IDs and app data.
+Earlier Redmi checks verified built-in routing, a real DTLN take and Overdub with
+Undo/Redo while playback continued. That documentation consolidation did not
+perform a fresh build/install; later November 10 iPhone updates and reopen
+verification are recorded in the latest checkpoint above. Build commands, signing setup,
+packaging/model fetches and MIUI install requirements are in the
+[self-build guide](microphone_self_build.md); do not uninstall or clear data.
+
+Keep phone testing simple: sing one loop, leave REC on for two silent loops in
+Overdub, finish and listen; compare Overwrite; then save/reopen and Undo/Redo.
+For model quality, use a short phrase at normal volume with a held note and quiet
+tail. Longer processed listening, ordinary movement, accumulated vocal bleed,
+interruptions/route recovery and maximum-layout load still need device checks.
+Compilation/synthetic checks alone do not establish equal iPhone/Android quality.
+
+## Supporting references
+
+- [Build/install instructions](microphone_self_build.md): commands and prerequisites.
+- [Native state synchronization](../native_state_sync_pattern.md): shared app contract.
+- [SunVox fork modifications](../../native/sunvox_lib/MODIFICATIONS.md): engine contracts/rebuilds.
+- [Neural experiment log](microphone_neural_poc.md): model provenance/research history.
+- [Archived update/review/plan snapshots](archive/microphone_update_history_2026-11-08.md): historical evidence only.

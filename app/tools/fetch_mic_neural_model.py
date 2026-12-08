@@ -69,10 +69,13 @@ def compile_packages(key, cache_name, names):
 compile_packages("dtln512", "mic_dtln512", ["DTLN_AEC_512_Part1", "DTLN_AEC_512_Part2"])
 compile_packages("vocals", "mic_vocal_model", ["UVR-MDX-NET-Voc_FT"])
 
-# NKF's tiny converted source package is checked into native/models. No torch,
-# Python model runtime, or runtime download is needed in the iPhone app.
+# NKF's converted source package is prepared locally before the iOS build.
 nkf = manifest["nkf"]
 nkf_source = root.parent.parent / nkf["sourcePackage"]
+if not nkf_source.is_dir():
+    raise RuntimeError(
+        "Restore the pinned NKFGain.mlpackage locally or prepare it with tools/export_mic_nkf_model.py"
+    )
 for entry in nkf["files"]:
     data = (nkf_source / entry["path"]).read_bytes()
     if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:

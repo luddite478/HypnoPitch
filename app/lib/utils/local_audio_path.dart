@@ -6,8 +6,8 @@ import 'package:path_provider/path_provider.dart';
 /// Resolves stored filesystem paths for local audio (library, recordings).
 ///
 /// Handles `file://` URLs, iOS `/var` vs `/private/var`, and stale absolute
-/// paths when the file still exists under [Documents/recordings] or imported
-/// samples (basename match).
+/// paths after an app-container relocation. Preserve Documents-relative paths
+/// first, then fall back to known audio locations, including root mic WAVs.
 class LocalAudioPath {
   LocalAudioPath._();
 
@@ -49,16 +49,31 @@ class LocalAudioPath {
       } catch (_) {}
     }
 
-    return _relocateByBasename(p.basename(normalized));
+    return _relocateInDocuments(normalized);
   }
 
-  static Future<String?> _relocateByBasename(String basename) async {
+  static Future<String?> _relocateInDocuments(String storedPath) async {
+    final basename = p.basename(storedPath);
     if (basename.isEmpty) return null;
     try {
       final docs = await getApplicationDocumentsDirectory();
       final root = docs.path;
 
+      final marker = storedPath.lastIndexOf('/Documents/');
+      final relative = marker >= 0
+          ? storedPath.substring(marker + '/Documents/'.length)
+          : !p.isAbsolute(storedPath)
+              ? storedPath
+              : null;
+      if (relative != null) {
+        final relocated = p.normalize(p.join(root, relative));
+        if (p.isWithin(root, relocated) && await File(relocated).exists()) {
+          return relocated;
+        }
+      }
+
       final directCandidates = [
+        p.join(root, basename),
         p.join(root, 'recordings', basename),
         p.join(root, 'audio_cache', basename),
       ];

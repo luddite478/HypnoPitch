@@ -6,8 +6,9 @@
 
 // Offline band-limited fractional resampling with no hidden group delay.
 // Precompute phase kernels once per conversion; only the worker calls this.
-inline std::vector<float> mic_neural_resample(const float* source, uint32_t frames,
-                                             uint32_t input_rate, uint32_t output_rate) {
+template<class Allocator = std::allocator<float>>
+inline std::vector<float, Allocator> mic_neural_resample(const float* source, uint32_t frames,
+                                             double input_rate, double output_rate) {
     if (!frames || !input_rate || !output_rate) return {};
     if (input_rate == output_rate) return {source, source + frames};
     constexpr int radius = 64, phases = 1024, taps = radius * 2 + 1;
@@ -26,7 +27,7 @@ inline std::vector<float> mic_neural_resample(const float* source, uint32_t fram
         }
         for (int k = 0; k < taps; ++k) kernels[phase * taps + k] /= (float)sum;
     }
-    std::vector<float> result((size_t)llround((double)frames * output_rate / input_rate));
+    std::vector<float, Allocator> result((size_t)llround((double)frames * output_rate / input_rate));
     for (size_t i = 0; i < result.size(); ++i) {
         const double position = (double)i * input_rate / output_rate;
         const int64_t center = (int64_t)std::floor(position);
@@ -45,7 +46,8 @@ inline std::vector<float> mic_neural_resample(const float* source, uint32_t fram
 // Offline 48 -> 16 kHz conversion. A centered 127-tap Blackman-windowed sinc
 // rejects frequencies above the model's Nyquist limit. Identical processing for
 // mic/reference, with no hidden filter delay or phase shift between them.
-inline std::vector<float> mic_neural_downsample(const float* source, uint32_t frames) {
+template<class Allocator = std::allocator<float>>
+inline std::vector<float, Allocator> mic_neural_downsample(const float* source, uint32_t frames) {
     constexpr int radius = 63;
     constexpr double pi = 3.14159265358979323846, cutoff = 7400.0 / 48000.0;
     double taps[2 * radius + 1], sum = 0;
@@ -56,7 +58,7 @@ inline std::vector<float> mic_neural_downsample(const float* source, uint32_t fr
         sum += taps[k + radius];
     }
     for (double& tap : taps) tap /= sum;
-    std::vector<float> result((frames + 2) / 3);
+    std::vector<float, Allocator> result((frames + 2) / 3);
     for (size_t i = 0; i < result.size(); ++i) {
         double value = 0;
         for (int k = -radius; k <= radius; ++k) {
@@ -70,13 +72,14 @@ inline std::vector<float> mic_neural_downsample(const float* source, uint32_t fr
 
 // Reconstruct a wideband residual by subtracting the filter's low-band echo
 // estimate. A zero estimate preserves the original mic exactly, including highs.
-inline std::vector<float> mic_neural_subtract_echo(const std::vector<float>& mic48,
-    const std::vector<float>& mic16, const std::vector<float>& residual16) {
+template<class Allocator>
+inline std::vector<float, Allocator> mic_neural_subtract_echo(const std::vector<float, Allocator>& mic48,
+    const std::vector<float, Allocator>& mic16, const std::vector<float, Allocator>& residual16) {
     if (mic16.size() != residual16.size() || mic16.size() != (mic48.size() + 2) / 3)
         return {};
-    std::vector<float> echo16(mic16.size());
+    std::vector<float, Allocator> echo16(mic16.size());
     for (size_t i = 0; i < echo16.size(); ++i) echo16[i] = mic16[i] - residual16[i];
-    const auto echo48 = mic_neural_resample(echo16.data(), (uint32_t)echo16.size(), 16000, 48000);
+    const auto echo48 = mic_neural_resample<Allocator>(echo16.data(), (uint32_t)echo16.size(), 16000, 48000);
     auto result = mic48;
     for (size_t i = 0; i < result.size(); ++i) result[i] -= echo48[i];
     return result;
@@ -84,7 +87,8 @@ inline std::vector<float> mic_neural_subtract_echo(const std::vector<float>& mic
 
 // Integer frame alignment after mapping each stream's FIRST timestamp onto the
 // shared host clock. Subsequent buffers append by continuous sample time.
-inline bool mic_neural_place(std::vector<float>& timeline, const float* source,
+template<class Allocator>
+inline bool mic_neural_place(std::vector<float, Allocator>& timeline, const float* source,
                              uint32_t frames, int64_t offset) {
     if (!frames || offset < 0 || (uint64_t)offset >= timeline.size()) return false;
     const size_t n = std::min<size_t>(frames, timeline.size() - (size_t)offset);

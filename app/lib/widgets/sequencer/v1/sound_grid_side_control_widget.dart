@@ -33,6 +33,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
     // final editState = context.watch<EditState>(); // reserved for future selection-mode awareness
     final undoRedo = context.watch<UndoRedoState>();
     final tableState = context.watch<TableState>();
+    final openNavMenu = onOpenNavMenu;
     return Builder(
       builder: (context) {
         return LayoutBuilder(
@@ -64,16 +65,16 @@ class SoundGridSideControlWidget extends StatelessWidget {
               width: availableWidth,
               height: availableHeight,
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).isScore ? AppColors.of(context).sequencerPageBackground : AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2), // Sharp corners
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
-                boxShadow: [
+                boxShadow: AppColors.of(context).isScore ? null : [
                   // Protruding effect
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 2,
                     offset: const Offset(0, 1),
                   ),
@@ -87,27 +88,23 @@ class SoundGridSideControlWidget extends StatelessWidget {
                       children: [
                         // Nav: menu (opens Patterns / Takes drawer)
                         Expanded(
-                          child: _buildSquareButton(
+                          child: _buildSquareButton(context,
                             key: appState.activeTutorialStep ==
                                         TutorialStep.sequencerBackToPatternHint
                                 ? appState.patternMenuButtonTutorialKey
                                 : null,
                             size: buttonWidth,
                             icon: Icons.menu,
-                            color: AppColors.sequencerLightText,
-                            onPressed: (appState.isTutorialRunning &&
-                                    appState.activeTutorialStep !=
-                                        TutorialStep.sequencerBackToPatternHint)
-                                ? null
-                                : () {
-                                    if (!appState.canInteractWithTutorialTarget(
-                                      TutorialInteractionTarget.patternMenuButton,
-                                    )) {
-                                      return;
-                                    }
+                            color: AppColors.of(context).sequencerLightText,
+                            onPressed: openNavMenu != null &&
+                                    appState.canInteractWithTutorialTarget(
+                              TutorialInteractionTarget.patternMenuButton,
+                            )
+                                ? () {
                                     HapticFeedback.lightImpact();
-                                    onOpenNavMenu?.call();
-                                  },
+                                    openNavMenu();
+                                  }
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -133,15 +130,15 @@ class SoundGridSideControlWidget extends StatelessWidget {
                           },
                         )),
                         const SizedBox(height: 3),
-                        Expanded(child: _buildSquareButton(
+                        Expanded(child: _buildSquareButton(context,
                           key: appState.activeTutorialStep ==
                                       TutorialStep.sequencerSongModeHint
                               ? appState.songModeButtonTutorialKey
                               : null,
                           size: buttonWidth,
                           icon: Icons.repeat,
-                          color: playbackState.songModeNotifier.value == false ? Colors.white : AppColors.sequencerLightText,
-                          backgroundColor: playbackState.songModeNotifier.value == false ? AppColors.sequencerPrimaryButton : null,
+                          color: playbackState.songModeNotifier.value == false ? Colors.white : AppColors.of(context).sequencerLightText,
+                          backgroundColor: playbackState.songModeNotifier.value == false ? AppColors.of(context).sequencerPrimaryButton : null,
                           onPressed: appState.canInteractWithTutorialTarget(
                             TutorialInteractionTarget.songModeButton,
                           )
@@ -153,14 +150,14 @@ class SoundGridSideControlWidget extends StatelessWidget {
                               : null,
                         )),
                         const SizedBox(height: 3),
-                        Expanded(child: _buildSquareButton(
+                        Expanded(child: _buildSquareButton(context,
                           key: appState.activeTutorialStep ==
                                       TutorialStep.sequencerUndoRedoHint
                               ? appState.redoButtonTutorialKey
                               : null,
                           size: buttonWidth,
                           icon: Icons.redo,
-                          color: undoRedo.canRedo ? AppColors.sequencerAccent : AppColors.sequencerLightText,
+                          color: undoRedo.canRedo ? AppColors.of(context).sequencerAccent : AppColors.of(context).sequencerLightText,
                           onPressed: undoRedo.canRedo
                               ? () {
                                   if (!appState.canInteractWithTutorialTarget(
@@ -174,14 +171,14 @@ class SoundGridSideControlWidget extends StatelessWidget {
                               : null,
                         )),
                         const SizedBox(height: 3),
-                        Expanded(child: _buildSquareButton(
+                        Expanded(child: _buildSquareButton(context,
                           key: appState.activeTutorialStep ==
                                       TutorialStep.sequencerUndoRedoHint
                               ? appState.undoButtonTutorialKey
                               : null,
                           size: buttonWidth,
                           icon: Icons.undo,
-                          color: undoRedo.canUndo ? AppColors.sequencerAccent : AppColors.sequencerLightText,
+                          color: undoRedo.canUndo ? AppColors.of(context).sequencerAccent : AppColors.of(context).sequencerLightText,
                           onPressed: undoRedo.canUndo
                               ? () {
                                   if (!appState.canInteractWithTutorialTarget(
@@ -201,20 +198,24 @@ class SoundGridSideControlWidget extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   // Right Side: Previous, Next, Redo
-                  _buildSideControlButton(
+                  _buildSideControlButton(context,
                     width: buttonWidth,
                     height: buttonHeight,
                     iconSize: iconSize,
                     icon: Icons.chevron_left,
                     color: tableState.sectionsCount > 1 
-                        ? AppColors.sequencerLightText 
-                        : AppColors.sequencerLightText.withOpacity(0.5),
+                        ? AppColors.of(context).sequencerLightText
+                        : AppColors.of(context).sequencerLightText.withOpacity(0.5),
                     onPressed: tableState.sectionsCount > 1 
                         ? (appState.isTutorialRunning
                             ? null
                             : () {
                                 HapticFeedback.lightImpact();
-                                tableState.setUiSelectedSection((tableState.uiSelectedSection - 1).clamp(0, tableState.sectionsCount - 1));
+                                final previous =
+                                    tableState.uiSelectedSection - 1;
+                                if (previous >= 0) {
+                                  playbackState.selectSection(previous);
+                                }
                               })
                         : null,
                     tooltip: tableState.sectionsCount > 1 
@@ -222,12 +223,12 @@ class SoundGridSideControlWidget extends StatelessWidget {
                         : 'Only 1 Section',
                   ),
                   SizedBox(height: buttonSpacing),
-                  _buildSideControlButton(
+                  _buildSideControlButton(context,
                     width: buttonWidth,
                     height: buttonHeight,
                     iconSize: iconSize,
                     icon: Icons.chevron_right,
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     onPressed: appState.isTutorialRunning
                         ? null
                         : () {
@@ -235,7 +236,8 @@ class SoundGridSideControlWidget extends StatelessWidget {
                             if (tableState.uiSelectedSection == tableState.sectionsCount - 1) {
                               sectionSettings.openSectionCreationOverlay();
                             } else {
-                              tableState.setUiSelectedSection((tableState.uiSelectedSection + 1).clamp(0, tableState.sectionsCount - 1));
+                              playbackState.selectSection(
+                                  tableState.uiSelectedSection + 1);
                             }
                           },
                     tooltip: tableState.uiSelectedSection == tableState.sectionsCount - 1 
@@ -243,12 +245,12 @@ class SoundGridSideControlWidget extends StatelessWidget {
                         : 'Next Section (${tableState.uiSelectedSection + 2}/${tableState.sectionsCount})',
                   ),
                   SizedBox(height: buttonSpacing),
-                  _buildSideControlButton(
+                  _buildSideControlButton(context,
                     width: buttonWidth,
                     height: buttonHeight,
                     iconSize: iconSize,
                     icon: Icons.redo,
-                    color: undoRedo.canRedo ? AppColors.sequencerAccent : AppColors.sequencerLightText,
+                    color: undoRedo.canRedo ? AppColors.of(context).sequencerAccent : AppColors.of(context).sequencerLightText,
                     onPressed: undoRedo.canRedo &&
                             appState.canInteractWithTutorialTarget(
                               TutorialInteractionTarget.redoButton,
@@ -269,7 +271,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSideControlButton({
+  Widget _buildSideControlButton(BuildContext context, {
     required double width,
     required double height,
     required double iconSize,
@@ -286,23 +288,23 @@ class SoundGridSideControlWidget extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: backgroundColor ?? (isEnabled 
-            ? AppColors.sequencerSurfaceRaised 
-            : AppColors.sequencerSurfacePressed),
+            ? AppColors.of(context).sequencerSurfaceRaised
+            : AppColors.of(context).sequencerSurfacePressed),
         borderRadius: BorderRadius.circular(2), // Sharp corners
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: isEnabled
             ? [
                 // Protruding effect for enabled buttons
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
@@ -310,7 +312,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
             : [
                 // Recessed effect for disabled buttons
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1,
                   offset: const Offset(0, 0.5),
                 ),
@@ -337,7 +339,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
   }
 
   // Left-side panel button: fixed width, fills available height via Expanded
-  Widget _buildSquareButton({
+  Widget _buildSquareButton(BuildContext context, {
     Key? key,
     required double size,
     required IconData icon,
@@ -345,39 +347,75 @@ class SoundGridSideControlWidget extends StatelessWidget {
     required VoidCallback? onPressed,
     Color? backgroundColor,
   }) {
-    final isEnabled = onPressed != null;
     final iconSize = (size * 0.5).clamp(12.0, 22.0);
-    return GestureDetector(
+    return _railButton(
+      context,
       key: key,
-      onTap: onPressed,
-      child: Container(
-        width: size,
-        height: double.infinity, // fills the Expanded slot height
-        decoration: BoxDecoration(
-          color: backgroundColor ?? (isEnabled
-              ? AppColors.sequencerSurfaceRaised
-              : AppColors.sequencerSurfacePressed),
-          borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
-          boxShadow: isEnabled
-              ? [
-                  BoxShadow(color: AppColors.sequencerShadow, blurRadius: 1.5, offset: const Offset(0, 1)),
-                  BoxShadow(color: AppColors.sequencerSurfaceRaised, blurRadius: 0.5, offset: const Offset(0, -0.5)),
-                ]
-              : [BoxShadow(color: AppColors.sequencerShadow, blurRadius: 1, offset: const Offset(0, 0.5))],
-        ),
-        child: Center(child: Icon(icon, color: color, size: iconSize)),
-      ),
+      width: size,
+      onPressed: onPressed,
+      backgroundColor: backgroundColor,
+      animatePress: icon != Icons.repeat,
+      child: Center(child: Icon(icon,
+          color: AppColors.of(context).isScore && backgroundColor != null
+              ? AppColors.of(context).filledActionText : color,
+          size: iconSize,
+      )),
     );
   }
-
 }
 
-/// Section index + loop summary; tap opens section settings.
-/// Neutral chrome always (no persistent “active” fill when the panel is open).
-/// [InkWell] ripple like edit-bar text buttons, plus a short opacity blink on tap only.
-class _SectionControlButton extends StatefulWidget {
-  final double size; // square width
+Widget _railButton(
+  BuildContext context, {
+  Key? key,
+  required double width,
+  required VoidCallback? onPressed,
+  required Widget child,
+  Color? backgroundColor,
+  bool animatePress = true,
+}) {
+  final colors = AppColors.of(context);
+  final radius = BorderRadius.circular(2);
+  final enabled = onPressed != null;
+  return Container(
+    key: key,
+    width: width,
+    height: double.infinity,
+    decoration: BoxDecoration(
+      color: backgroundColor ??
+          (colors.isScore
+              ? Colors.transparent
+              : enabled
+                  ? colors.sequencerSurfaceRaised
+                  : colors.sequencerSurfacePressed),
+      borderRadius: radius,
+      border: colors.isScore
+          ? Border(bottom: BorderSide(color: colors.sequencerBorder))
+          : Border.all(color: colors.sequencerBorder, width: 0.5),
+      boxShadow: colors.isScore
+          ? null
+          : [BoxShadow(color: colors.sequencerShadow, blurRadius: 1.5,
+              offset: const Offset(0, 1))],
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: radius,
+        splashFactory: animatePress ? null : NoSplash.splashFactory,
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (!states.contains(WidgetState.pressed)) return null;
+          return animatePress
+              ? colors.sequencerAccent.withValues(alpha: 0.22)
+              : Colors.transparent;
+        }),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _SectionControlButton extends StatelessWidget {
+  final double size;
   final int sectionNumber;
   final VoidCallback onPressed;
 
@@ -389,196 +427,129 @@ class _SectionControlButton extends StatefulWidget {
   });
 
   @override
-  State<_SectionControlButton> createState() => _SectionControlButtonState();
-}
-
-class _SectionControlButtonState extends State<_SectionControlButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _tapBlinkController;
-  late final Animation<double> _tapBlinkOpacity;
-
-  @override
-  void initState() {
-    super.initState();
-    _tapBlinkController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 480),
-    );
-    _tapBlinkOpacity = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.38), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 0.38, end: 1.0), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.48), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 0.48, end: 1.0), weight: 1),
-    ]).animate(CurvedAnimation(
-      parent: _tapBlinkController,
-      curve: Curves.easeInOut,
-    ));
-  }
-
-  @override
-  void dispose() {
-    _tapBlinkController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final playbackState = context.watch<PlaybackState>();
 
-    return Container(
-      width: widget.size,
-      height: double.infinity, // fills the Expanded slot height
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: AppColors.sequencerShadow,
-            blurRadius: 1.5,
-            offset: Offset(0, 1),
-          ),
-          BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
-            blurRadius: 0.5,
-            offset: Offset(0, -0.5),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            widget.onPressed();
-            _tapBlinkController.forward(from: 0);
-          },
-          borderRadius: BorderRadius.circular(2),
-          child: AnimatedBuilder(
-            animation: _tapBlinkController,
-            builder: (context, __) {
-              return Opacity(
-                opacity: _tapBlinkOpacity.value,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final halfH = (constraints.maxHeight - 1) / 2;
-                    final topFontSize = (halfH * 0.52).clamp(10.0, 22.0);
-                    final bottomFontInfinity =
-                        (halfH * 0.5).clamp(10.0, 22.0);
-                    final bottomFontSong =
-                        (halfH * 0.38).clamp(7.0, 16.0);
-                    final dividerColor =
-                        AppColors.sequencerBorder.withOpacity(0.55);
-                    return Column(
-                      children: [
-                        Expanded(
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 2),
-                                child: Text(
-                                  '${widget.sectionNumber}',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.visible,
-                                  style: TextStyle(
-                                    color: AppColors.sequencerLightText,
-                                    fontSize: topFontSize,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.0,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+    return _railButton(
+      context,
+      width: size,
+      onPressed: onPressed,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final halfH = (constraints.maxHeight - 1) / 2;
+          final topFontSize = (halfH * 0.52).clamp(10.0, 22.0);
+          final bottomFontInfinity =
+              (halfH * 0.5).clamp(10.0, 22.0);
+          final bottomFontSong =
+              (halfH * 0.38).clamp(7.0, 16.0);
+          final dividerColor =
+              AppColors.of(context).sequencerBorder.withValues(alpha: 0.55);
+          return Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 2),
+                      child: Text(
+                        '$sectionNumber',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
+                        style: TextStyle(
+                          color: AppColors.of(context).sequencerLightText,
+                          fontSize: topFontSize,
+                          fontWeight: FontWeight.w700,
+                          height: 1.0,
                         ),
-                        Container(
-                          height: 1,
-                          width: double.infinity,
-                          color: dividerColor,
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 2),
-                                child: ValueListenableBuilder<bool>(
-                                  valueListenable:
-                                      playbackState.songModeNotifier,
-                                  builder: (context, isSongMode, __) {
-                                    if (!isSongMode) {
-                                      final color = Color.lerp(
-                                        AppColors.menuErrorColor,
-                                        AppColors.sequencerLightText,
-                                        0.5,
-                                      )!;
-                                      return Text(
-                                        '∞',
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.visible,
-                                        style: TextStyle(
-                                          color: color,
-                                          fontSize: bottomFontInfinity,
-                                          fontWeight: FontWeight.w600,
-                                          height: 1.0,
-                                        ),
-                                      );
-                                    }
-                                    return ValueListenableBuilder<int>(
-                                      valueListenable: playbackState
-                                          .currentSectionLoopNotifier,
-                                      builder:
-                                          (context, currentLoopZeroBased, __) {
-                                        return ValueListenableBuilder<int>(
-                                          valueListenable: playbackState
-                                              .currentSectionLoopsNumNotifier,
-                                          builder: (context, totalLoops, ___) {
-                                            final displayCurrent =
-                                                (currentLoopZeroBased + 1)
-                                                    .clamp(1, totalLoops);
-                                            final label =
-                                                '$displayCurrent/$totalLoops';
-                                            final color = Color.lerp(
-                                              AppColors.menuErrorColor,
-                                              AppColors.sequencerLightText,
-                                              0.5,
-                                            )!;
-                                            return Text(
-                                              label,
-                                              maxLines: 1,
-                                              softWrap: false,
-                                              overflow: TextOverflow.visible,
-                                              style: TextStyle(
-                                                color: color,
-                                                fontSize: bottomFontSong,
-                                                fontWeight: FontWeight.w600,
-                                                height: 1.0,
-                                                letterSpacing: 0.2,
-                                              ),
-                                            );
-                                          },
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                      ),
+                    ),
+                  ),
                 ),
-              );
-            },
-          ),
-        ),
+              ),
+              Container(
+                height: 1,
+                width: double.infinity,
+                color: dividerColor,
+              ),
+              Expanded(
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 2),
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable:
+                            playbackState.songModeNotifier,
+                        builder: (context, isSongMode, __) {
+                          if (!isSongMode) {
+                            final color = Color.lerp(
+                              AppColors.of(context).menuErrorColor,
+                              AppColors.of(context).sequencerLightText,
+                              0.5,
+                            )!;
+                            return Text(
+                              '∞',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.visible,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: bottomFontInfinity,
+                                fontWeight: FontWeight.w600,
+                                height: 1.0,
+                              ),
+                            );
+                          }
+                          return ValueListenableBuilder<int>(
+                            valueListenable: playbackState
+                                .currentSectionLoopNotifier,
+                            builder:
+                                (context, currentLoopZeroBased, __) {
+                              return ValueListenableBuilder<int>(
+                                valueListenable: playbackState
+                                    .currentSectionLoopsNumNotifier,
+                                builder: (context, totalLoops, ___) {
+                                  final displayCurrent =
+                                      (currentLoopZeroBased + 1)
+                                          .clamp(1, totalLoops);
+                                  final label =
+                                      '$displayCurrent/$totalLoops';
+                                  final color = Color.lerp(
+                                    AppColors.of(context).menuErrorColor,
+                                    AppColors.of(context).sequencerLightText,
+                                    0.5,
+                                  )!;
+                                  return Text(
+                                    label,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.visible,
+                                    style: TextStyle(
+                                      color: color,
+                                      fontSize: bottomFontSong,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.0,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
-} 
+}

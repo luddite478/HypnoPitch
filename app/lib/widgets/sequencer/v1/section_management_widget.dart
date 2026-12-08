@@ -40,24 +40,24 @@ class SectionManagementWidget extends StatelessWidget {
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 borderRadius: BorderRadius.circular(2),
                 border:
-                    Border.all(color: AppColors.sequencerBorder, width: 0.5),
+                    Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceBase,
+                    color: AppColors.of(context).sequencerSurfaceBase,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
                 ],
               ),
-              child: _buildSectionTape(
+              child: _buildSectionTape(context,
                 tableState,
                 playbackState,
                 uiSelection,
@@ -72,7 +72,7 @@ class SectionManagementWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTape(
+  Widget _buildSectionTape(BuildContext context,
     TableState tableState,
     PlaybackState playbackState,
     UiSelectionState uiSelection,
@@ -89,9 +89,9 @@ class SectionManagementWidget extends StatelessWidget {
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       child: LayoutBuilder(
         builder: (context, tapeConstraints) {
@@ -110,6 +110,7 @@ class SectionManagementWidget extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: _buildSectionElements(
+                  context,
                   tableState,
                   playbackState,
                   uiSelection,
@@ -127,6 +128,7 @@ class SectionManagementWidget extends StatelessWidget {
   }
 
   List<Widget> _buildSectionElements(
+    BuildContext context,
     TableState tableState,
     PlaybackState playbackState,
     UiSelectionState uiSelection,
@@ -145,18 +147,17 @@ class SectionManagementWidget extends StatelessWidget {
 
     for (int i = 0; i < sectionsCount; i++) {
       elements.add(
-        _buildGap(
+        _buildGap(context,
           i - 1,
           gapWidth,
           sectionHeight,
           tableState,
           uiSelection,
-          playbackState,
         ),
       );
 
       elements.add(
-        _buildSectionCard(
+        _buildSectionCard(context,
           sectionIndex: i,
           isPlaying: isPlaying && i == currentPlayingSection,
           isSelected: selectedSection == i,
@@ -164,26 +165,25 @@ class SectionManagementWidget extends StatelessWidget {
           width: sectionWidth,
           height: sectionHeight,
           fontSize: fontSize,
-          onTap: () => _onSectionTap(i, tableState, playbackState, uiSelection),
+          onTap: () => _onSectionTap(i, playbackState, uiSelection),
         ),
       );
     }
 
     elements.add(
-      _buildGap(
+      _buildGap(context,
         sectionsCount - 1,
         gapWidth,
         sectionHeight,
         tableState,
         uiSelection,
-        playbackState,
       ),
     );
 
     return elements;
   }
 
-  Widget _buildSectionCard({
+  Widget _buildSectionCard(BuildContext context, {
     required int sectionIndex,
     required bool isPlaying,
     required bool isSelected,
@@ -194,11 +194,11 @@ class SectionManagementWidget extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     final apertureColor = isUiSelected
-        ? AppColors.sequencerSurfaceRaised
-        : AppColors.sequencerCellEmpty;
+        ? AppColors.of(context).sequencerSurfaceRaised
+        : AppColors.of(context).sequencerCellEmpty;
     final numberColor = isPlaying
-        ? AppColors.sequencerAccent
-        : (isUiSelected ? AppColors.sequencerText : AppColors.sequencerLightText);
+        ? AppColors.of(context).sequencerAccent
+        : (isUiSelected ? AppColors.of(context).sequencerText : AppColors.of(context).sequencerLightText);
 
     return GestureDetector(
       onTap: onTap,
@@ -207,15 +207,15 @@ class SectionManagementWidget extends StatelessWidget {
         height: height,
         margin: const EdgeInsets.symmetric(horizontal: 1),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
+          color: AppColors.of(context).sequencerSurfaceBase,
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
-            color: AppColors.sequencerBorder.withOpacity(0.7),
+            color: AppColors.of(context).sequencerBorder.withOpacity(0.7),
             width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow.withOpacity(0.65),
+              color: AppColors.of(context).sequencerShadow.withOpacity(0.65),
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
@@ -232,13 +232,13 @@ class SectionManagementWidget extends StatelessWidget {
             borderRadius: BorderRadius.circular(3),
             border: Border.all(
               color: isSelected
-                  ? AppColors.sequencerSelectionBorder
-                  : AppColors.sequencerBorder.withOpacity(0.7),
+                  ? AppColors.of(context).sequencerSelectionBorder
+                  : AppColors.of(context).sequencerBorder.withOpacity(0.7),
               width: isSelected ? 2.5 : 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.sequencerShadow.withOpacity(0.45),
+                color: AppColors.of(context).sequencerShadow.withOpacity(0.45),
                 blurRadius: 0,
                 offset: const Offset(0, 1),
               ),
@@ -263,25 +263,24 @@ class SectionManagementWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildGap(
+  Widget _buildGap(BuildContext context,
     int gapIndex,
     double width,
     double height,
     TableState tableState,
     UiSelectionState uiSelection,
-    PlaybackState playbackState,
   ) {
     return GestureDetector(
-      onTap: () => _onGapTap(gapIndex, tableState, uiSelection, playbackState),
+      onTap: () => _onGapTap(gapIndex, tableState, uiSelection),
       child: Container(
         width: width,
         height: height,
         margin: const EdgeInsets.symmetric(horizontal: 1),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
+          color: AppColors.of(context).sequencerSurfaceBase,
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
-            color: AppColors.sequencerBorder.withOpacity(0.65),
+            color: AppColors.of(context).sequencerBorder.withOpacity(0.65),
             width: 1,
           ),
         ),
@@ -291,7 +290,7 @@ class SectionManagementWidget extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Icon(
               Icons.add_rounded,
-              color: AppColors.sequencerLightText.withOpacity(0.72),
+              color: AppColors.of(context).sequencerLightText.withOpacity(0.72),
               size: (height * 0.34).clamp(14.0, 24.0),
             ),
           ),
@@ -302,26 +301,22 @@ class SectionManagementWidget extends StatelessWidget {
 
   void _onSectionTap(
     int index,
-    TableState tableState,
     PlaybackState playbackState,
     UiSelectionState uiSelection,
   ) {
     HapticFeedback.lightImpact();
     uiSelection.selectSection(index);
-    tableState.setUiSelectedSection(index);
-    playbackState.switchToSection(index);
+    playbackState.selectSection(index);
   }
 
   void _onGapTap(
     int gapIndex,
     TableState tableState,
     UiSelectionState uiSelection,
-    PlaybackState playbackState,
   ) {
     HapticFeedback.lightImpact();
-    tableState.addSectionAfter(gapIndex);
-    final newIndex = gapIndex + 1;
-    uiSelection.selectSection(newIndex);
-    playbackState.switchToSection(newIndex);
+    if (tableState.addSectionAfter(gapIndex)) {
+      uiSelection.selectSection(tableState.uiSelectedSection);
+    }
   }
 }

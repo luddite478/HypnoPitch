@@ -16,8 +16,7 @@ Future<PickedVideoVisualSource?> pickGalleryVisualWithAccessSheet({
   required BuildContext context,
   required VideoExportService videoExportService,
 }) async {
-  if (defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.android) {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
     if (!context.mounted) return null;
     return _pickFromLimitedPhotoAccess(context);
   }
@@ -142,14 +141,14 @@ class _LimitedPhotoAccessSheetState extends State<_LimitedPhotoAccessSheet>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SequencerBottomSheet.sectionLabel('Limited library access'),
+            SequencerBottomSheet.sectionLabel(context, 'Limited library access'),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
               child: Text(
                 'Only media you included in the limited library selection appears here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   fontSize: 15,
                   height: 1.35,
                 ),
@@ -167,8 +166,8 @@ class _LimitedPhotoAccessSheetState extends State<_LimitedPhotoAccessSheet>
                         child: Text(
                           'Could not load photos: ${snapshot.error}',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.sequencerLightText,
+                          style: TextStyle(
+                            color: AppColors.of(context).sequencerLightText,
                             fontSize: 15,
                           ),
                         ),
@@ -176,14 +175,14 @@ class _LimitedPhotoAccessSheetState extends State<_LimitedPhotoAccessSheet>
                     );
                   }
                   if (!snapshot.hasData) {
-                    return const Center(
+                    return Center(
                       child: SizedBox(
                         width: 32,
                         height: 32,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            AppColors.sequencerAccent,
+                            AppColors.of(context).sequencerAccent,
                           ),
                         ),
                       ),
@@ -198,7 +197,7 @@ class _LimitedPhotoAccessSheetState extends State<_LimitedPhotoAccessSheet>
                           'No selected photos or videos are available yet. Use Manage selection to add media.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: AppColors.sequencerLightText,
+                            color: AppColors.of(context).sequencerLightText,
                             fontSize: 15,
                             height: 1.35,
                           ),
@@ -376,23 +375,23 @@ Future<T?> runWithBlockingProgressDialog<T>({
     builder: (ctx) => PopScope(
       canPop: false,
       child: AlertDialog(
-        backgroundColor: AppColors.sequencerSurfaceRaised,
+        backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(1.0),
-          side: const BorderSide(
-            color: AppColors.sequencerBorder,
+          side: BorderSide(
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
         content: Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 24,
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  AppColors.sequencerAccent,
+                  AppColors.of(context).sequencerAccent,
                 ),
               ),
             ),
@@ -400,8 +399,8 @@ Future<T?> runWithBlockingProgressDialog<T>({
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(
-                  color: AppColors.sequencerText,
+                style: TextStyle(
+                  color: AppColors.of(context).sequencerText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -443,23 +442,23 @@ Future<T?> runWithDeferredBlockingProgressDialog<T>({
       builder: (ctx) => PopScope(
         canPop: false,
         child: AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(1.0),
-            side: const BorderSide(
-              color: AppColors.sequencerBorder,
+            side: BorderSide(
+              color: AppColors.of(context).sequencerBorder,
               width: 0.5,
             ),
           ),
           content: Row(
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 24,
                 height: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.5,
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.sequencerAccent,
+                    AppColors.of(context).sequencerAccent,
                   ),
                 ),
               ),
@@ -467,8 +466,8 @@ Future<T?> runWithDeferredBlockingProgressDialog<T>({
               Expanded(
                 child: Text(
                   message,
-                  style: const TextStyle(
-                    color: AppColors.sequencerText,
+                  style: TextStyle(
+                    color: AppColors.of(context).sequencerText,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                   ),

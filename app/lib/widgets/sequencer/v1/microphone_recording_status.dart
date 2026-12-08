@@ -8,6 +8,8 @@ class MicrophoneRecordingStatus extends StatelessWidget {
   final double level;
   final bool recording;
   final bool calibrating;
+  final bool processing;
+  final double? processingProgress;
 
   const MicrophoneRecordingStatus({
     super.key,
@@ -15,6 +17,8 @@ class MicrophoneRecordingStatus extends StatelessWidget {
     required this.level,
     required this.recording,
     required this.calibrating,
+    this.processing = false,
+    this.processingProgress,
   });
 
   @override
@@ -23,19 +27,25 @@ class MicrophoneRecordingStatus extends StatelessWidget {
         ? Colors.amber
         : recording
             ? Colors.redAccent
-            : AppColors.sequencerLightText;
+            : AppColors.of(context).sequencerLightText;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       child: LayoutBuilder(builder: (context, constraints) {
         return Row(
           children: [
-            Icon(recording ? Icons.fiber_manual_record : Icons.mic,
-                color: color, size: 16),
+            Icon(
+                processing
+                    ? Icons.hourglass_top
+                    : recording
+                        ? Icons.fiber_manual_record
+                        : Icons.mic,
+                color: processing ? AppColors.of(context).sequencerAccent : color,
+                size: 16),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -47,16 +57,18 @@ class MicrophoneRecordingStatus extends StatelessWidget {
                       child: Text(message,
                           maxLines: constraints.maxHeight < 36 ? 1 : 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: AppColors.sequencerText, fontSize: 11)),
+                          style: TextStyle(
+                              color: AppColors.of(context).sequencerText, fontSize: 11)),
                     ),
                   ),
                   const SizedBox(height: 3),
                   LinearProgressIndicator(
-                    value: (level * 3).clamp(0.0, 1.0),
+                    value: processing
+                        ? processingProgress?.clamp(0.0, 1.0)
+                        : (level * 3).clamp(0.0, 1.0),
                     minHeight: 3,
-                    color: color,
-                    backgroundColor: AppColors.sequencerSurfacePressed,
+                    color: processing ? AppColors.of(context).sequencerAccent : color,
+                    backgroundColor: AppColors.of(context).sequencerSurfacePressed,
                   ),
                 ],
               ),

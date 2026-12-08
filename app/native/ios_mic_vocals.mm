@@ -1,3 +1,4 @@
+#include "mic_audio_buffer.h"
 #import <CoreML/CoreML.h>
 #import <Accelerate/Accelerate.h>
 #import <TargetConditionals.h>
@@ -68,7 +69,7 @@ int mic_vocals_process(const float* mic, uint32_t frames, float* output,
             std::vector<float> window(kFft), input(kFft), zero(kFft), real(kFft), imag(kFft), inverse_real(kFft), inverse_imag(kFft);
             for (uint32_t i = 0; i < kFft; ++i)
                 window[i] = 0.5f - 0.5f * cosf(2.f * 3.14159265358979323846f * i / kFft);
-            std::vector<float> weights(frames, 0);
+            MicAudioBuffer weights(frames, 0);
             std::fill_n(output, frames, 0);
             const uint32_t chunks = frames <= kChunk ? 1 : 1 + (frames - kChunk + kStride - 1) / kStride;
             uint32_t completed = 0;

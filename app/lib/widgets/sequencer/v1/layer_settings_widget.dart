@@ -14,6 +14,7 @@ import '../../../config/feature_flags.dart';
 import '../../../utils/app_colors.dart';
 import 'generic_slider.dart';
 import 'bus_drive_control.dart';
+import 'delay_control.dart';
 import 'offset_controls_widget.dart';
 import 'sequencer_layer_label.dart';
 import 'wheel_select_widget.dart';
@@ -25,7 +26,7 @@ enum LayerSettingsBottomPanel {
   volume,
   eq,
   reverb,
-  gain,
+  delay,
   distortion,
 }
 
@@ -49,7 +50,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
 
   int _layerEqBand = 0;
 
-  LayerSettingsBottomPanel _bottomPanel = LayerSettingsBottomPanel.muteSoloColumns;
+  LayerSettingsBottomPanel _bottomPanel =
+      LayerSettingsBottomPanel.muteSoloColumns;
 
   /// Scrollable top chrome: layer badge, mute/solo group, EQ/RVB, mic row.
   /// Matches [SoundSettingsWidget] header row: `_headerButtonsHeight` (0.45).
@@ -70,14 +72,10 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       duration: const Duration(milliseconds: 480),
     );
     _layerBadgeBlinkOpacity = TweenSequence<double>([
-      TweenSequenceItem(
-          tween: Tween(begin: 1.0, end: 0.38), weight: 1),
-      TweenSequenceItem(
-          tween: Tween(begin: 0.38, end: 1.0), weight: 1),
-      TweenSequenceItem(
-          tween: Tween(begin: 1.0, end: 0.48), weight: 1),
-      TweenSequenceItem(
-          tween: Tween(begin: 0.48, end: 1.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.38), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 0.38, end: 1.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.48), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 0.48, end: 1.0), weight: 1),
     ]).animate(CurvedAnimation(
       parent: _layerBadgeBlinkController,
       curve: Curves.easeInOut,
@@ -124,8 +122,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             final innerHeightAdj = innerHeight - borderThickness * 2;
 
             final contentHeight = innerHeightAdj * _contentHeightPercent;
-            final labelFontSize =
-                (innerHeightAdj * 0.065).clamp(8.0, 11.0);
+            final labelFontSize = (innerHeightAdj * 0.065).clamp(8.0, 11.0);
             final masterHeaderH =
                 innerHeightAdj * _soundSettingsHeaderRowFraction;
             final masterHeaderButtonFontSize =
@@ -139,20 +136,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -172,7 +169,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                           viewportWidth: topConstraints.maxWidth,
                           buttonHeight: buttonH,
                           labelFontSize: labelFontSize,
-                          masterHeaderButtonFontSize: masterHeaderButtonFontSize,
+                          masterHeaderButtonFontSize:
+                              masterHeaderButtonFontSize,
                           masterHeaderButtonHeight: masterHeaderButtonHeight,
                           layerIndex: layerIndex,
                           tableState: tableState,
@@ -270,8 +268,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               label: 'M/S',
               height: masterHeaderButtonHeight,
               fontSize: masterHeaderButtonFontSize,
-              selected:
-                  bottomPanel == LayerSettingsBottomPanel.muteSoloColumns,
+              selected: bottomPanel == LayerSettingsBottomPanel.muteSoloColumns,
               onTap: () =>
                   onSelectBottomPanel(LayerSettingsBottomPanel.muteSoloColumns),
               fitMultilineLabel: true,
@@ -281,16 +278,22 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               height: masterHeaderButtonHeight,
               fontSize: masterHeaderButtonFontSize,
               selected: bottomPanel == LayerSettingsBottomPanel.volume,
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.volume),
+            ),
+            _buildMasterStyleHeaderButton(
+              label: 'DIST',
+              height: masterHeaderButtonHeight,
+              fontSize: masterHeaderButtonFontSize,
+              selected: bottomPanel == LayerSettingsBottomPanel.distortion,
               onTap: () =>
-                  onSelectBottomPanel(LayerSettingsBottomPanel.volume),
+                  onSelectBottomPanel(LayerSettingsBottomPanel.distortion),
             ),
             _buildMasterStyleHeaderButton(
               label: 'EQ',
               height: masterHeaderButtonHeight,
               fontSize: masterHeaderButtonFontSize,
               selected: bottomPanel == LayerSettingsBottomPanel.eq,
-              onTap: () =>
-                  onSelectBottomPanel(LayerSettingsBottomPanel.eq),
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.eq),
             ),
             if (enableMicrophoneIntegration) ...[
               ..._buildMicHeaderWidgets(
@@ -301,26 +304,18 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               ),
             ],
             _buildMasterStyleHeaderButton(
-              label: 'GAIN',
-              height: masterHeaderButtonHeight,
-              fontSize: masterHeaderButtonFontSize,
-              selected: bottomPanel == LayerSettingsBottomPanel.gain,
-              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.gain),
-            ),
-            _buildMasterStyleHeaderButton(
-              label: 'DIST',
-              height: masterHeaderButtonHeight,
-              fontSize: masterHeaderButtonFontSize,
-              selected: bottomPanel == LayerSettingsBottomPanel.distortion,
-              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.distortion),
-            ),
-            _buildMasterStyleHeaderButton(
               label: 'RVB',
               height: masterHeaderButtonHeight,
               fontSize: masterHeaderButtonFontSize,
               selected: bottomPanel == LayerSettingsBottomPanel.reverb,
-              onTap: () =>
-                  onSelectBottomPanel(LayerSettingsBottomPanel.reverb),
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.reverb),
+            ),
+            _buildMasterStyleHeaderButton(
+              label: 'DLY',
+              height: masterHeaderButtonHeight,
+              fontSize: masterHeaderButtonFontSize,
+              selected: bottomPanel == LayerSettingsBottomPanel.delay,
+              onTap: () => onSelectBottomPanel(LayerSettingsBottomPanel.delay),
             ),
           ],
         ),
@@ -349,10 +344,10 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           height: tileHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceBase,
+              color: AppColors.of(context).sequencerSurfaceBase,
               borderRadius: BorderRadius.circular(2),
               border: Border.all(
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
                 width: 1,
               ),
             ),
@@ -370,7 +365,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.sequencerLightText,
+                      color: AppColors.of(context).sequencerLightText,
                       fontSize: letterFontSize,
                       fontWeight: FontWeight.w600,
                     ),
@@ -394,10 +389,11 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     required VoidCallback onTap,
     bool fitMultilineLabel = false,
   }) {
+    final colors = AppColors.of(context);
     final textStyle = TextStyle(
       color: selected
-          ? AppColors.sequencerPageBackground
-          : AppColors.sequencerText,
+          ? AppColors.of(context).sequencerPageBackground
+          : AppColors.of(context).sequencerText,
       fontSize: fontSize,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.5,
@@ -421,24 +417,24 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             onTap();
           },
           child: Container(
-            height: height,
+            height: colors.isScore ? 28 : height,
             decoration: BoxDecoration(
               color: selected
-                  ? AppColors.sequencerAccent
-                  : AppColors.sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(2),
-              border: Border.all(
-                color: AppColors.sequencerBorder,
+                  ? AppColors.of(context).sequencerAccent
+                  : colors.isScore ? Colors.transparent : colors.sequencerSurfaceRaised,
+              borderRadius: BorderRadius.circular(colors.isScore ? 6 : 2),
+              border: colors.isScore ? null : Border.all(
+                color: AppColors.of(context).sequencerBorder,
                 width: 0.5,
               ),
-              boxShadow: [
+              boxShadow: colors.isScore ? null : [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
@@ -524,25 +520,26 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     ];
   }
 
-  Widget _buildToggleButton(double height, double fontSize, TableState tableState, MicrophoneState micState) {
+  Widget _buildToggleButton(double height, double fontSize,
+      TableState tableState, MicrophoneState micState) {
     final layerIndex = tableState.uiSelectedLayer;
     final currentMode = tableState.getLayerMode(layerIndex);
     final isSequence = currentMode == LayerMode.sequence;
     const innerPadding = 3.0;
-    
+
     return Container(
       height: height,
       padding: const EdgeInsets.all(innerPadding),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfacePressed,
+        color: AppColors.of(context).sequencerSurfacePressed,
         borderRadius: BorderRadius.circular(4),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow.withOpacity(0.3),
+            color: AppColors.of(context).sequencerShadow.withOpacity(0.3),
             blurRadius: 1.5,
             offset: const Offset(0, 1),
           ),
@@ -561,21 +558,26 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               width: 90 - innerPadding,
               height: height - (innerPadding * 2),
               decoration: BoxDecoration(
-                color: isSequence ? AppColors.sequencerAccent : Colors.transparent,
+                color:
+                    isSequence ? AppColors.of(context).sequencerAccent : Colors.transparent,
                 borderRadius: BorderRadius.circular(3),
-                boxShadow: isSequence ? [
-                  BoxShadow(
-                    color: AppColors.sequencerAccent.withOpacity(0.4),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ] : null,
+                boxShadow: isSequence
+                    ? [
+                        BoxShadow(
+                          color: AppColors.of(context).sequencerAccent.withOpacity(0.4),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
+                        ),
+                      ]
+                    : null,
               ),
               child: Center(
                 child: Text(
                   'SEQUENCE',
                   style: TextStyle(
-                    color: isSequence ? AppColors.sequencerPageBackground : AppColors.sequencerText.withOpacity(0.6),
+                    color: isSequence
+                        ? AppColors.of(context).sequencerPageBackground
+                        : AppColors.of(context).sequencerText.withOpacity(0.6),
                     fontSize: fontSize,
                     fontWeight: isSequence ? FontWeight.w700 : FontWeight.w600,
                     letterSpacing: 0.5,
@@ -598,21 +600,27 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               width: 70 - innerPadding,
               height: height - (innerPadding * 2),
               decoration: BoxDecoration(
-                color: !isSequence ? AppColors.sequencerAccent : Colors.transparent,
+                color: !isSequence
+                    ? AppColors.of(context).sequencerAccent
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(3),
-                boxShadow: !isSequence ? [
-                  BoxShadow(
-                    color: AppColors.sequencerAccent.withOpacity(0.4),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ] : null,
+                boxShadow: !isSequence
+                    ? [
+                        BoxShadow(
+                          color: AppColors.of(context).sequencerAccent.withOpacity(0.4),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
+                        ),
+                      ]
+                    : null,
               ),
               child: Center(
                 child: Text(
                   'REC',
                   style: TextStyle(
-                    color: !isSequence ? AppColors.sequencerPageBackground : AppColors.sequencerText.withOpacity(0.6),
+                    color: !isSequence
+                        ? AppColors.of(context).sequencerPageBackground
+                        : AppColors.of(context).sequencerText.withOpacity(0.6),
                     fontSize: fontSize,
                     fontWeight: !isSequence ? FontWeight.w700 : FontWeight.w600,
                     letterSpacing: 0.5,
@@ -657,20 +665,22 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       child: Container(
         height: height,
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.sequencerAccent : AppColors.sequencerSurfaceRaised,
+          color: isSelected
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
@@ -680,7 +690,9 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           child: Text(
             label,
             style: TextStyle(
-              color: isSelected ? AppColors.sequencerPageBackground : AppColors.sequencerText,
+              color: isSelected
+                  ? AppColors.of(context).sequencerPageBackground
+                  : AppColors.of(context).sequencerText,
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -703,17 +715,16 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     required LayerSettingsBottomPanel bottomPanel,
   }) {
     switch (bottomPanel) {
-      case LayerSettingsBottomPanel.gain:
       case LayerSettingsBottomPanel.distortion:
         final section = tableState.uiSelectedSection;
         final layer = tableState.uiSelectedLayer;
         return BusDriveControl(
-          gain: bottomPanel == LayerSettingsBottomPanel.gain,
+          key: ValueKey('drive:$section:$layer'),
           settings: playbackState.getSectionLayerDrive(section, layer),
           height: height,
-          contextLabel: 'Section ${section + 1} · L${layer + 1}',
-          onChanged: (value, commit) => playbackState.setSectionLayerDrive(
-              section, layer, value, undoRecord: commit),
+          contextLabel: sequencerLayerLabelForIndex(layer),
+          onChanged: (value, commit) => playbackState
+              .setSectionLayerDrive(section, layer, value, undoRecord: commit),
         );
       case LayerSettingsBottomPanel.volume:
         return _buildLayerVolumePanel(
@@ -737,6 +748,16 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           padding: padding,
           fontSize: fontSize,
         );
+      case LayerSettingsBottomPanel.delay:
+        final section = tableState.uiSelectedSection;
+        final layer = tableState.uiSelectedLayer;
+        return DelayControl(
+          key: ValueKey('delay:$section:$layer'),
+          settings: playbackState.getSectionLayerDelay(section, layer),
+          contextLabel: sequencerLayerLabelForIndex(layer),
+          onChanged: (value, commit) => playbackState
+              .setSectionLayerDelay(section, layer, value, undoRecord: commit),
+        );
       case LayerSettingsBottomPanel.muteSoloColumns:
         return _buildMuteSoloBottomContent(
           tableState,
@@ -753,8 +774,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
 
   static const List<String> _kLayerEqBandLabels = ['LOW', 'MID', 'HIGH'];
 
-  String _layerEqBandLabel(int band) =>
-      _kLayerEqBandLabels[band.clamp(0, 2)];
+  String _layerEqBandLabel(int band) => _kLayerEqBandLabels[band.clamp(0, 2)];
 
   String _formatLayerEqDbWheel(int v) {
     if (v == 0) return '0';
@@ -780,11 +800,11 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(4),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -793,7 +813,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         child: Center(
           child: Icon(
             icon,
-            color: AppColors.sequencerAccent,
+            color: AppColors.of(context).sequencerAccent,
             size: size * 0.70,
           ),
         ),
@@ -808,7 +828,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
   }) {
     final int section = tableState.uiSelectedSection;
     final int layer = tableState.uiSelectedLayer;
-    final int db = playbackState.getSectionLayerEqBandDb(section, layer, _layerEqBand);
+    final int db =
+        playbackState.getSectionLayerEqBandDb(section, layer, _layerEqBand);
 
     return Container(
       width: double.infinity,
@@ -817,20 +838,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         vertical: padding * 0.3,
       ),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -870,7 +891,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                                 height: labelBoxHeight,
                                 constraints: const BoxConstraints(minWidth: 0),
                                 decoration: BoxDecoration(
-                                  color: AppColors.sequencerSurfacePressed,
+                                  color: AppColors.of(context).sequencerSurfacePressed,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 alignment: Alignment.center,
@@ -884,7 +905,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: AppColors.sequencerAccent,
+                                        color: AppColors.of(context).sequencerAccent,
                                         fontSize: labelBoxHeight * 0.42,
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.5,
@@ -909,7 +930,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               ),
               Container(
                 width: 1,
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
               ),
               Expanded(
                 flex: 3,
@@ -957,26 +978,25 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     if (_volumeSection != section || _volumeLayer != layer) {
       _volumeSection = section;
       _volumeLayer = layer;
-      _layerVolume01 = playbackState
-          .getSectionLayerVolume(section, layer)
-          .clamp(0.0, 1.0);
+      _layerVolume01 =
+          playbackState.getSectionLayerVolume(section, layer).clamp(0.0, 2.0);
     }
 
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -985,11 +1005,11 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       child: GenericSlider(
         value: _layerVolume01,
         min: 0.0,
-        max: 1.0,
-        divisions: 100,
+        max: 2.0,
+        divisions: 200,
         type: SliderType.volume,
         onChanged: (v) {
-          final next = v.clamp(0.0, 1.0);
+          final next = v.clamp(0.0, 2.0);
           setState(() {
             _layerVolume01 = next;
           });
@@ -1001,7 +1021,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         },
         height: height,
         sliderOverlay: context.read<SliderOverlayState>(),
-        contextLabel: 'L${layer + 1}',
+        contextLabel: sequencerLayerLabelForIndex(layer),
       ),
     );
   }
@@ -1028,17 +1048,17 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       width: double.infinity,
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1063,7 +1083,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         },
         height: height,
         sliderOverlay: context.read<SliderOverlayState>(),
-        contextLabel: 'L${layer + 1}',
+        contextLabel: sequencerLayerLabelForIndex(layer),
       ),
     );
   }
@@ -1139,22 +1159,23 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       builder: (context, constraints) {
         return Container(
           height: constraints.maxHeight,
-          padding: EdgeInsets.symmetric(horizontal: padding * 0.3, vertical: padding * 0.15),
+          padding: EdgeInsets.symmetric(
+              horizontal: padding * 0.3, vertical: padding * 0.15),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
               BoxShadow(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 blurRadius: 1,
                 offset: const Offset(0, -0.5),
               ),
@@ -1236,12 +1257,17 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                 setState(() {});
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppColors.sequencerAccent.withOpacity(0.3) : AppColors.sequencerSurfacePressed,
+                  color: isSelected
+                      ? AppColors.of(context).sequencerAccent.withOpacity(0.3)
+                      : AppColors.of(context).sequencerSurfacePressed,
                   borderRadius: BorderRadius.circular(4),
                   border: Border.all(
-                    color: isSelected ? AppColors.sequencerAccent : AppColors.sequencerBorder,
+                    color: isSelected
+                        ? AppColors.of(context).sequencerAccent
+                        : AppColors.of(context).sequencerBorder,
                     width: isSelected ? 2 : 1,
                   ),
                 ),
@@ -1251,15 +1277,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                     Icon(
                       device.isBluetooth ? Icons.bluetooth : Icons.phone_iphone,
                       size: height * 0.30,
-                      color: isSelected ? AppColors.sequencerAccent : AppColors.sequencerText,
+                      color: isSelected
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerText,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       device.name,
                       style: TextStyle(
-                        color: isSelected ? AppColors.sequencerAccent : AppColors.sequencerText,
+                        color: isSelected
+                            ? AppColors.of(context).sequencerAccent
+                            : AppColors.of(context).sequencerText,
                         fontSize: height * 0.18,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w600,
                         letterSpacing: 0.3,
                       ),
                       overflow: TextOverflow.ellipsis,
@@ -1269,7 +1300,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                       Icon(
                         Icons.check_circle,
                         size: height * 0.22,
-                        color: AppColors.sequencerAccent,
+                        color: AppColors.of(context).sequencerAccent,
                       ),
                     ],
                   ],
@@ -1294,114 +1325,113 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     }
 
     return LayoutBuilder(
-        builder: (context, constraints) {
-          final px = (constraints.maxWidth * 0.008).clamp(2.0, 5.0);
-          final py = (constraints.maxHeight * 0.04).clamp(1.0, 4.0);
-          return Container(
-            padding: EdgeInsets.symmetric(horizontal: px, vertical: py),
-            decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(2),
-              border: Border.all(
-                color: AppColors.sequencerBorder,
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.sequencerShadow,
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
-                ),
-                BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
-                  blurRadius: 1,
-                  offset: const Offset(0, -0.5),
-                ),
-              ],
+      builder: (context, constraints) {
+        final px = (constraints.maxWidth * 0.008).clamp(2.0, 5.0);
+        final py = (constraints.maxHeight * 0.04).clamp(1.0, 4.0);
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: px, vertical: py),
+          decoration: BoxDecoration(
+            color: AppColors.of(context).sequencerSurfaceRaised,
+            borderRadius: BorderRadius.circular(2),
+            border: Border.all(
+              color: AppColors.of(context).sequencerBorder,
+              width: 1,
             ),
-            child: AnimatedBuilder(
-              animation: Listenable.merge([
-                tableState.layerMuteSoloNotifier,
-                tableState.columnMuteSoloNotifier,
-              ]),
-              builder: (context, _) {
-                final gap = (constraints.maxWidth * 0.012).clamp(4.0, 8.0);
-                final h = constraints.maxHeight;
-                // Wide tiles + horizontal scroll keeps M/S large and easy to tap.
-                const tileMinWidth = 118.0;
-                final layerMuted = tableState.isLayerMuted(layerIndex);
-                final layerSoloed = tableState.isLayerSoloed(layerIndex);
-                final appState = context.watch<AppState>();
-                final layerMuteTutorialKey =
-                    appState.activeTutorialStep ==
-                                TutorialStep.sequencerLayersHint &&
-                            appState.isLayersTabDone &&
-                            !appState.isLayersUnmuteDone
-                        ? context.read<AppState>().layerMuteButtonTutorialKey
-                        : null;
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.of(context).sequencerShadow,
+                blurRadius: 2,
+                offset: const Offset(0, 1),
+              ),
+              BoxShadow(
+                color: AppColors.of(context).sequencerSurfaceRaised,
+                blurRadius: 1,
+                offset: const Offset(0, -0.5),
+              ),
+            ],
+          ),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([
+              tableState.layerMuteSoloNotifier,
+              tableState.columnMuteSoloNotifier,
+            ]),
+            builder: (context, _) {
+              final gap = (constraints.maxWidth * 0.012).clamp(4.0, 8.0);
+              final h = constraints.maxHeight;
+              // Wide tiles + horizontal scroll keeps M/S large and easy to tap.
+              const tileMinWidth = 118.0;
+              final layerMuted = tableState.isLayerMuted(layerIndex);
+              final layerSoloed = tableState.isLayerSoloed(layerIndex);
+              final appState = context.watch<AppState>();
+              final layerMuteTutorialKey = appState.activeTutorialStep ==
+                          TutorialStep.sequencerLayersHint &&
+                      appState.isLayersTabDone &&
+                      !appState.isLayersUnmuteDone
+                  ? context.read<AppState>().layerMuteButtonTutorialKey
+                  : null;
 
-                Widget sizedTile(Widget child) => SizedBox(
-                      width: tileMinWidth,
-                      height: h,
-                      child: child,
-                    );
+              Widget sizedTile(Widget child) => SizedBox(
+                    width: tileMinWidth,
+                    height: h,
+                    child: child,
+                  );
 
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.hardEdge,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.only(right: gap),
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.hardEdge,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(right: gap),
+                      child: sizedTile(
+                        _buildColumnMuteSoloTile(
+                          layerIndex: layerIndex,
+                          isAllTile: true,
+                          colInLayer: null,
+                          isColMuted: false,
+                          isLayerMuted: layerMuted,
+                          muteButtonActive: layerMuted,
+                          soloVisual: !layerMuted && layerSoloed,
+                          fontSize: fontSize,
+                          tableState: tableState,
+                          layerMuteTutorialKey: layerMuteTutorialKey,
+                        ),
+                      ),
+                    ),
+                    ...List.generate(visibleColumns, (colInLayer) {
+                      final isColMuted =
+                          tableState.isLayerColumnMuted(layerIndex, colInLayer);
+                      final isColSoloed = tableState.isLayerColumnSoloed(
+                          layerIndex, colInLayer);
+                      final muteButtonActive = layerMuted || isColMuted;
+                      final soloVisual =
+                          !layerMuted && (layerSoloed || isColSoloed);
+                      final isLast = colInLayer == visibleColumns - 1;
+                      return Padding(
+                        padding: EdgeInsets.only(right: isLast ? 0 : gap),
                         child: sizedTile(
                           _buildColumnMuteSoloTile(
                             layerIndex: layerIndex,
-                            isAllTile: true,
-                            colInLayer: null,
-                            isColMuted: false,
+                            isAllTile: false,
+                            colInLayer: colInLayer,
+                            isColMuted: isColMuted,
                             isLayerMuted: layerMuted,
-                            muteButtonActive: layerMuted,
-                            soloVisual: !layerMuted && layerSoloed,
+                            muteButtonActive: muteButtonActive,
+                            soloVisual: soloVisual,
                             fontSize: fontSize,
                             tableState: tableState,
-                            layerMuteTutorialKey: layerMuteTutorialKey,
                           ),
                         ),
-                      ),
-                      ...List.generate(visibleColumns, (colInLayer) {
-                        final isColMuted = tableState.isLayerColumnMuted(
-                            layerIndex, colInLayer);
-                        final isColSoloed = tableState.isLayerColumnSoloed(
-                            layerIndex, colInLayer);
-                        final muteButtonActive = layerMuted || isColMuted;
-                        final soloVisual =
-                            !layerMuted && (layerSoloed || isColSoloed);
-                        final isLast = colInLayer == visibleColumns - 1;
-                        return Padding(
-                          padding: EdgeInsets.only(right: isLast ? 0 : gap),
-                          child: sizedTile(
-                            _buildColumnMuteSoloTile(
-                              layerIndex: layerIndex,
-                              isAllTile: false,
-                              colInLayer: colInLayer,
-                              isColMuted: isColMuted,
-                              isLayerMuted: layerMuted,
-                              muteButtonActive: muteButtonActive,
-                              soloVisual: soloVisual,
-                              fontSize: fontSize,
-                              tableState: tableState,
-                            ),
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
-                );
-              },
-            ),
-          );
-        },
+                      );
+                    }),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -1417,17 +1447,15 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     required TableState tableState,
     Key? layerMuteTutorialKey,
   }) {
-    final mutedVisual =
-        isAllTile ? isLayerMuted : (isLayerMuted || isColMuted);
-    final labelText =
-        isAllTile ? 'ALL' : 'COL${colInLayer! + 1}';
+    final mutedVisual = isAllTile ? isLayerMuted : (isLayerMuted || isColMuted);
+    final labelText = isAllTile ? 'ALL' : 'COL${colInLayer! + 1}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       foregroundDecoration: mutedVisual
           ? BoxDecoration(
@@ -1437,8 +1465,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final labelFontSizeTile =
-              (fontSize * 0.95).clamp(8.0, 11.0);
+          final labelFontSizeTile = (fontSize * 0.95).clamp(8.0, 11.0);
           const gapAfterLabel = 5.0;
           const gapBetweenMs = 6.0;
 
@@ -1488,8 +1515,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                 softWrap: false,
                 style: TextStyle(
                   color: mutedVisual
-                      ? AppColors.sequencerLightText.withOpacity(0.65)
-                      : AppColors.sequencerLightText,
+                      ? AppColors.of(context).sequencerLightText.withOpacity(0.65)
+                      : AppColors.of(context).sequencerLightText,
                   fontSize: labelFontSizeTile,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.2,
@@ -1544,5 +1571,4 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       ),
     );
   }
-
 }

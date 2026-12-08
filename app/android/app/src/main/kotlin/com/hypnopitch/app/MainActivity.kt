@@ -9,9 +9,11 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private val padChannelName = "hypnopitch/pad"
     private var videoExportChannelHandler: VideoExportChannelHandler? = null
+    private var microphonePlatformHandler: MicrophonePlatformHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        microphonePlatformHandler = MicrophonePlatformHandler(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         videoExportChannelHandler = VideoExportChannelHandler(
             messenger = flutterEngine.dartExecutor.binaryMessenger
         )
@@ -54,6 +56,12 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        microphonePlatformHandler?.dispose()
+        microphonePlatformHandler = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun readAssetBytes(packName: String, assetPath: String): ByteArray? {

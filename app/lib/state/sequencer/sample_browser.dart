@@ -3,8 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import '../../services/sample_asset_resolver.dart';
 import '../library_samples_state.dart';
-import 'sample_bank.dart';
-import 'playback.dart';
 
 /// Top-level sample-bank folder order (then any other folders A–Z, case-insensitive).
 const List<String> _sampleBankFolderOrder = [
@@ -40,6 +38,7 @@ class SampleBrowserState extends ChangeNotifier {
   String? _assetErrorMessage;
   int? _targetStep;
   int? _targetCol;
+  String? _targetSamplePath;
 
   /// Bank slot for load/place (A–Z index). When null, UI should use [SampleBankState.activeSlot].
   /// [targetCol] is only the grid column; conflating the two made every cell in a column share one color.
@@ -59,6 +58,7 @@ class SampleBrowserState extends ChangeNotifier {
   int? get targetStep => _targetStep;
   int? get targetCol => _targetCol;
   int? get targetBankSlot => _targetBankSlot;
+  String? get targetSamplePath => _targetSamplePath;
   String? get assetErrorMessage => _assetErrorMessage;
 
   bool get _isInCustomBranch =>
@@ -127,7 +127,10 @@ class SampleBrowserState extends ChangeNotifier {
   /// Navigate browser to the folder that contains [samplePath].
   /// Accepts both manifest-style paths (samples/...) and absolute paths
   /// that include a /samples/ segment.
-  void navigateToSamplePath(String? samplePath) {
+  void navigateToSamplePath(String? samplePath, {String? sampleId}) {
+    final entry = _manifestData?[sampleId];
+    final manifestPath = entry is Map ? entry['path'] : null;
+    if (manifestPath is String) samplePath = manifestPath;
     if (samplePath == null || samplePath.trim().isEmpty) return;
 
     final normalized = samplePath.replaceAll('\\', '/');
@@ -143,6 +146,7 @@ class SampleBrowserState extends ChangeNotifier {
         if (customParts.isNotEmpty) {
           final folder = customParts.first;
           _currentPath = [_customRootSegment, folder];
+          _targetSamplePath = normalized;
           _refreshCurrentItems();
           Log.d('📁 Navigated to custom sample folder: $folder');
           return;
@@ -156,6 +160,7 @@ class SampleBrowserState extends ChangeNotifier {
     final relative = normalized.substring(markerIndex + 'samples/'.length);
     if (relative.isEmpty) {
       _currentPath = [];
+      _targetSamplePath = null;
       _refreshCurrentItems();
       Log.d('📁 Navigated to samples root from path: $samplePath');
       return;
@@ -164,6 +169,7 @@ class SampleBrowserState extends ChangeNotifier {
     final parts = relative.split('/').where((p) => p.isNotEmpty).toList();
     final hasFileName = parts.isNotEmpty && parts.last.contains('.');
     _currentPath = hasFileName ? parts.sublist(0, parts.length - 1) : parts;
+    _targetSamplePath = hasFileName ? 'samples/${parts.join('/')}' : null;
     _refreshCurrentItems();
     Log.d('📁 Navigated to sample folder: ${_currentPath.join('/')}');
   }
@@ -174,6 +180,7 @@ class SampleBrowserState extends ChangeNotifier {
     _targetStep = null;
     _targetCol = null;
     _targetBankSlot = null;
+    _targetSamplePath = null;
     notifyListeners();
     Log.d('📁 Sample browser hidden');
   }
@@ -209,88 +216,6 @@ class SampleBrowserState extends ChangeNotifier {
     if (_manifestData != null && _manifestData!.isNotEmpty) return;
     // Lazy recovery path: if browser opens without built-ins loaded, retry load.
     initialize();
-  }
-
-  // Dedicated preview slot is always the last slot.
-  static const int _previewSlot = SampleBankState.previewSlot;
-
-  // Current preview sample ID (if any)
-  String? _previewSampleId;
-
-  /// Bumps when a preview **starts** (including replay) so UI can reset progress.
-  int _previewGeneration = 0;
-
-  String? get previewingSampleId => _previewSampleId;
-
-  int get previewGeneration => _previewGeneration;
-
-  /// Preview a sample by loading it temporarily into preview slot and playing it
-  /// Similar to how sound settings preview works
-  Future<void> previewSample(SampleItem item, SampleBankState sampleBankState,
-      PlaybackState playbackState) async {
-    if (item.isFolder || item.sampleId == null) return;
-
-    try {
-      // Same sample already in preview slot — replay only (must run before clearing id)
-      if (_previewSampleId == item.sampleId &&
-          sampleBankState.isSlotLoaded(_previewSlot)) {
-        playbackState.stopPreview();
-        Log.d(
-            '▶️ [SAMPLE_BROWSER] Reusing preview slot for sample: ${item.sampleId}');
-        playbackState.previewSampleSlot(_previewSlot,
-            pitchRatio: 1.0, volume01: 1.0);
-        _previewGeneration++;
-        notifyListeners();
-        return;
-      }
-
-      playbackState.stopPreview();
-      _previewSampleId = null;
-      notifyListeners();
-
-      Log.d(
-          '📥 [SAMPLE_BROWSER] Loading sample into preview slot: ${item.sampleId}');
-      final success =
-          await sampleBankState.loadSample(_previewSlot, item.sampleId!);
-
-      if (success) {
-        _previewSampleId = item.sampleId;
-        // Wait a tiny bit for sample to be ready, then preview
-        await Future.delayed(const Duration(milliseconds: 50));
-        playbackState.previewSampleSlot(_previewSlot,
-            pitchRatio: 1.0, volume01: 1.0);
-        Log.d(
-            '▶️ [SAMPLE_BROWSER] Preview started for sample: ${item.sampleId}');
-        _previewGeneration++;
-        notifyListeners();
-      } else {
-        Log.d(
-            '❌ [SAMPLE_BROWSER] Failed to load sample for preview: ${item.sampleId}');
-      }
-    } catch (e) {
-      Log.d('❌ [SAMPLE_BROWSER] Error previewing sample: $e');
-    }
-  }
-
-  /// Stop audible preview and clear [previewingSampleId] so UI shows play again.
-  /// Does not unload the preview bank slot (sample may still be loaded in Z).
-  void stopActiveSamplePreview(PlaybackState playbackState) {
-    playbackState.stopPreview();
-    _previewSampleId = null;
-    notifyListeners();
-    Log.d('🛑 [SAMPLE_BROWSER] Active sample preview stopped');
-  }
-
-  /// Stop preview and optionally clean up preview slot
-  void stopPreview(PlaybackState playbackState, {bool unload = false}) {
-    playbackState.stopPreview();
-    if (unload) {
-      _previewSampleId = null;
-      notifyListeners();
-      Log.d('🛑 [SAMPLE_BROWSER] Preview stopped and slot cleared');
-    } else {
-      Log.d('🛑 [SAMPLE_BROWSER] Preview stopped (slot kept for reuse)');
-    }
   }
 
   // Refresh current items based on current path

@@ -292,6 +292,10 @@ struct sunvox_pattern_state
     sunvox_track_eff	effects[ MAX_PATTERN_TRACKS ];
     sv_pat_track_bits	track_status; //Pattern tracks (bit per track): 1 - after noteON; 0 - after noteOFF;
     int16_t	    	track_module[ MAX_PATTERN_TRACKS ]; //Module number (for noteON/noteOFF) for each channel; -1 = undefined
+    int track_origin_pattern[ MAX_PATTERN_TRACKS ];
+    int track_origin_line[ MAX_PATTERN_TRACKS ];
+    int track_host_velocity[ MAX_PATTERN_TRACKS ]; //Last host volume; independent of tracker effects.
+    int track_host_pitch[ MAX_PATTERN_TRACKS ];
     bool 		busy;
     uint8_t		mutable_tracks; //The number of tracks, the state of which may change at the moment (current line)
 };
@@ -541,6 +545,9 @@ struct sunvox_engine
     int			sync_resolution; //number of frames per subtick (only for sync_mode!=0)
     uint	    	tick_counter; //From 0 to tick_size << 8
     int		    	line_counter; //Current line
+    int                 host_position_pending; //-1: none; -2: Stop; >=0: seek after queued commands
+    int                 host_pattern_pending;
+    bool                host_play_pending;
     int		    	speed_counter;
     bool		jump_request;
     uint8_t		jump_request_mode; 	//0 - absolute; (default)

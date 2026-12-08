@@ -15,9 +15,17 @@ from a generic voice/music separator.
 
 - Assess environmental noise separately from the app's known speaker playback.
   An echo canceller's playback reference does not describe street noise.
-- Use route-appropriate processing. Future headphone/earphone recording should
-  not inherit heavy speaker-echo removal by default; current demo headphone and
-  Bluetooth routing remain unimplemented/unvalidated.
+- Wired input/output selection was implemented November 15; physical headphone
+  validation remains pending. Bluetooth remains unsupported. Routing does not
+  silently change the user's processing choice. No processing is the headphone
+  listening baseline; speaker-echo models are not validated ambient denoisers.
+- The bundled NKF is a linear echo canceller; DTLN-AEC can also reduce noise but
+  differs from DTLN's dedicated speech-denoising model. MDX Vocals separates music
+  components and cannot reliably distinguish a nearby voice from the user's.
+  A dedicated denoiser needs singing, hum, vibrato and quiet-tail comparisons.
+  Sources: [NKF authors](https://github.com/fjiang9/NKF-AEC),
+  [DTLN-AEC authors](https://github.com/breizhn/DTLN-aec),
+  [DTLN denoising](https://github.com/breizhn/DTLN).
 - Keep processing local and ordinary recording simple. Static calibration is not
   the proposed outdoor workflow. Normal handheld use is required.
 - No model, UI option or implementation is selected for this issue yet. Existing

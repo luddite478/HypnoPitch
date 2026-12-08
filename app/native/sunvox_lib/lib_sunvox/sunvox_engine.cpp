@@ -215,6 +215,9 @@ void sunvox_engine_init(
     s->freq = freq;
     s->single_pattern_play = -1;
     s->next_single_pattern_play = -1;
+    s->host_position_pending = -1;
+    s->host_pattern_pending = -1;
+    s->host_play_pending = false;
     s->external_recording_active = false;  // REHORSED: Initialize external recording flag
     s->external_monitor_off = false;       // REHORSED: Initialize monitor state
     // ===== REHORSED MODIFICATION: Initialize pattern loop counting =====
@@ -748,6 +751,10 @@ int load_block( sunvox_load_state* state )
 }
 void sunvox_set_position( int pos, sunvox_engine* s )
 {
+    // A stopped selection can move the cursor before the renderer accepts Stop.
+    // Only an explicit running request may replace that pending Stop.
+    if( s->host_position_pending != -2 ) s->host_position_pending = -1;
+    s->host_play_pending = false;
     s->line_counter = pos;
     sunvox_sort_patterns( s );
     sunvox_select_current_playing_patterns( 0, s );

@@ -19,8 +19,10 @@ lipo -info ../ios/sunvox_arm64.a
 
 # Create device-specific library
 mv ../ios/sunvox_arm64.a ../ios/sunvox_arm64_device.a
+cp ../ios/sunvox_arm64_device.a ../ios/libsunvox.a
 
 echo ""
 echo "Device library saved as sunvox_arm64_device.a"
+echo "Copied device library to libsunvox.a for the app linker"
 echo "Done!"
 

@@ -8,12 +8,40 @@ import '../../../state/sequencer/playback.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/sequencer/section_settings.dart';
 import '../../../utils/app_colors.dart';
+import '../../../state/sequencer/mic_recording.dart';
+import 'microphone_editor_lock.dart';
 
 // Body element modes for switching between different content
 enum SequencerBodyMode {
   soundGrid,
   sampleSelection,
   sampleBrowser,
+}
+
+// Report the snap destination when the finger lifts so audio can start
+// while the page is still settling. This pager uses full-width pages.
+class _SectionPagePhysics extends PageScrollPhysics {
+  const _SectionPagePhysics(this.onSnap, {super.parent});
+
+  final ValueChanged<int> onSnap;
+
+  @override
+  _SectionPagePhysics applyTo(ScrollPhysics? ancestor) =>
+      _SectionPagePhysics(onSnap, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    final simulation = super.createBallisticSimulation(position, velocity);
+    if (simulation is ScrollSpringSimulation && position is PageMetrics) {
+      final page = position.page;
+      if (page != null) {
+        final threshold = toleranceFor(position).velocity;
+        onSnap((page + (velocity.abs() > threshold ? velocity.sign * .5 : 0))
+            .round());
+      }
+    }
+    return simulation;
+  }
 }
 
 class SequencerBody extends StatefulWidget {
@@ -40,7 +68,11 @@ class SequencerBody extends StatefulWidget {
 
 class _SequencerBodyState extends State<SequencerBody> {
   late final PageController _pageController;
-  bool _isUserScrolling = false;
+  bool _pageUpdateScheduled = false;
+  bool _pageSyncRequested = false;
+  bool _jumpingToSelectedSection = false;
+  bool _userDragging = false;
+  int? _swipeSelection;
 
   late final TableState _tableState;
   late final SectionSettingsState _sectionSettingsState;
@@ -55,148 +87,197 @@ class _SequencerBodyState extends State<SequencerBody> {
     final initialPage = table.uiSelectedSection.clamp(0, maxIndex);
     _pageController = PageController(
       initialPage: initialPage,
-      viewportFraction: 1.0,
+      keepPage: false,
     );
     _tableState = table;
     _sectionSettingsState = context.read<SectionSettingsState>();
     _prevSectionsCount = _tableState.sectionsCount;
     _prevUiSelectedSection = _tableState.uiSelectedSection;
     _tableState.addListener(_onTableChangedForPageSync);
-    _sectionSettingsState.addListener(_onSectionSettingsChangedForPageSync);
-  }
-
-  void _onSectionSettingsChangedForPageSync() {
-    _schedulePageSyncToUiSection();
+    _sectionSettingsState.addListener(_requestPageSync);
   }
 
   void _onTableChangedForPageSync() {
     final table = _tableState;
-    if (table.sectionsCount == _prevSectionsCount &&
+    final countChanged = table.sectionsCount != _prevSectionsCount;
+    if (!countChanged &&
         table.uiSelectedSection == _prevUiSelectedSection) {
       return;
     }
     _prevSectionsCount = table.sectionsCount;
     _prevUiSelectedSection = table.uiSelectedSection;
-    _schedulePageSyncToUiSection();
+    if (!countChanged && table.uiSelectedSection == _swipeSelection) return;
+    _requestPageSync();
   }
 
-  void _schedulePageSyncToUiSection() {
+  void _requestPageSync() {
+    _pageSyncRequested = true;
+    _schedulePageUpdate();
+  }
+
+  void _onSwipeSnap(int section) {
+    if (!_userDragging) return;
+    _userDragging = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _syncPageControllerToUiSection();
+      if (!mounted ||
+          !_pageController.hasClients ||
+          _userDragging ||
+          _pageSyncRequested) {
+        return;
+      }
+      _selectSwipedSection(section);
     });
   }
 
-  /// [jumpToPage] during [build] is unreliable; keep the visible page aligned
-  /// with [TableState.uiSelectedSection] after programmatic section changes
-  /// (e.g. append) and when section-creation closes.
-  void _syncPageControllerToUiSection() {
-    if (!_pageController.hasClients) return;
-    final tableState = _tableState;
-    final sectionSettings = _sectionSettingsState;
-    if (tableState.sectionsCount <= 0) return;
+  void _selectSwipedSection(int section) {
+    if (section < 0 ||
+        section >= _tableState.sectionsCount ||
+        section == _tableState.uiSelectedSection) {
+      return;
+    }
+    if (context.read<MicRecordingState?>()?.lockEditor == true ||
+        context.read<EditState>().isInSelectionMode) {
+      if (!_pageController.position.isScrollingNotifier.value) {
+        _showSelectedSection(_pageController.page);
+      }
+      return;
+    }
+    _swipeSelection = section;
+    try {
+      context.read<PlaybackState>().selectSection(section);
+    } finally {
+      _swipeSelection = null;
+    }
+  }
 
-    final page = _pageController.page;
-    final maxPage = tableState.sectionsCount - 1;
+  void _schedulePageUpdate() {
+    if (_pageUpdateScheduled) return;
+    _pageUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pageUpdateScheduled = false;
+      if (!mounted ||
+          !_pageController.hasClients ||
+          _pageController.position.isScrollingNotifier.value) {
+        return;
+      }
+
+      final page = _pageController.page;
+      // Native Song handoffs and other selection changes only move the grid.
+      // An accepted selection during a scroll takes effect when it settles.
+      if (_pageSyncRequested) {
+        _pageSyncRequested = false;
+        _showSelectedSection(page);
+        return;
+      }
+
+      if (page != null) _selectSwipedSection(page.round());
+    });
+  }
+
+  void _showSelectedSection(double? page) {
+    if (_tableState.sectionsCount <= 0 ||
+        _sectionSettingsState.isSectionCreationOpen) {
+      return;
+    }
     final target =
-        tableState.uiSelectedSection.clamp(0, maxPage);
-    final lastSectionIndex = maxPage;
-    final swipingTowardCreation = page != null &&
-        page > (lastSectionIndex + 0.01) &&
-        page < tableState.sectionsCount;
-    if (_isUserScrolling) return;
-    if (sectionSettings.isSectionCreationOpen) return;
-    if (swipingTowardCreation) return;
-    if (page == null || page.round() != target) {
+        _tableState.uiSelectedSection.clamp(0, _tableState.sectionsCount - 1);
+    if (page == target) return;
+
+    _jumpingToSelectedSection = true;
+    try {
       _pageController.jumpToPage(target);
+    } finally {
+      _jumpingToSelectedSection = false;
     }
   }
 
   @override
   void dispose() {
     _tableState.removeListener(_onTableChangedForPageSync);
-    _sectionSettingsState.removeListener(_onSectionSettingsChangedForPageSync);
+    _sectionSettingsState.removeListener(_requestPageSync);
     _pageController.dispose();
     super.dispose();
+  }
+
+  double _railWidth(BuildContext context) {
+    final colors = AppColors.of(context);
+    return colors.isScore
+        ? colors.scoreRailWidth
+        : MediaQuery.sizeOf(context).width *
+            (SequencerBody.sideControlWidthPercent / 100);
   }
 
   @override
   Widget build(BuildContext context) {
     return Stack(
-          children: [
-            // Horizontal scrollable content (sound grids + gutters)
-            RepaintBoundary(
-              child: Container(
-                width: double.infinity,
-                height: double.infinity,
-                child: _buildHorizontalSectionView(context),
-              ),
-            ),
+      children: [
+        // Horizontal scrollable content (sound grids + gutters)
+        RepaintBoundary(
+          child: Container(
+            width: double.infinity,
+            height: double.infinity,
+            child: _buildHorizontalSectionView(context),
+          ),
+        ),
 
-            // Fixed left side control positioned above scrollable content
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: MediaQuery.of(context).size.width *
-                  (SequencerBody.sideControlWidthPercent / 100.0),
+        // Fixed left side control positioned above scrollable content
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: _railWidth(context),
+          child: MicrophoneEditorLock(
               child: SoundGridSideControlWidget(
-                side: SideControlSide.left,
-                onOpenNavMenu: widget.onOpenNavMenu,
-                onSettings: widget.onSettings,
-              ),
-            ),
+            side: SideControlSide.left,
+            onOpenNavMenu: widget.onOpenNavMenu,
+            onSettings: widget.onSettings,
+          )),
+        ),
 
-            // Recording overlay removed - recordings now auto-save as messages
-            // Section settings moved to multitask panel (no longer an overlay)
+        // Recording overlay removed - recordings now auto-save as messages
+        // Section settings moved to multitask panel (no longer an overlay)
 
-            // Value control overlay handled at screen level (to optionally include edit buttons)
-          ],
+        // Value control overlay handled at screen level (to optionally include edit buttons)
+      ],
     );
   }
 
   Widget _buildHorizontalSectionView(BuildContext context) {
     return Consumer<TableState>(
       builder: (context, tableState, child) {
-        final playbackState = context.read<PlaybackState>();
+        final micLocked = context.select<MicRecordingState?, bool>(
+            (mic) => mic?.lockEditor ?? false);
         final screenWidth = MediaQuery.of(context).size.width;
-        final leftControlWidth =
-            screenWidth * (SequencerBody.sideControlWidthPercent / 100.0);
+        final colors = AppColors.of(context);
+        final leftControlWidth = _railWidth(context) +
+            (colors.isScore ? colors.scoreRailGap : 0);
         final itemWidth = screenWidth -
             leftControlWidth; // Sound grid + gutter takes remaining space
 
         // Create a PageView that shows current section + allows preview of adjacent sections
         return NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            if (notification is ScrollStartNotification) {
-              _isUserScrolling = true;
+            if (notification.depth != 0 ||
+                notification.metrics.axis != Axis.horizontal ||
+                _jumpingToSelectedSection) {
+              return false;
+            }
+            if (notification is ScrollUpdateNotification &&
+                notification.dragDetails != null) {
+              _userDragging = true;
             } else if (notification is ScrollEndNotification) {
-              _isUserScrolling = false;
+              _userDragging = false;
+              _schedulePageUpdate();
             }
             return false;
           },
           child: Consumer<EditState>(
             builder: (context, editState, _) => PageView.builder(
-              key: ValueKey<int>(tableState.sectionsCount),
               controller: _pageController,
-              physics: editState.isInSelectionMode
+              pageSnapping: false,
+              physics: micLocked || editState.isInSelectionMode
                   ? const NeverScrollableScrollPhysics()
-                  : const PageScrollPhysics(),
-              onPageChanged: (index) {
-                // Only change section when page is fully changed
-                if (index < tableState.sectionsCount) {
-                  // Jump straight to the settled page index. Stepping through
-                  // next/previous sections here can reuse stale playback state
-                  // while PageView is still reconciling after section inserts.
-                  playbackState.switchToSection(index);
-                  // Update UI selection separately (use post-frame callback to avoid setState during build)
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (tableState.uiSelectedSection != index) {
-                      tableState.setUiSelectedSection(index);
-                    }
-                  });
-                }
-              },
+                  : _SectionPagePhysics(_onSwipeSnap),
               itemCount:
                   tableState.sectionsCount + 1, // +1 for section creation
               itemBuilder: (context, index) {
@@ -227,25 +308,26 @@ class _SequencerBodyState extends State<SequencerBody> {
                               ), // Show creation overlay as last item
                       ),
 
-                      // Right gutter
-                      Expanded(
-                        flex: (SequencerBody.rightGutterWidthPercent *
-                                100 /
-                                (SequencerBody.soundGridWidthPercent +
-                                    SequencerBody.rightGutterWidthPercent))
-                            .round(),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.sequencerPageBackground,
-                            border: Border(
-                              right: BorderSide(
-                                color: AppColors.sequencerBorder,
-                                width: 0.5,
+                      // Score uses the same inset at both edges of its note lanes.
+                      if (!colors.isScore || index == tableState.sectionsCount)
+                        Expanded(
+                          flex: (SequencerBody.rightGutterWidthPercent *
+                                  100 /
+                                  (SequencerBody.soundGridWidthPercent +
+                                      SequencerBody.rightGutterWidthPercent))
+                              .round(),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.of(context).sequencerPageBackground,
+                              border: Border(
+                                right: BorderSide(
+                                  color: AppColors.of(context).sequencerBorder,
+                                  width: 0.5,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 );

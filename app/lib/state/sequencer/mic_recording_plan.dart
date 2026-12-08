@@ -20,16 +20,18 @@ class MicRecordingTarget {
   });
 }
 
-/// Reserve every destination before playback: no slot reuse or mid-song edits.
+/// Reserve every destination before capture: no slot reuse or mid-song edits.
 List<MicRecordingTarget> planMicRecording({
   required List<MicRecordingSection> sections,
   required List<int> freeSlots,
   required int col,
   required int bpm,
+  bool singleSongAsset = false,
 }) {
-  if (freeSlots.toSet().length < sections.length) {
+  final requiredSlots = singleSongAsset ? 1 : sections.length;
+  if (freeSlots.toSet().length < requiredSlots) {
     throw StateError(
-        'Free ${sections.length} sample-bank slots before recording.');
+        'Free $requiredSlots sample-bank slots before recording.');
   }
   if (bpm <= 0 || sections.any((s) => s.steps <= 0 || s.repeats <= 0)) {
     throw StateError('Invalid microphone recording timeline.');
@@ -37,17 +39,12 @@ List<MicRecordingTarget> planMicRecording({
   final slots = freeSlots.toSet().toList();
   return [
     for (var i = 0; i < sections.length; i++)
-      if (sections[i].steps * sections[i].repeats * 60 / (bpm * 4) > 30)
-        throw StateError(
-            'Section ${sections[i].section + 1}, including repeats, '
-            'must be 30 seconds or less for microphone recording.')
-      else
-        MicRecordingTarget(
-          section: sections[i].section,
-          step: sections[i].step,
-          col: col,
-          slot: slots[i],
-          originalSample: sections[i].originalSample,
-        ),
+      MicRecordingTarget(
+        section: sections[i].section,
+        step: sections[i].step,
+        col: col,
+        slot: slots[singleSongAsset ? 0 : i],
+        originalSample: sections[i].originalSample,
+      ),
   ];
 }

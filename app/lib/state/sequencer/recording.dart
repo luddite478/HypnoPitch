@@ -13,12 +13,18 @@ import 'sample_bank.dart';
 /// State management for recording functionality
 /// Handles audio recording controls and status
 class RecordingState extends ChangeNotifier {
-  static const int _dedicatedRecordingLayerFallback = 4; // 5th layer (0-indexed)
-  final PlaybackBindings _playback = PlaybackBindings();
-  final ConversionLibrary _conversion = ConversionLibrary();
-  
+  static const int _dedicatedRecordingLayerFallback =
+      4; // 5th layer (0-indexed)
+  final PlaybackBindings _playback;
+  final ConversionLibrary _conversion;
+
+  RecordingState({PlaybackBindings? playback, ConversionLibrary? conversion})
+      : _playback = playback ?? PlaybackBindings(),
+        _conversion = conversion ?? ConversionLibrary();
+
   // Callback for when recording is complete and should be saved as message
   Future<void> Function()? _onRecordingComplete;
+  FutureOr<bool> Function()? _beforeRecordingStart;
 
   bool _isRecording = false;
   String? _currentRecordingPath;
@@ -26,7 +32,7 @@ class RecordingState extends ChangeNotifier {
   Timer? _durationTimer;
   Duration _recordingDuration = Duration.zero;
   final List<String> _localRecordings = [];
-  
+
   // Conversion state
   bool _isConverting = false;
   String? _conversionError;
@@ -35,25 +41,25 @@ class RecordingState extends ChangeNotifier {
   int _takeVersion = 0;
   bool _isPreviewing = false;
   Timer? _previewTimer;
-  
+
   // Upload state
   bool _isUploading = false;
   String? _uploadedRenderUrl;
   String? _uploadError;
-  
+
   // Offset tracking (in frames at 48kHz)
   int _recordingOffsetFrames = 0;
-  
+
   // Track which section and layer the recording was made on
   int? _recordingSection;
-  int _recordingLayer = 0;  // Track (column) where recording should be placed
-  
+  int _recordingLayer = 0; // Track (column) where recording should be placed
+
   // Armed state - recording waits for loop boundary before starting
   // This allows recording to be aligned to the start of a loop
   bool _isArmed = false;
-  int? _armedSection;       // Section when armed (to detect section change)
-  int? _armedSectionLoop;   // Loop index when armed (to detect loop boundary)
-  
+  int? _armedSection; // Section when armed (to detect section change)
+  int? _armedSectionLoop; // Loop index when armed (to detect loop boundary)
+
   // Dependencies for sample loading (will be set by UI)
   // ignore: unused_field
   dynamic _playbackState;
@@ -61,17 +67,22 @@ class RecordingState extends ChangeNotifier {
   dynamic _tableState;
   // ignore: unused_field
   dynamic _sampleBankState;
-  
+
   // Value notifiers for UI binding
   final ValueNotifier<bool> isRecordingNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> isArmedNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<Duration> recordingDurationNotifier = ValueNotifier<Duration>(Duration.zero);
-  final ValueNotifier<String?> recordingPathNotifier = ValueNotifier<String?>(null);
-  final ValueNotifier<List<String>> recordingsNotifier = ValueNotifier<List<String>>(<String>[]);
+  final ValueNotifier<Duration> recordingDurationNotifier =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<String?> recordingPathNotifier =
+      ValueNotifier<String?>(null);
+  final ValueNotifier<List<String>> recordingsNotifier =
+      ValueNotifier<List<String>>(<String>[]);
   final ValueNotifier<bool> isConvertingNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<String?> conversionErrorNotifier = ValueNotifier<String?>(null);
-  final ValueNotifier<String?> convertedMp3PathNotifier = ValueNotifier<String?>(null);
-  
+  final ValueNotifier<String?> conversionErrorNotifier =
+      ValueNotifier<String?>(null);
+  final ValueNotifier<String?> convertedMp3PathNotifier =
+      ValueNotifier<String?>(null);
+
   // Getters
   bool get isRecording => _isRecording;
   bool get isArmed => _isArmed;
@@ -94,7 +105,7 @@ class RecordingState extends ChangeNotifier {
   }
 
   // Recording controls
-  
+
   /// Request recording - always starts immediately (message-style UX)
   /// Returns true if recording started successfully
   Future<bool> requestRecording({String? outputPath, int layer = 0}) async {
@@ -106,26 +117,27 @@ class RecordingState extends ChangeNotifier {
       debugPrint('❌ [RECORDING] Already armed');
       return false;
     }
-    
+
     _recordingLayer = _resolveDedicatedRecordingLayer();
-    debugPrint('🎙️ [RECORDING] Starting immediately (no loop-boundary arming)');
+    debugPrint(
+        '🎙️ [RECORDING] Starting immediately (no loop-boundary arming)');
     return await startRecording(outputPath: outputPath, layer: layer);
   }
-  
+
   /// Cancel armed state without starting recording
   void cancelArmed() {
     if (!_isArmed) return;
-    
+
     _isArmed = false;
     _armedSection = null;
     _armedSectionLoop = null;
-    
+
     isArmedNotifier.value = _isArmed;
     notifyListeners();
-    
+
     debugPrint('🚫 [RECORDING] Armed state cancelled');
   }
-  
+
   /// Check if loop boundary crossed and trigger recording if armed
   /// Call this from playback state listener when currentSectionLoop changes
   void checkLoopBoundary({
@@ -134,29 +146,31 @@ class RecordingState extends ChangeNotifier {
     required int currentStep,
   }) {
     if (!_isArmed) return;
-    
+
     // Check if we crossed a loop boundary (loop index changed) or wrapped to section start
     final loopChanged = currentSectionLoop != _armedSectionLoop;
     final sectionChanged = currentSection != _armedSection;
-    
+
     // Get section start step to check if we're at beginning
-    final sectionStartStep = _tableState?.getSectionStartStep(currentSection) ?? 0;
+    final sectionStartStep =
+        _tableState?.getSectionStartStep(currentSection) ?? 0;
     final atSectionStart = currentStep == sectionStartStep;
-    
+
     if (loopChanged || sectionChanged || atSectionStart) {
-      debugPrint('🎯 [RECORDING] Loop boundary detected! Loop: $_armedSectionLoop → $currentSectionLoop, Section: $_armedSection → $currentSection');
-      
+      debugPrint(
+          '🎯 [RECORDING] Loop boundary detected! Loop: $_armedSectionLoop → $currentSectionLoop, Section: $_armedSection → $currentSection');
+
       // Clear armed state
       _isArmed = false;
       _armedSection = null;
       _armedSectionLoop = null;
       isArmedNotifier.value = _isArmed;
-      
+
       // Start recording immediately
       startRecording(layer: _recordingLayer);
     }
   }
-  
+
   /// Start recording immediately (internal, called after arming or directly)
   Future<bool> startRecording({String? outputPath, int layer = 0}) async {
     if (_isRecording) {
@@ -164,6 +178,7 @@ class RecordingState extends ChangeNotifier {
       return false;
     }
     try {
+      if (!await (_beforeRecordingStart?.call() ?? true)) return false;
       // Clear armed state if set (safety)
       if (_isArmed) {
         _isArmed = false;
@@ -171,13 +186,14 @@ class RecordingState extends ChangeNotifier {
         _armedSectionLoop = null;
         isArmedNotifier.value = _isArmed;
       }
-      
+
       // Capture which section and layer we're recording on
       _recordingSection = _playbackState?.currentSection ?? 0;
       _recordingLayer = _resolveDedicatedRecordingLayer();
       _takeVersion++;
       _activeMp3Conversion = null;
-      debugPrint('🎙️ [RECORDING] Starting recording on section $_recordingSection, layer $_recordingLayer');
+      debugPrint(
+          '🎙️ [RECORDING] Starting recording on section $_recordingSection, layer $_recordingLayer');
       // Reset conversion state for the new take without deleting past files.
       // Each take must keep its own WAV/MP3 so recordings stack independently.
       _convertedMp3Path = null;
@@ -187,7 +203,8 @@ class RecordingState extends ChangeNotifier {
       convertedMp3PathNotifier.value = _convertedMp3Path;
       conversionErrorNotifier.value = _conversionError;
 
-      _currentRecordingPath = outputPath ?? await _generateDateTimeRecordingPath();
+      _currentRecordingPath =
+          outputPath ?? await _generateDateTimeRecordingPath();
       final pathPtr = _currentRecordingPath!.toNativeUtf8();
       final res = _playback.recordingStart(pathPtr.cast<ffi.Char>());
       malloc.free(pathPtr);
@@ -214,24 +231,24 @@ class RecordingState extends ChangeNotifier {
       return false;
     }
   }
-  
+
   Future<bool> stopRecording() async {
     // If armed but not recording, cancel the armed state
     if (_isArmed && !_isRecording) {
       cancelArmed();
       return true;
     }
-    
+
     if (!_isRecording) {
       debugPrint('❌ [RECORDING] Not recording');
       return false;
     }
-    
+
     try {
       _playback.recordingStop();
       _isRecording = false;
       _stopDurationTimer();
-      
+
       // Update notifiers
       isRecordingNotifier.value = _isRecording;
       if (_currentRecordingPath != null) {
@@ -239,18 +256,20 @@ class RecordingState extends ChangeNotifier {
         _localRecordings.insert(0, _currentRecordingPath!);
         recordingsNotifier.value = List<String>.from(_localRecordings);
       }
-      
+
       notifyListeners();
-      debugPrint('⏹️ [RECORDING] Stopped recording. Duration: $formattedDuration');
-      
+      debugPrint(
+          '⏹️ [RECORDING] Stopped recording. Duration: $formattedDuration');
+
       // Immediately trigger callback to save message and switch view
       if (_onRecordingComplete != null) {
         await _onRecordingComplete!();
       }
-      
-      // Auto-load recorded audio as sample for playback (async, no await to not block)
-      _autoLoadRecordedSample();
-      
+
+      // Full-song captures belong to recordings/checkpoints. Inserting the
+      // finished mix into its own arrangement replays old voices underneath
+      // later sections and can overwrite microphone takes on the last layer.
+
       // Convert WAV -> MP3 in background (happens after message is created)
       _convertInBackground();
       return true;
@@ -264,11 +283,11 @@ class RecordingState extends ChangeNotifier {
     if (_isRecording) {
       stopRecording();
     }
-    
+
     _currentRecordingPath = null;
     _recordingStartTime = null;
     _recordingDuration = Duration.zero;
-    
+
     recordingPathNotifier.value = null;
     recordingDurationNotifier.value = Duration.zero;
     notifyListeners();
@@ -278,7 +297,7 @@ class RecordingState extends ChangeNotifier {
   void removeRecording(String filePath) {
     _localRecordings.remove(filePath);
     recordingsNotifier.value = List<String>.from(_localRecordings);
-    
+
     notifyListeners();
     debugPrint('🗑️ [RECORDING] Removed recording: $filePath');
   }
@@ -294,16 +313,20 @@ class RecordingState extends ChangeNotifier {
     _sampleBankState = sampleBankState;
   }
 
+  void setBeforeRecordingStart(FutureOr<bool> Function()? callback) {
+    _beforeRecordingStart = callback;
+  }
+
   /// Load recorded audio as sample after recording completes
   Future<bool> loadRecordedAudioAsSample({int? targetSlot}) async {
     if (_currentRecordingPath == null) {
       debugPrint('❌ [RECORDING] No recording path to load');
       return false;
     }
-    
+
     // Use preview slot (last slot), reserved for preview/recording.
     targetSlot ??= SampleBankState.previewSlot;
-    
+
     final String wavPath = _currentRecordingPath!;
     final String? mp3FromState = _convertedMp3Path;
     final String derivedMp3 =
@@ -319,35 +342,38 @@ class RecordingState extends ChangeNotifier {
       pathToLoad = mp3File.path;
     } else {
       debugPrint(
-          '❌ [RECORDING] Recording file does not exist (no WAV or MP3): $wavPath',
+        '❌ [RECORDING] Recording file does not exist (no WAV or MP3): $wavPath',
       );
       return false;
     }
 
     final file = File(pathToLoad);
-    
+
     // Calculate duration for memory warning
     final fileSizeBytes = await file.length();
     final estimatedMemoryMB = fileSizeBytes / (1024 * 1024);
-    
+
     // Warn if recording is large (>30 MB)
     if (estimatedMemoryMB > 30) {
-      debugPrint('⚠️ [RECORDING] Large recording: ${estimatedMemoryMB.toStringAsFixed(1)} MB');
+      debugPrint(
+          '⚠️ [RECORDING] Large recording: ${estimatedMemoryMB.toStringAsFixed(1)} MB');
       // User should be notified in UI if needed
     }
-    
+
     // Load into sample bank
     if (_sampleBankState != null) {
       try {
-        final displayName = 'Recorded ${DateTime.now().toString().substring(11, 19)}';
+        final displayName =
+            'Recorded ${DateTime.now().toString().substring(11, 19)}';
         final success = await _sampleBankState.loadRecordedAudio(
-          targetSlot, 
+          targetSlot,
           pathToLoad,
           displayName: displayName,
         );
-        
+
         if (success) {
-          debugPrint('✅ [RECORDING] Loaded recording into sample slot $targetSlot');
+          debugPrint(
+              '✅ [RECORDING] Loaded recording into sample slot $targetSlot');
           return true;
         } else {
           debugPrint('❌ [RECORDING] Failed to load recording into sample bank');
@@ -363,53 +389,6 @@ class RecordingState extends ChangeNotifier {
     }
   }
 
-  /// Generate pattern notes for recorded audio playback
-  void _generatePlaybackPattern(
-    int sampleSlot,
-    int offsetFrames,
-  ) {
-    if (_playbackState == null || _tableState == null) {
-      debugPrint('⚠️ [RECORDING] Playback or table state not available for pattern generation');
-      return;
-    }
-
-    try {
-      final section = _recordingSection ?? _playbackState.currentSection;
-
-      // Resolve the correct absolute step and column for this recording.
-      // Using layer index directly as a SunVox track was wrong (layer 1 ≠ column 1).
-      // Writing via setCell persists through any future syncSectionToSunVox calls,
-      // whereas the old setPatternEventWithOffset bypassed the table entirely.
-      final int startStep = _tableState.getSectionStartStep(section);
-      final cols = _tableState.getVisibleCols(_recordingLayer);
-      if (cols.isNotEmpty) {
-        // Dedicated recording layer path: clear start-step cells on that layer
-        // so latest take replaces previous take trigger without touching other layers.
-        for (final int col in cols) {
-          _tableState.clearCell(startStep, col, undoRecord: false);
-        }
-      }
-
-      // Place in first free column on dedicated recording layer.
-      final int startCol = _tableState.findFirstFreeColInLayerAtStep(startStep, _recordingLayer);
-
-      debugPrint('🎵 [RECORDING] Placing recording in table: section=$section, step=$startStep, col=$startCol, slot=$sampleSlot');
-
-      _tableState.setCell(
-        startStep,
-        startCol,
-        sampleSlot,
-        -1.0, // sentinel: inherit volume from sample bank
-        -1.0, // sentinel: inherit pitch from sample bank
-        undoRecord: false,
-      );
-
-      debugPrint('✅ [RECORDING] Recording placed at table[$startStep][$startCol] → slot $sampleSlot (layer $_recordingLayer of section $section)');
-    } catch (e) {
-      debugPrint('❌ [RECORDING] Error generating playback pattern: $e');
-    }
-  }
-
   int _resolveDedicatedRecordingLayer() {
     try {
       final int totalLayers = (_tableState?.totalLayers as int?) ?? 0;
@@ -418,25 +397,6 @@ class RecordingState extends ChangeNotifier {
       }
     } catch (_) {}
     return _dedicatedRecordingLayerFallback;
-  }
-
-  /// Auto-load recorded audio as sample in background
-  Future<void> _autoLoadRecordedSample() async {
-    try {
-      debugPrint('🔄 [RECORDING] Auto-loading recorded audio as sample...');
-      final loaded =
-          await loadRecordedAudioAsSample(targetSlot: SampleBankState.previewSlot);
-      
-      if (loaded) {
-        debugPrint('✅ [RECORDING] Successfully loaded as sample, generating pattern');
-        _generatePlaybackPattern(
-            SampleBankState.previewSlot, _recordingOffsetFrames);
-      } else {
-        debugPrint('❌ [RECORDING] Failed to auto-load recorded audio');
-      }
-    } catch (e) {
-      debugPrint('❌ [RECORDING] Error during auto-load: $e');
-    }
   }
 
   // Conversion methods
@@ -604,13 +564,13 @@ class RecordingState extends ChangeNotifier {
   Future<String> _generateDateTimeRecordingPath() async {
     final dir = await _recordingsDirectory();
     final now = DateTime.now();
-    final ts = '${now.year.toString().padLeft(4,'0')}'
-        '${now.month.toString().padLeft(2,'0')}'
-        '${now.day.toString().padLeft(2,'0')}'
+    final ts = '${now.year.toString().padLeft(4, '0')}'
+        '${now.month.toString().padLeft(2, '0')}'
+        '${now.day.toString().padLeft(2, '0')}'
         '_'
-        '${now.hour.toString().padLeft(2,'0')}'
-        '${now.minute.toString().padLeft(2,'0')}'
-        '${now.second.toString().padLeft(2,'0')}';
+        '${now.hour.toString().padLeft(2, '0')}'
+        '${now.minute.toString().padLeft(2, '0')}'
+        '${now.second.toString().padLeft(2, '0')}';
     String p = path.join(dir, '$ts.wav');
     int suffix = 1;
     while (await File(p).exists()) {
@@ -619,7 +579,7 @@ class RecordingState extends ChangeNotifier {
     }
     return p;
   }
-  
+
   Future<String> _deriveWritableBasePath() async {
     final appName = dotenv.env['APP_NAME']!;
     if (Platform.isAndroid) {
@@ -651,7 +611,7 @@ class RecordingState extends ChangeNotifier {
       }
     });
   }
-  
+
   void _stopDurationTimer() {
     _durationTimer?.cancel();
     _durationTimer = null;
@@ -687,7 +647,8 @@ class RecordingState extends ChangeNotifier {
       }
 
       if (!_conversion.isLoaded) {
-        throw Exception('Failed to load conversion library: ${_conversion.loadError}');
+        throw Exception(
+            'Failed to load conversion library: ${_conversion.loadError}');
       }
 
       // Initialize the conversion engine
@@ -705,7 +666,8 @@ class RecordingState extends ChangeNotifier {
       }
 
       // Perform conversion in background isolate
-      final success = await ConversionLibrary.convertInBackground(wavPath, mp3Path, bitrateKbps);
+      final success = await ConversionLibrary.convertInBackground(
+          wavPath, mp3Path, bitrateKbps);
       if (!success) {
         throw Exception('Conversion failed - check logs for details');
       }
@@ -715,7 +677,8 @@ class RecordingState extends ChangeNotifier {
         convertedMp3PathNotifier.value = _convertedMp3Path;
         notifyListeners();
       } else {
-        debugPrint('⚠️ [CONVERSION] Ignoring stale conversion result for old take');
+        debugPrint(
+            '⚠️ [CONVERSION] Ignoring stale conversion result for old take');
       }
 
       debugPrint('✅ [CONVERSION] Successfully converted to MP3: $mp3Path');
@@ -745,7 +708,7 @@ class RecordingState extends ChangeNotifier {
       }
     }
   }
-  
+
   @override
   void dispose() {
     _stopDurationTimer();

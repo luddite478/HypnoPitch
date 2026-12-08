@@ -137,13 +137,13 @@ class WheelSelectWidget extends StatelessWidget {
                 context,
                 fontSize: availableHeight * 0.30,
                 fontWeight: FontWeight.w700,
-                color: AppColors.sequencerAccent,
+                color: AppColors.of(context).sequencerAccent,
               ),
               unSelectTextStyle: _wheelLabelStyle(
                 context,
                 fontSize: availableHeight * 0.22,
                 fontWeight: FontWeight.w500,
-                color: AppColors.sequencerLightText.withOpacity(0.6),
+                color: AppColors.of(context).sequencerLightText.withOpacity(0.6),
               ),
             ),
           ),
@@ -502,8 +502,8 @@ class _CustomWheelWithGradientState extends State<_CustomWheelWithGradient> {
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                               color: isSelected
-                                  ? AppColors.sequencerAccent
-                                  : AppColors.sequencerLightText
+                                  ? AppColors.of(context).sequencerAccent
+                                  : AppColors.of(context).sequencerLightText
                                       .withOpacity(opacity),
                             ),
                           ),

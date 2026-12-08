@@ -35,7 +35,7 @@ class ExportVisualClapperButton extends StatelessWidget {
           return const SizedBox.shrink();
         }
         return Material(
-          color: AppColors.sequencerSurfacePressed,
+          color: AppColors.of(context).sequencerSurfacePressed,
           borderRadius: BorderRadius.circular(4),
           child: InkWell(
             borderRadius: BorderRadius.circular(4),
@@ -47,14 +47,14 @@ class ExportVisualClapperButton extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
               ),
               child: Icon(
                 Icons.movie_creation,
                 size: iconSize,
-                color: AppColors.sequencerText,
+                color: AppColors.of(context).sequencerText,
               ),
             ),
           ),

@@ -26,7 +26,7 @@ void main() {
     expect(cycle.armed, isFalse);
   });
 
-  test('enable, Play records once, next Play is normal sample playback', () {
+  test('Play keeps REC latched until capture is stopped', () {
     final cycle = MicRecordingTransportCycle();
     expect(cycle.playIntent, MicRecordingPlayIntent.play);
     cycle.enable();
@@ -34,6 +34,8 @@ void main() {
     // Selection/setup can be retried without consuming the armed take.
     expect(cycle.armed, isTrue);
     cycle.captureStarted();
+    expect(cycle.armed, isTrue);
+    cycle.captureStopped();
     expect(cycle.armed, isFalse);
     expect(cycle.sampleReady(), isFalse);
     expect(cycle.playIntent, MicRecordingPlayIntent.play);
@@ -42,6 +44,7 @@ void main() {
   test('Play while saving is consumed once when the sample is ready', () {
     final cycle = MicRecordingTransportCycle()..enable();
     cycle.captureStarted();
+    cycle.captureStopped();
     cycle.queuePlayback();
     cycle.queuePlayback();
     expect(cycle.sampleReady(), isTrue);
@@ -52,6 +55,7 @@ void main() {
   test('cancel and disabling prevent deferred playback', () {
     final cycle = MicRecordingTransportCycle()..enable();
     cycle.captureStarted();
+    cycle.captureStopped();
     cycle.queuePlayback();
     cycle.cancelPendingPlayback();
     expect(cycle.sampleReady(), isFalse);
@@ -65,6 +69,7 @@ void main() {
   test('explicitly arming another take restores recording on Play', () {
     final cycle = MicRecordingTransportCycle()..enable();
     cycle.captureStarted();
+    cycle.captureStopped();
     cycle.armed = true;
     expect(cycle.playIntent, MicRecordingPlayIntent.record);
   });

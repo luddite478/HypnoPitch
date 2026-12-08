@@ -55,33 +55,37 @@ class EditButtonsWidget extends StatelessWidget {
             final panelHeight = constraints.maxHeight;
             final panelWidth = constraints.maxWidth;
 
-            if (tableState.uiEditButtonsLayoutMode ==
+            final colors = AppColors.of(context);
+            if (colors.isScore || tableState.uiEditButtonsLayoutMode ==
                 EditButtonsLayoutMode.v2) {
               // V2: Text buttons, equal size via percents, right-aligned, with small inactive left chevron
-              final buttonHeight =
+              final buttonHeight = colors.isScore ? 48.0 :
                   (panelHeight * _v2ButtonHeightPercent).clamp(20.0, 64.0);
-              final textFontSize =
+              final textFontSize = colors.isScore ? 11.0 :
                   (buttonHeight * _v2TextFontScale).clamp(10.0, 22.0);
               final buttonHPad =
                   (panelHeight * _v2ButtonHorizontalPaddingPercent)
                       .clamp(6.0, 18.0);
-              final spacing =
+              final spacing = colors.isScore ? 6.0 :
                   (panelWidth * _v2ButtonSpacingPercent).clamp(4.0, 16.0);
-              final buttonWidth = panelWidth * _v2PerButtonWidthPercent;
+              final inset = colors.scoreRailWidth + colors.scoreRailGap + 6;
+              final buttonWidth = colors.isScore
+                  ? ((panelWidth - inset - 6 - 4 * spacing) / 5).clamp(0.0, double.infinity)
+                  : panelWidth * _v2PerButtonWidthPercent;
 
               return Container(
                 padding:
-                    EdgeInsets.only(right: panelWidth * _v2RightPaddingPercent),
+                    EdgeInsets.only(right: colors.isScore ? 6 : panelWidth * _v2RightPaddingPercent),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceBase,
+                  color: colors.isScore ? colors.sequencerPageBackground : colors.sequencerSurfaceBase,
                   borderRadius: BorderRadius.circular(2),
-                  border: Border.all(
-                    color: AppColors.sequencerBorder,
+                  border: colors.isScore ? Border(top: BorderSide(color: colors.sequencerBorder)) : Border.all(
+                    color: AppColors.of(context).sequencerBorder,
                     width: 0.5,
                   ),
-                  boxShadow: [
+                  boxShadow: colors.isScore ? null : [
                     BoxShadow(
-                      color: AppColors.sequencerShadow,
+                      color: AppColors.of(context).sequencerShadow,
                       blurRadius: 2,
                       offset: const Offset(0, 1),
                     ),
@@ -93,7 +97,7 @@ class EditButtonsWidget extends StatelessWidget {
                     const Spacer(),
                     SizedBox(
                       width: buttonWidth,
-                      child: _buildTextActionButton(
+                      child: _buildTextActionButton(context,
                         key: appState.selectModeButtonTutorialKey,
                         label: 'SELECT',
                         height: buttonHeight,
@@ -159,6 +163,7 @@ class EditButtonsWidget extends StatelessWidget {
                         child: _JumpTextActionButton(
                           key: appState.jumpButtonTutorialKey,
                           label: 'JUMP ${editState.stepInsertSize}',
+                          isActive: editState.isStepInsertMode,
                           height: buttonHeight,
                           fontSize: textFontSize,
                           horizontalPadding: buttonHPad,
@@ -194,7 +199,7 @@ class EditButtonsWidget extends StatelessWidget {
                     SizedBox(width: spacing),
                     SizedBox(
                       width: buttonWidth,
-                      child: _buildTextActionButton(
+                      child: _buildTextActionButton(context,
                         key: appState.deleteButtonTutorialKey,
                         label: 'DEL',
                         height: buttonHeight,
@@ -222,11 +227,15 @@ class EditButtonsWidget extends StatelessWidget {
                                 } else {
                                   final selectedCellsAbs =
                                       editState.getSelectedAbsoluteCells();
+                                  final micSlots = _micSlotsInCells(
+                                      tableState, selectedCellsAbs);
                                   final hadSample = _absoluteCellsContainSamples(
                                     tableState,
                                     selectedCellsAbs,
                                   );
                                   editState.deleteCells();
+                                  _releaseMicSlotsWithNoPlacements(
+                                      sampleBankState, micSlots);
                                   final isDeleted = _absoluteCellsAreEmpty(
                                     tableState,
                                     selectedCellsAbs,
@@ -249,7 +258,7 @@ class EditButtonsWidget extends StatelessWidget {
                                 TutorialStep.sequencerJumpPasteHint &&
                             appState.showJumpCopyPointer,
                         borderRadius: BorderRadius.circular(2),
-                        child: _buildTextActionButton(
+                        child: _buildTextActionButton(context,
                           key: appState.copyButtonTutorialKey,
                           label: 'COPY',
                           height: buttonHeight,
@@ -287,7 +296,7 @@ class EditButtonsWidget extends StatelessWidget {
                                 TutorialStep.sequencerJumpPasteHint &&
                             appState.showJumpPastePointer,
                         borderRadius: BorderRadius.circular(2),
-                        child: _buildTextActionButton(
+                        child: _buildTextActionButton(context,
                           key: appState.pasteButtonTutorialKey,
                           label: 'PASTE',
                           height: buttonHeight,
@@ -337,16 +346,16 @@ class EditButtonsWidget extends StatelessWidget {
               padding: EdgeInsets.symmetric(
                   horizontal: panelHeight * _v1HorizontalPaddingPercent),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2), // Sharp corners
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
                 boxShadow: [
                   // Protruding effect
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 2,
                     offset: const Offset(0, 1),
                   ),
@@ -355,15 +364,15 @@ class EditButtonsWidget extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  _buildEditButton(
+                  _buildEditButton(context,
                     size: buttonSize,
                     iconSize: iconSize,
                     icon: editState.isInSelectionMode
                         ? Icons.check_box
                         : Icons.check_box_outline_blank,
                     color: editState.isInSelectionMode
-                        ? AppColors.sequencerAccent
-                        : AppColors.sequencerLightText,
+                        ? AppColors.of(context).sequencerAccent
+                        : AppColors.of(context).sequencerLightText,
                     onPressed: appState.canInteractWithTutorialTarget(
                             TutorialInteractionTarget.selectModeButton)
                         ? () {
@@ -381,14 +390,14 @@ class EditButtonsWidget extends StatelessWidget {
                     editState: editState,
                     context: context,
                   ),
-                  _buildEditButton(
+                  _buildEditButton(context,
                     size: buttonSize,
                     iconSize: iconSize,
                     icon: Icons.delete,
                     color: (editState.hasSelection ||
                             context.read<UiSelectionState>().isSampleBank)
-                        ? AppColors.sequencerAccent.withOpacity(0.8)
-                        : AppColors.sequencerLightText,
+                        ? AppColors.of(context).sequencerAccent.withOpacity(0.8)
+                        : AppColors.of(context).sequencerLightText,
                     onPressed: (editState.hasSelection ||
                             context.read<UiSelectionState>().isSampleBank)
                         ? () {
@@ -405,19 +414,24 @@ class EditButtonsWidget extends StatelessWidget {
                               sb.unloadSample(slot);
                               uiSel.clear();
                             } else {
+                              final selectedCells =
+                                  editState.getSelectedAbsoluteCells();
+                              final micSlots = _micSlotsInCells(
+                                  context.read<TableState>(), selectedCells);
                               editState.deleteCells();
+                              _releaseMicSlotsWithNoPlacements(sb, micSlots);
                             }
                           }
                         : null,
                     tooltip: 'Delete Selected',
                   ),
-                  _buildEditButton(
+                  _buildEditButton(context,
                     size: buttonSize,
                     iconSize: iconSize,
                     icon: Icons.copy,
                     color: editState.hasSelection
-                        ? AppColors.sequencerAccent
-                        : AppColors.sequencerLightText,
+                        ? AppColors.of(context).sequencerAccent
+                        : AppColors.of(context).sequencerLightText,
                     onPressed: editState.hasSelection
                         ? () {
                             if (!appState.canInteractWithTutorialTarget(
@@ -430,13 +444,13 @@ class EditButtonsWidget extends StatelessWidget {
                         : null,
                     tooltip: 'Copy Selected Cells',
                   ),
-                  _buildEditButton(
+                  _buildEditButton(context,
                     size: buttonSize,
                     iconSize: iconSize,
                     icon: Icons.paste,
                     color: editState.hasClipboardData && editState.hasSelection
-                        ? AppColors.sequencerAccent
-                        : AppColors.sequencerLightText,
+                        ? AppColors.of(context).sequencerAccent
+                        : AppColors.of(context).sequencerLightText,
                     onPressed:
                         editState.hasClipboardData && editState.hasSelection
                             ? () {
@@ -459,7 +473,7 @@ class EditButtonsWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildEditButton({
+  Widget _buildEditButton(BuildContext context, {
     required double size,
     required double iconSize,
     required IconData icon,
@@ -474,23 +488,23 @@ class EditButtonsWidget extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: isEnabled
-            ? AppColors.sequencerSurfaceRaised
-            : AppColors.sequencerSurfacePressed,
+            ? AppColors.of(context).sequencerSurfaceRaised
+            : AppColors.of(context).sequencerSurfacePressed,
         borderRadius: BorderRadius.circular(2), // Sharp corners
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: isEnabled
             ? [
                 // Protruding effect for enabled buttons
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
@@ -498,7 +512,7 @@ class EditButtonsWidget extends StatelessWidget {
             : [
                 // Recessed effect for disabled buttons
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1,
                   offset: const Offset(0, 0.5),
                 ),
@@ -533,23 +547,23 @@ class EditButtonsWidget extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2), // Sharp corners
         border: Border.all(
           color: editState.isStepInsertMode
-              ? AppColors.sequencerAccent
-              : AppColors.sequencerBorder,
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerBorder,
           width: editState.isStepInsertMode ? 1.0 : 0.5,
         ),
         boxShadow: [
           // Protruding effect
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 1.5,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 0.5,
             offset: const Offset(0, -0.5),
           ),
@@ -584,8 +598,8 @@ class EditButtonsWidget extends StatelessWidget {
                       '${editState.stepInsertSize}',
                       style: TextStyle(
                         color: editState.isStepInsertMode
-                            ? AppColors.sequencerAccent
-                            : AppColors.sequencerLightText,
+                            ? AppColors.of(context).sequencerAccent
+                            : AppColors.of(context).sequencerLightText,
                         fontSize: iconSize * 0.8,
                         fontWeight: FontWeight.w600,
                         height: 0.7,
@@ -597,8 +611,8 @@ class EditButtonsWidget extends StatelessWidget {
                     child: Icon(
                       Icons.keyboard_double_arrow_down,
                       color: editState.isStepInsertMode
-                          ? AppColors.sequencerAccent
-                          : AppColors.sequencerLightText,
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerLightText,
                       size: iconSize * 0.8,
                     ),
                   ),
@@ -611,7 +625,7 @@ class EditButtonsWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildTextActionButton({
+  Widget _buildTextActionButton(BuildContext context, {
     Key? key,
     required String label,
     required double height,
@@ -625,16 +639,17 @@ class EditButtonsWidget extends StatelessWidget {
     required bool isActive,
     required double horizontalPadding,
   }) {
+    final colors = AppColors.of(context);
     final backgroundColor = !enabled
-        ? AppColors.sequencerSurfacePressed
+        ? AppColors.of(context).sequencerSurfacePressed
         : isActive
-            ? AppColors.sequencerAccent
-            : AppColors.sequencerSurfaceRaised;
+            ? AppColors.of(context).sequencerAccent
+            : AppColors.of(context).sequencerSurfaceRaised;
     final textColor = !enabled
-        ? AppColors.sequencerLightText
+        ? AppColors.of(context).sequencerLightText
         : isActive
-            ? AppColors.sequencerPageBackground
-            : AppColors.sequencerText;
+            ? (colors.isScore ? colors.filledActionText : colors.sequencerPageBackground)
+            : colors.sequencerText;
     final paddedLabel = Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Center(
@@ -668,52 +683,80 @@ class EditButtonsWidget extends StatelessWidget {
         child: paddedLabel,
       ),
     );
-    return Container(
-      key: key,
-      height: height,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(
-          color: AppColors.sequencerBorder,
-          width: 0.5,
+    return Semantics(
+      selected: isActive,
+      child: Container(
+        key: key,
+        height: height,
+        decoration: BoxDecoration(
+          color: AppColors.of(context).isScore && (!isActive || !enabled)
+              ? Colors.transparent : backgroundColor,
+          borderRadius: BorderRadius.circular(3),
+          border: AppColors.of(context).isScore ? null : Border.all(
+            color: AppColors.of(context).sequencerBorder,
+            width: 0.5,
+          ),
+          boxShadow: AppColors.of(context).isScore ? null : enabled
+              ? [
+                  BoxShadow(
+                    color: AppColors.of(context).sequencerShadow,
+                    blurRadius: 1.5,
+                    offset: const Offset(0, 1),
+                  ),
+                  BoxShadow(
+                    color: AppColors.of(context).sequencerSurfaceRaised,
+                    blurRadius: 0.5,
+                    offset: const Offset(0, -0.5),
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: AppColors.of(context).sequencerShadow,
+                    blurRadius: 1,
+                    offset: const Offset(0, 0.5),
+                  ),
+                ],
         ),
-        boxShadow: enabled
-            ? [
-                BoxShadow(
-                  color: AppColors.sequencerShadow,
-                  blurRadius: 1.5,
-                  offset: const Offset(0, 1),
-                ),
-                BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
-                  blurRadius: 0.5,
-                  offset: const Offset(0, -0.5),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: AppColors.sequencerShadow,
-                  blurRadius: 1,
-                  offset: const Offset(0, 0.5),
-                ),
-              ],
+        child: suppressLongPressPlatformSound && onLongPressed != null
+            ? GestureDetector(
+                onLongPress:
+                    enabled ? onLongPressed : null,
+                behavior: HitTestBehavior.opaque,
+                child: inkWell,
+              )
+            : inkWell,
       ),
-      child: suppressLongPressPlatformSound && onLongPressed != null
-          ? GestureDetector(
-              onLongPress:
-                  enabled ? onLongPressed : null,
-              behavior: HitTestBehavior.opaque,
-              child: inkWell,
-            )
-          : inkWell,
     );
+  }
+}
+
+Set<int> _micSlotsInCells(
+  TableState table,
+  Iterable<({int step, int col})> cells,
+) {
+  final slots = <int>{};
+  for (final cell in cells) {
+    final pointer = table.getCellPointer(cell.step, cell.col);
+    if (pointer.address == 0) continue;
+    final slot = CellData.fromPointer(pointer).sampleSlot;
+    if (slot >= 0) slots.add(slot);
+  }
+  return slots;
+}
+
+void _releaseMicSlotsWithNoPlacements(
+    SampleBankState samples, Iterable<int> slots) {
+  // Native code verifies references across every section before evicting.
+  // It retains the source file so an Undo can restore this project sample.
+  for (final slot in slots) {
+    samples.releaseUnusedMicSlot(slot);
   }
 }
 
 /// JUMP: neutral chrome always; [InkWell] ripple + short opacity blink on tap only.
 class _JumpTextActionButton extends StatefulWidget {
   final String label;
+  final bool isActive;
   final double height;
   final double fontSize;
   final double horizontalPadding;
@@ -723,6 +766,7 @@ class _JumpTextActionButton extends StatefulWidget {
   const _JumpTextActionButton({
     super.key,
     required this.label,
+    required this.isActive,
     required this.height,
     required this.fontSize,
     required this.horizontalPadding,
@@ -793,38 +837,40 @@ class _JumpTextActionButtonState extends State<_JumpTextActionButton>
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final active = colors.isScore && widget.enabled && widget.isActive;
     final backgroundColor = !widget.enabled
-        ? AppColors.sequencerSurfacePressed
-        : AppColors.sequencerSurfaceRaised;
+        ? AppColors.of(context).sequencerSurfacePressed
+        : active ? colors.sequencerAccent : colors.sequencerSurfaceRaised;
     final textColor = !widget.enabled
-        ? AppColors.sequencerLightText
-        : AppColors.sequencerText;
+        ? AppColors.of(context).sequencerLightText
+        : active ? colors.filledActionText : colors.sequencerText;
 
     return Container(
       height: widget.height,
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: colors.isScore && !active ? Colors.transparent : backgroundColor,
         borderRadius: BorderRadius.circular(3),
-        border: Border.all(
-          color: AppColors.sequencerBorder,
+        border: AppColors.of(context).isScore ? null : Border.all(
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
-        boxShadow: widget.enabled
+        boxShadow: AppColors.of(context).isScore ? null : widget.enabled
             ? [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
               ]
             : [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1,
                   offset: const Offset(0, 0.5),
                 ),
@@ -844,7 +890,7 @@ class _JumpTextActionButtonState extends State<_JumpTextActionButton>
             animation: _tapBlinkController,
             builder: (context, __) {
               return Opacity(
-                opacity: _tapBlinkOpacity.value,
+                opacity: active ? 1 : _tapBlinkOpacity.value,
                 child: Padding(
                   padding:
                       EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
@@ -888,7 +934,7 @@ void _deleteSectionWithConfirmation(
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Cannot delete the last section'),
-        backgroundColor: AppColors.sequencerAccent,
+        backgroundColor: AppColors.of(context).sequencerAccent,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -898,11 +944,12 @@ void _deleteSectionWithConfirmation(
   showDialog(
     context: context,
     barrierDismissible: true,
-    barrierColor: AppColors.sequencerPageBackground.withOpacity(0.8),
+    barrierColor: AppColors.of(context).sequencerPageBackground.withOpacity(0.8),
     builder: (dialogContext) => _DeleteSectionDialog(
       sectionNumber: selectedSection + 1,
       onConfirm: () {
         tableState.deleteSection(selectedSection, undoRecord: true);
+        tableState.syncTableState();
 
         // Adjust selection if needed
         if (selectedSection >= tableState.sectionsCount) {
@@ -941,9 +988,9 @@ class _DeleteSectionDialog extends StatelessWidget {
               BoxConstraints.tightFor(width: dialogWidth, height: dialogHeight),
           child: Container(
             decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+              border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
             ),
             clipBehavior: Clip.hardEdge,
             child: SafeArea(
@@ -957,7 +1004,7 @@ class _DeleteSectionDialog extends StatelessWidget {
                         Text(
                           'Delete Section $sectionNumber?',
                           style: TextStyle(
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                             fontSize: 20,
                             fontWeight: FontWeight.w600,
                           ),
@@ -965,7 +1012,7 @@ class _DeleteSectionDialog extends StatelessWidget {
                         const Spacer(),
                         IconButton(
                           icon: Icon(Icons.close,
-                              color: AppColors.sequencerLightText, size: 24),
+                              color: AppColors.of(context).sequencerLightText, size: 24),
                           splashRadius: 20,
                           padding: EdgeInsets.zero,
                           constraints:
@@ -979,7 +1026,7 @@ class _DeleteSectionDialog extends StatelessWidget {
                       'This action cannot be undone.',
                       textAlign: TextAlign.left,
                       style: TextStyle(
-                        color: AppColors.sequencerLightText,
+                        color: AppColors.of(context).sequencerLightText,
                         fontSize: 14,
                         fontWeight: FontWeight.w400,
                       ),
@@ -991,9 +1038,9 @@ class _DeleteSectionDialog extends StatelessWidget {
                           child: OutlinedButton(
                             onPressed: () => Navigator.of(context).pop(),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.sequencerText,
+                              foregroundColor: AppColors.of(context).sequencerText,
                               side: BorderSide(
-                                  color: AppColors.sequencerBorder, width: 0.5),
+                                  color: AppColors.of(context).sequencerBorder, width: 0.5),
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               minimumSize: const Size(0, 48),
                               shape: RoundedRectangleBorder(

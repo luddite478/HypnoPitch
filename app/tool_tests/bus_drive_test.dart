@@ -8,7 +8,7 @@ void main() {
     expect(BusDriveSettings.fromJson(null), BusDriveSettings.neutral);
     expect(BusDriveSettings.fromJson({}), BusDriveSettings.neutral);
   });
-  test('settings round-trip through project JSON', () {
+  test('settings round-trip legacy gain for rollback', () {
     const drive = BusDriveSettings(gainDb: 6.5, distortion: 0.73);
     expect(BusDriveSettings.fromJson(jsonDecode(jsonEncode(drive.toJson()))),
         drive);

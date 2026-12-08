@@ -1,6 +1,6 @@
 enum MicRecordingPlayIntent { play, record }
 
-/// One enabled microphone take, followed by normal sample playback.
+/// REC stays latched through capture until explicitly stopped.
 class MicRecordingTransportCycle {
   bool microphoneMode = false;
   bool armed = false;
@@ -22,7 +22,8 @@ class MicRecordingTransportCycle {
     _queuedPlayback = false;
   }
 
-  void captureStarted() => armed = false;
+  void captureStarted() => armed = true;
+  void captureStopped() => armed = false;
   void queuePlayback() => _queuedPlayback = true;
 
   bool sampleReady() {

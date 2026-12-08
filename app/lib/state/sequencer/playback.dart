@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ffi' as ffi;
 import '../../ffi/playback_bindings.dart';
 import 'bus_drive.dart';
+import 'delay_settings.dart';
 import 'table.dart';
 import 'sync_profiling_helpers.dart';
 
@@ -110,7 +111,7 @@ class PlaybackState extends ChangeNotifier {
 
   // Private state fields
   int _bpm = 120;
-  double _masterVolume = 1.0; // 0.0..1.0
+  double _masterVolume = 1.0; // 0.0..2.0; unity at 1.0
   double _masterReverbWet = 0.0; // 0.0..1.0 master bus reverb wet
   int _currentStep = 0;
   bool _isPlaying = false;
@@ -128,6 +129,10 @@ class PlaybackState extends ChangeNotifier {
 
   // ValueNotifiers for UI binding
   final ValueNotifier<int> currentStepNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> voicePositionNotifier = ValueNotifier<int>(0);
+  int _voiceUiFrame = 0;
+  List<({int step, int col})>? _pitchPreviewCells;
+  int? _pitchPreviewSlot;
   final ValueNotifier<bool> isPlayingNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<int> bpmNotifier = ValueNotifier<int>(120);
   final ValueNotifier<double> masterVolumeNotifier = ValueNotifier<double>(1.0);
@@ -135,6 +140,8 @@ class PlaybackState extends ChangeNotifier {
       ValueNotifier(BusDriveSettings.neutral);
   final ValueNotifier<double> masterReverbWetNotifier =
       ValueNotifier<double>(0.0);
+  final ValueNotifier<DelaySettings> masterDelayNotifier =
+      ValueNotifier(DelaySettings.neutral);
   final ValueNotifier<int> masterEqLowDbNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> masterEqMidDbNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> masterEqHighDbNotifier = ValueNotifier<int>(0);
@@ -227,6 +234,10 @@ class PlaybackState extends ChangeNotifier {
         section, layer, next.gainDb, next.distortion, undoRecord ? 1 : 0);
   }
 
+  /// Recover hardware output after foregrounding without changing transport.
+  bool resumeAudioDevice() =>
+      !_initialized || _playback_ffi.playbackResumeAudioDevice() == 0;
+
   /// Start sequencer playback
   void start() {
     if (!_initialized) {
@@ -274,9 +285,9 @@ class PlaybackState extends ChangeNotifier {
     }
   }
 
-  // Master volume 0.0..1.0
+  // Master output volume 0.0..2.0; unity at 1.0.
   void setMasterVolume(double volume01) {
-    final v = volume01.clamp(0.0, 1.0);
+    final v = volume01.clamp(0.0, 2.0);
     _masterVolume = v;
     masterVolumeNotifier.value = v;
     if (_initialized) {
@@ -292,6 +303,54 @@ class PlaybackState extends ChangeNotifier {
     if (_initialized) {
       _playback_ffi.playbackSetMasterReverb(v);
     }
+  }
+
+  DelaySettings getMasterDelay() {
+    if (!_initialized) return masterDelayNotifier.value;
+    return DelaySettings.neutral.copyWith(
+      division: _playback_ffi.playbackGetMasterDelay(0),
+      feedback: _playback_ffi.playbackGetMasterDelay(1),
+      amount: _playback_ffi.playbackGetMasterDelay(2),
+    );
+  }
+
+  void setMasterDelay(DelaySettings value, {bool undoRecord = false}) {
+    final next = DelaySettings.neutral.copyWith(
+        division: value.division,
+        feedback: value.feedback,
+        amount: value.amount);
+    if (!_initialized) return;
+    _playback_ffi.playbackSetMasterDelay(
+        next.division, next.feedback, next.amount, undoRecord ? 1 : 0);
+    masterDelayNotifier.value = next;
+    notifyListeners();
+  }
+
+  DelaySettings getSectionLayerDelay(int section, int layer) {
+    if (!_initialized ||
+        section < 0 ||
+        section >= _tableState.sectionsCount ||
+        layer < 0 ||
+        layer >= TableState.maxLayersPerSection) {
+      return DelaySettings.neutral;
+    }
+    return DelaySettings.neutral.copyWith(
+      division: _playback_ffi.playbackGetSectionLayerDelay(section, layer, 0),
+      feedback: _playback_ffi.playbackGetSectionLayerDelay(section, layer, 1),
+      amount: _playback_ffi.playbackGetSectionLayerDelay(section, layer, 2),
+    );
+  }
+
+  void setSectionLayerDelay(int section, int layer, DelaySettings value,
+      {bool undoRecord = false}) {
+    if (!_initialized) return;
+    final next = DelaySettings.neutral.copyWith(
+        division: value.division,
+        feedback: value.feedback,
+        amount: value.amount);
+    _playback_ffi.playbackSetSectionLayerDelay(section, layer, next.division,
+        next.feedback, next.amount, undoRecord ? 1 : 0);
+    notifyListeners();
   }
 
   /// band: 0 = Low, 1 = Mid, 2 = High; db in [masterEqMinDb, masterEqMaxDb].
@@ -325,15 +384,31 @@ class PlaybackState extends ChangeNotifier {
   // NOTE: sv_audio_callback2 bypass methods removed - mic bypasses SunVox entirely now
 
   // ===== Live preview helpers (UI wires these with debounce) =====
+  /// Actual sustained pattern voice; previews are excluded. -2 means busy.
+  int getCellPlaybackFrame(int step, int col) => !_initialized || !_isPlaying
+      ? -1
+      : _playback_ffi.cellSourceFrame(step, col);
+  bool isCellSoundActive(int step, int col) =>
+      getCellPlaybackFrame(step, col) != -1;
+  bool isSampleSoundActive(int slot) =>
+      _initialized && _isPlaying && _playback_ffi.slotSourceFrame(slot) != -1;
   void previewSampleSlot(int slot,
-      {required double pitchRatio, required double volume01}) {
+      {required double pitchRatio,
+      required double volume01,
+      bool stopWhenActive = false}) {
     if (!_initialized) return;
+    if (stopWhenActive && isSampleSoundActive(slot)) {
+      stopPreview();
+      return;
+    }
     // vol==0 => stop preview; otherwise start/restart
     if (volume01 <= 0.0) {
       _playback_ffi.previewStopSample();
       return;
     }
     _playback_ffi.previewSlot(slot, pitchRatio, volume01);
+    _pitchPreviewSlot = stopWhenActive ? slot : null;
+    _pitchPreviewCells = null;
   }
 
   void previewCell(
@@ -341,16 +416,29 @@ class PlaybackState extends ChangeNotifier {
       required int colAbs,
       required double pitchRatio,
       required double volume01,
-      double pan01 = -1.0}) {
+      double pan01 = -1.0,
+      bool stopWhenActive = false,
+      List<({int step, int col})>? activeCells}) {
     if (!_initialized) return;
+    final targets =
+        stopWhenActive ? activeCells ?? [(step: step, col: colAbs)] : null;
+    if (targets != null &&
+        targets.any((c) => isCellSoundActive(c.step, c.col))) {
+      stopPreview();
+      return;
+    }
     if (volume01 <= 0.0) {
       _playback_ffi.previewStopCell();
       return;
     }
     _playback_ffi.previewCell(step, colAbs, pitchRatio, volume01, pan01);
+    _pitchPreviewCells = targets;
+    _pitchPreviewSlot = null;
   }
 
   void stopPreview() {
+    _pitchPreviewCells = null;
+    _pitchPreviewSlot = null;
     if (!_initialized) return;
     _playback_ffi.previewStopSample();
     _playback_ffi.previewStopCell();
@@ -377,15 +465,20 @@ class PlaybackState extends ChangeNotifier {
     }
   }
 
+  /// Seek to the first step and show the section in the editor.
+  void selectSection(int section) {
+    if (section < 0 || section >= _tableState.sectionsCount) return;
+    switchToSection(section);
+    if (_tableState.uiSelectedSection != section) {
+      _tableState.setUiSelectedSection(section);
+    }
+  }
+
   void switchToSection(int targetIndex) {
     if (!_initialized) return;
-    if (targetIndex < 0) targetIndex = 0;
-    if (_songMode && _isPlaying) {
-      _playback_ffi.switchToSectionSeamlessSongMode(targetIndex);
-    } else {
-      _playback_ffi.switchToSectionImmediate(targetIndex);
-    }
-    debugPrint('🎯 [PLAYBACK_STATE] switchToSection → $targetIndex');
+    final section = targetIndex < 0 ? 0 : targetIndex;
+    _playback_ffi.switchToSection(section);
+    debugPrint('🎯 [PLAYBACK_STATE] switchToSection → $section');
   }
 
   void setSectionLayerReverb(
@@ -460,7 +553,7 @@ class PlaybackState extends ChangeNotifier {
     }
   }
 
-  /// Per-layer output level after layer EQ (0.0..1.0).
+  /// Per-layer output level after distortion (0.0..2.0).
   void setSectionLayerVolume({
     required int section,
     required int layer,
@@ -470,7 +563,7 @@ class PlaybackState extends ChangeNotifier {
     _playback_ffi.playbackSetSectionLayerVolume(
       section,
       layer,
-      volume01.clamp(0.0, 1.0),
+      volume01.clamp(0.0, 2.0),
     );
   }
 
@@ -479,7 +572,7 @@ class PlaybackState extends ChangeNotifier {
     try {
       return _playback_ffi
           .playbackGetSectionLayerVolume(section, layer)
-          .clamp(0.0, 1.0);
+          .clamp(0.0, 2.0);
     } catch (_) {
       return 1.0;
     }
@@ -489,7 +582,6 @@ class PlaybackState extends ChangeNotifier {
     final prev = _currentSection - 1;
     if (prev < 0) return;
     switchToSection(prev);
-    debugPrint('🎯 [PLAYBACK_STATE] switchToSection → $prev');
   }
 
   void switchToNextSection() {
@@ -518,6 +610,17 @@ class PlaybackState extends ChangeNotifier {
   /// Sync current state from native (called by timer)
   void syncPlaybackState() {
     if (!_initialized) return;
+    // Reuse the central frame ticker; only waveform overlays listen to this.
+    if (_isPlaying && ++_voiceUiFrame % 3 == 0) {
+      voicePositionNotifier.value++;
+    }
+    final audition = _pitchPreviewCells;
+    if ((audition != null &&
+            audition.any((c) => isCellSoundActive(c.step, c.col))) ||
+        (_pitchPreviewSlot != null &&
+            isSampleSoundActive(_pitchPreviewSlot!))) {
+      stopPreview();
+    }
 
     final ffi.Pointer<NativePlaybackState> ptr =
         _playback_ffi.playbackGetStatePtr();
@@ -564,6 +667,13 @@ class PlaybackState extends ChangeNotifier {
 
     _lastSyncedVersion = stableVersion;
     _updateStateFromNative(nativePlaybackState);
+    final nativeDelay = getMasterDelay();
+    final currentDelay = masterDelayNotifier.value;
+    if (nativeDelay.division != currentDelay.division ||
+        nativeDelay.feedback != currentDelay.feedback ||
+        nativeDelay.amount != currentDelay.amount) {
+      masterDelayNotifier.value = nativeDelay;
+    }
 
     syncWatch.stop();
     _syncProfiler.recordCall(elapsedMicros: syncWatch.elapsedMicroseconds);
@@ -713,6 +823,7 @@ class PlaybackState extends ChangeNotifier {
 
     // Dispose all ValueNotifiers
     currentStepNotifier.dispose();
+    voicePositionNotifier.dispose();
     isPlayingNotifier.dispose();
     bpmNotifier.dispose();
     songModeNotifier.dispose();
@@ -724,6 +835,7 @@ class PlaybackState extends ChangeNotifier {
     masterVolumeNotifier.dispose();
     masterDriveNotifier.dispose();
     masterReverbWetNotifier.dispose();
+    masterDelayNotifier.dispose();
     masterEqLowDbNotifier.dispose();
     masterEqMidDbNotifier.dispose();
     masterEqHighDbNotifier.dispose();

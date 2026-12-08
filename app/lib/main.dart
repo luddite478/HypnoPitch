@@ -15,6 +15,8 @@ import 'state/sequencer/playback.dart';
 import 'state/sequencer/sample_bank.dart';
 import 'state/sequencer_version_state.dart';
 import 'state/app_state.dart';
+import 'state/app_theme_state.dart';
+import 'utils/app_colors.dart';
 import 'services/local_pattern_service.dart';
 import 'services/local_library_service.dart';
 import 'services/cache/working_state_cache_service.dart';
@@ -67,9 +69,31 @@ class App extends StatelessWidget {
       child: MaterialApp(
         title: 'HypnoPitch',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-          useMaterial3: true,
+        theme: charcoalScoreTheme,
+        themeAnimationDuration: Duration.zero,
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            child!,
+            if (AppColors.of(context).isScore)
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 1,
+                child: IgnorePointer(
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: SystemUiOverlayStyle(
+                      statusBarColor: Colors.transparent,
+                      statusBarBrightness: Brightness.dark,
+                      statusBarIconBrightness: Brightness.light,
+                    ),
+                    sized: false,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+          ],
         ),
         home: const MainPage(),
       ),
@@ -147,7 +171,9 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.of(context).isScore
+            ? AppColors.of(context).sequencerPageBackground
+            : Colors.white,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(24.0),
@@ -158,9 +184,13 @@ class _MainPageState extends State<MainPage> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(2),
                   child: LinearProgressIndicator(
-                    backgroundColor: Colors.grey[200],
-                    valueColor:
-                        const AlwaysStoppedAnimation<Color>(Color(0xFF333333)),
+                    backgroundColor: AppColors.of(context).isScore
+                        ? AppColors.of(context).sequencerBorder
+                        : Colors.grey[200],
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                        AppColors.of(context).isScore
+                            ? AppColors.of(context).sequencerAccent
+                            : const Color(0xFF333333)),
                     minHeight: 3,
                   ),
                 ),

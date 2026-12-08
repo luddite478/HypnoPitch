@@ -7,7 +7,6 @@ import '../../../utils/app_colors.dart';
 import 'generic_slider.dart';
 
 class BusDriveControl extends StatelessWidget {
-  final bool gain;
   final BusDriveSettings settings;
   final double height;
   final String contextLabel;
@@ -15,31 +14,30 @@ class BusDriveControl extends StatelessWidget {
 
   const BusDriveControl({
     super.key,
-    required this.gain,
     required this.settings,
     required this.height,
     required this.contextLabel,
     required this.onChanged,
   });
 
-  BusDriveSettings _next(double value) => BusDriveSettings.normalized(
-      gain ? value : settings.gainDb, gain ? settings.distortion : value);
+  BusDriveSettings _next(double value) =>
+      BusDriveSettings.normalized(settings.gainDb, value);
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: AppColors.sequencerBorder, width: 1),
+          border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         ),
         child: GenericSlider(
-          key: ValueKey('$contextLabel:${gain ? 'gain' : 'distortion'}'),
-          value: gain ? settings.gainDb : settings.distortion,
-          min: gain ? BusDriveSettings.minGainDb : 0,
-          max: gain ? BusDriveSettings.maxGainDb : 1,
-          divisions: gain ? 48 : 100,
-          type: gain ? SliderType.gain : SliderType.distortion,
+          key: ValueKey('$contextLabel:distortion'),
+          value: settings.distortion,
+          min: 0,
+          max: 1,
+          divisions: 100,
+          type: SliderType.distortion,
           onChanged: (value) => onChanged(_next(value), false),
           onChangeEnd: (value) => onChanged(_next(value), true),
           height: height,

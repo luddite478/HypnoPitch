@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../utils/app_colors.dart';
@@ -55,21 +57,21 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2), // Sharp corners
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   // Protruding effect
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -146,17 +148,22 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                   vertical: headerHeight * 0.02,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceBase,
+                  color: AppColors.of(context).sequencerSurfaceBase,
                   borderRadius: BorderRadius.circular(2),
-                  border: Border.all(color: AppColors.sequencerBorder, width: 1),
+                  border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
                 ),
                 child: Center(
-                  child: Text(
-                    _getContextLabel(currentSection),
-                    style: TextStyle(
-                      color: AppColors.sequencerLightText,
-                      fontSize: labelFontSize,
-                      fontWeight: FontWeight.w500,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _getContextLabel(currentSection),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: AppColors.of(context).sequencerLightText,
+                        fontSize: labelFontSize,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
@@ -182,15 +189,15 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                   child: Container(
                     height: headerHeight * 0.7,
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfacePressed,
+                      color: AppColors.of(context).sequencerSurfacePressed,
                       borderRadius: BorderRadius.circular(2),
                       border: Border.all(
-                        color: AppColors.sequencerBorder,
+                        color: AppColors.of(context).sequencerBorder,
                         width: 0.5,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.sequencerShadow,
+                          color: AppColors.of(context).sequencerShadow,
                           blurRadius: 1,
                           offset: const Offset(0, 0.5),
                         ),
@@ -199,7 +206,7 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                     child: Center(
                       child: Icon(
                         Icons.close,
-                        color: AppColors.sequencerLightText,
+                        color: AppColors.of(context).sequencerLightText,
                         size: headerHeight * 0.35,
                       ),
                     ),
@@ -219,33 +226,38 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
       height: height,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.sequencerAccent,
+          color: AppColors.of(context).sequencerAccent,
           borderRadius: BorderRadius.circular(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
           ],
         ),
         child: Center(
-          child: Text(
-            'LOOPS',
-            style: TextStyle(
-              color: AppColors.sequencerPageBackground,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.5,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'LOOPS',
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                color: AppColors.of(context).sequencerPageBackground,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
             ),
           ),
         ),
@@ -262,20 +274,20 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: padding * 0.3, vertical: padding * 0.15),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -295,7 +307,12 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                   return LayoutBuilder(
                     builder: (context, constraints) {
                       final maxH = constraints.maxHeight;
-                      final availableHeight = maxH - (padding * 0.3);
+                      // Two arrows, the count and both gaps occupy 2.9 units.
+                      final availableHeight = math.max(
+                        0.0,
+                        math.min(maxH - (padding * 0.3),
+                            constraints.maxWidth / 2.9),
+                      );
                       final buttonSize = availableHeight * 0.75;
                       final counterWidth = availableHeight * 0.80;
                       final counterHeight = availableHeight * 0.75;
@@ -331,16 +348,20 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                               width: counterWidth,
                               height: counterHeight,
                               decoration: BoxDecoration(
-                                color: AppColors.sequencerSurfacePressed,
+                                color: AppColors.of(context).sequencerSurfacePressed,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Center(
-                                child: Text(
-                                  '$loopCount',
-                                  style: TextStyle(
-                                    color: AppColors.sequencerAccent,
-                                    fontSize: counterHeight * 0.75,
-                                    fontWeight: FontWeight.w700,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '$loopCount',
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: AppColors.of(context).sequencerAccent,
+                                      fontSize: counterHeight * 0.75,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -388,6 +409,7 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
     required double size,
     bool pulseHighlight = false,
   }) {
+    final colors = AppColors.of(context);
     return GestureDetector(
       key: key,
       behavior: HitTestBehavior.opaque,
@@ -400,12 +422,12 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
           height: size,
           decoration: BoxDecoration(
             color: enabled 
-                ? AppColors.sequencerSurfaceRaised
-                : AppColors.sequencerSurfacePressed,
+                ? AppColors.of(context).sequencerSurfaceRaised
+                : AppColors.of(context).sequencerSurfacePressed,
             borderRadius: BorderRadius.circular(4),
             boxShadow: enabled ? [
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
@@ -415,8 +437,8 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
             child: Icon(
               icon,
               color: enabled 
-                  ? AppColors.sequencerAccent
-                  : AppColors.sequencerBorder,
+                  ? AppColors.of(context).sequencerAccent
+                  : colors.isScore ? colors.sequencerLightText : colors.sequencerBorder,
               size: size * 0.70, // 70% of button size for bigger arrows
             ),
           ),

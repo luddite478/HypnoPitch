@@ -40,6 +40,12 @@ void UndoRedoManager_init(void);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void UndoRedoManager_clear(void);
+// Async command lifecycle: cancellation is nonblocking; completion of the FFI
+// action acknowledges resource release. Flags are an atomic UI projection.
+__attribute__((visibility("default"))) __attribute__((used))
+void UndoRedoManager_cancel_pending(void);
+__attribute__((visibility("default"))) __attribute__((used))
+uint32_t UndoRedoManager_get_flags(void);
 
 // Unified record: capture composite post-mutation snapshot
 __attribute__((visibility("default"))) __attribute__((used))

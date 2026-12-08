@@ -11,6 +11,7 @@ import '../widgets/sequencer/v1/edit_buttons_widget.dart' as v1;
 import '../widgets/sequencer/v1/top_multitask_panel_widget.dart' as v1;
 import '../widgets/sequencer/v1/sequencer_body.dart';
 import '../widgets/sequencer/v1/value_control_overlay.dart';
+import '../widgets/sequencer/v1/microphone_editor_lock.dart';
 import '../widgets/pattern_recordings_overlay.dart';
 import '../widgets/sequencer_bottom_sheet.dart';
 import '../state/patterns_state.dart';
@@ -64,7 +65,9 @@ enum _SequencerSaveReason {
 
 class _SequencerScreenV2State extends State<SequencerScreenV2>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const double _floatingPlaybackBarHeight = 52.8;
+  double get _floatingPlaybackBarHeight => AppColors.of(context).isScore
+      ? AppColors.of(context).scoreTransportHeight
+      : 52.8;
   // Layout flexes:
   // - Edit buttons and multitask panel are each reduced by 10%
   // - Freed space is reassigned to the sequencer body above
@@ -96,6 +99,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   late final SliderOverlayState _sliderOverlayState;
   late final UndoRedoState _undoRedoState;
   MicRecordingState? _micRecording;
+  static Future<void> _pendingNativeRelease = Future<void>.value();
+  String? _lastUndoError;
 
   // Start covered to avoid one-frame flicker before bootstrap begins.
   bool _isInitialLoading = true;
@@ -133,6 +138,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     // Initialize sequencer state system (reuse Provider-managed states)
     Log.d('Initializing sequencer state system', 'SEQUENCER_V2');
     _undoRedoState = UndoRedoState();
+    _undoRedoState.addListener(_onUndoRedoChanged);
     _tableState = Provider.of<TableState>(context, listen: false);
     _playbackState = Provider.of<PlaybackState>(context, listen: false);
     _sampleBankState = Provider.of<SampleBankState>(context, listen: false);
@@ -154,15 +160,18 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     _microphoneState = MicrophoneState();
     _recordingWaveformState = RecordingWaveformState();
     _editState = EditState(_tableState, _uiSelectionState);
-    if (Platform.isIOS && enableMicSampleRecording) {
+    if ((Platform.isIOS || Platform.isAndroid) && enableMicSampleRecording) {
       _micRecording = MicRecordingState(
         table: _tableState,
         playback: _playbackState,
         samples: _sampleBankState,
         edit: _editState,
-        library: context.read<LibrarySamplesState>(),
       );
     }
+    _recordingState.setBeforeRecordingStart(() async {
+      await UndoRedoState.waitForPending();
+      return _micRecording?.releasePreparedGraph() ?? true;
+    });
     _sectionSettingsState = SectionSettingsState();
     _sliderOverlayState = SliderOverlayState();
 
@@ -209,6 +218,42 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
     // Listen to sample bank changes (sample loads/unloads)
     _sampleBankState.addListener(_onSequencerStateChanged);
+  }
+
+  void _onUndoRedoChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final error = _undoRedoState.error;
+    if (error != null && error != _lastUndoError) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(error)));
+    }
+    _lastUndoError = error;
+  }
+
+  Future<void> _lifecycleSuspension = Future<void>.value();
+
+  Future<void> _recoverForegroundAudio() async {
+    try {
+      // MIC shutdown hands rendering back to miniaudio asynchronously. Wait
+      // for that handoff before recovering the interrupted output device.
+      await _lifecycleSuspension;
+      if (!mounted ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)
+        return;
+      if (!_playbackState.resumeAudioDevice()) {
+        Log.e(
+            'Could not restore audio output; Play will retry', 'SEQUENCER_V2');
+      }
+    } catch (error) {
+      Log.e('Audio output recovery failed', 'SEQUENCER_V2', error);
+    }
+  }
+
+  Future<void> _suspendNativeOperations() async {
+    await TableState.waitForPendingResize(cancel: true);
+    await UndoRedoState.cancelPendingAndWait();
+    await _micRecording?.suspend();
   }
 
   // Triggered when any sequencer state changes
@@ -273,6 +318,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   /// Persists the current shared sequencer state to working storage for [patternId].
   Future<bool> _saveWorkingStateForPatternId(String patternId) async {
+    await TableState.waitForPendingResize();
     final patternsState = _patternsStateRef;
     if (patternsState == null) return false;
 
@@ -306,6 +352,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _onBeforeActivePatternSwitch() async {
+    await TableState.waitForPendingResize(cancel: true);
+    await UndoRedoState.cancelPendingAndWait();
     await _micRecording?.cancelAndWait();
     if (!_bootstrapComplete || _loadedPatternId == null || _suppressAutoSave) {
       return;
@@ -551,6 +599,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       });
     }
     try {
+      await _pendingNativeRelease;
+      await MicRecordingState.waitForShutdown();
+      await _undoRedoState.initialize();
+      if (!mounted) return;
       _timerState.start();
       _sampleBrowserState.initialize();
 
@@ -568,6 +620,12 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       // Always enter at section 1 grid (index 0) and keep section-creation closed.
       _tableState.setUiSelectedSection(0);
       _sectionSettingsState.closeSectionCreationOverlay();
+      if (_tableState.sectionsCount > 0 &&
+          _tableState.getSectionStepCount(0) > 0 &&
+          _tableState.getVisibleCols().isNotEmpty) {
+        _editState.selectSingleCell(0);
+        _multitaskPanelState.showCellSettings();
+      }
 
       // Sequencer ready
       Log.i('Sequencer initialized successfully', 'SEQUENCER_V2');
@@ -658,11 +716,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
             if (issues.isEmpty) {
               return AlertDialog(
-                backgroundColor: AppColors.sequencerSurfaceRaised,
+                backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
                 title: Text(
                   'Missing Samples Resolved',
                   style: TextStyle(
-                    color: AppColors.sequencerText,
+                    color: AppColors.of(context).sequencerText,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -672,7 +730,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                     onPressed: () => Navigator.of(dialogContext).pop(),
                     child: Text(
                       'Done',
-                      style: TextStyle(color: AppColors.sequencerAccent),
+                      style: TextStyle(color: AppColors.of(context).sequencerAccent),
                     ),
                   ),
                 ],
@@ -680,11 +738,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
             }
 
             return AlertDialog(
-              backgroundColor: AppColors.sequencerSurfaceRaised,
+              backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
               title: Text(
                 'Missing Samples',
                 style: TextStyle(
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
@@ -704,7 +762,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          border: Border.all(color: AppColors.sequencerBorder),
+                          border: Border.all(color: AppColors.of(context).sequencerBorder),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Column(
@@ -713,7 +771,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                             Text(
                               'Slot $slotLabel',
                               style: TextStyle(
-                                color: AppColors.sequencerText,
+                                color: AppColors.of(context).sequencerText,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 13,
                               ),
@@ -727,7 +785,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: AppColors.sequencerLightText,
+                                    color: AppColors.of(context).sequencerLightText,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -737,7 +795,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               child: Text(
                                 _missingReasonLabel(issue.reason),
                                 style: TextStyle(
-                                  color: AppColors.sequencerLightText,
+                                  color: AppColors.of(context).sequencerLightText,
                                   fontSize: 12,
                                 ),
                               ),
@@ -785,7 +843,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   child: Text(
                     'Continue',
-                    style: TextStyle(color: AppColors.sequencerAccent),
+                    style: TextStyle(color: AppColors.of(context).sequencerAccent),
                   ),
                 ),
               ],
@@ -924,7 +982,16 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       audioPlayer.stop();
     } catch (_) {}
 
-    _micRecording?.dispose();
+    _undoRedoState.removeListener(_onUndoRedoChanged);
+    final mic = _micRecording;
+    final previousRelease = _pendingNativeRelease;
+    _pendingNativeRelease = () async {
+      await previousRelease;
+      await TableState.waitForPendingResize(cancel: true);
+      await UndoRedoState.cancelPendingAndWait();
+      mic?.dispose();
+      await MicRecordingState.waitForShutdown();
+    }();
     _timerState.dispose();
     _sampleBrowserState.dispose();
     _multitaskPanelState.dispose();
@@ -943,12 +1010,14 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      Log.d('App resumed - reconfiguring Bluetooth audio session',
-          'SEQUENCER_V2');
+      unawaited(_recoverForegroundAudio());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
-      if (state != AppLifecycleState.inactive) _micRecording?.suspend();
+      if (state != AppLifecycleState.inactive) {
+        _lifecycleSuspension = _suspendNativeOperations();
+        unawaited(_lifecycleSuspension);
+      }
       // App going to background or being closed - force immediate save
       Log.d('App leaving foreground - forcing auto-save', 'SEQUENCER_V2');
       _autoSaveTimer?.cancel();
@@ -966,9 +1035,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     // done, mute/unmute) update via notifyListeners without changing the step enum.
     final appState = context.watch<AppState>();
     final tutorialStep = appState.activeTutorialStep;
-    return MultiProvider(
+    final content = MultiProvider(
       providers: [
-        if (_micRecording != null) ChangeNotifierProvider.value(value: _micRecording!),
+        if (_micRecording != null)
+          ChangeNotifierProvider.value(value: _micRecording!),
         ChangeNotifierProvider.value(value: _tableState),
         ChangeNotifierProvider.value(value: _playbackState),
         ChangeNotifierProvider.value(value: _sampleBankState),
@@ -986,23 +1056,13 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       ],
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: AppColors.sequencerPageBackground,
+        backgroundColor: AppColors.of(context).sequencerPageBackground,
         endDrawer: _buildSequencerNavDrawer(),
         endDrawerEnableOpenDragGesture: false,
         body: Stack(
           children: [
             // Sequencer view only (thread view removed)
-            if (_micRecording == null)
-              _buildSequencerView()
-            else
-              ListenableBuilder(
-                listenable: _micRecording!,
-                builder: (_, child) => AbsorbPointer(
-                  absorbing: _micRecording!.lockEditor,
-                  child: child,
-                ),
-                child: _buildSequencerView(),
-              ),
+            _buildSequencerView(),
             // After bootstrap so grid anchors exist and Yes does not race load.
             if (appState.showTutorialPromptThisSession &&
                 tutorialStep == TutorialStep.none &&
@@ -1022,7 +1082,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   : ListenableBuilder(
                       listenable: _micRecording!,
                       builder: (_, child) => AbsorbPointer(
-                          absorbing: _micRecording!.transportBlocked, child: child),
+                          absorbing: _micRecording!.transportBlocked,
+                          child: child),
                       child: _buildFloatingPlaybackBar(
                           tutorialStep: tutorialStep, appState: appState),
                     ),
@@ -1054,28 +1115,34 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
             if (_isInitialLoading)
               Positioned.fill(
                 child: Container(
-                  color: AppColors.sequencerPageBackground.withOpacity(0.8),
+                  color: AppColors.of(context).sequencerPageBackground.withOpacity(0.8),
                   child: Center(
                     child: CircularProgressIndicator(
-                        color: AppColors.sequencerAccent),
+                        color: AppColors.of(context).sequencerAccent),
                   ),
+                ),
+              ),
+            if (_undoRedoState.busy)
+              const Positioned.fill(
+                child: AbsorbPointer(
+                  child: Center(child: CircularProgressIndicator()),
                 ),
               ),
             if (_isFinalizingTake)
               Positioned.fill(
                 child: Container(
-                  color: AppColors.sequencerPageBackground.withOpacity(0.65),
+                  color: AppColors.of(context).sequencerPageBackground.withOpacity(0.65),
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         CircularProgressIndicator(
-                            color: AppColors.sequencerAccent),
+                            color: AppColors.of(context).sequencerAccent),
                         const SizedBox(height: 12),
                         Text(
                           'Processing take...',
                           style: TextStyle(
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1278,9 +1345,51 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                 text:
                     'Open the menu, then tap Patterns to return to the patterns page.',
               ),
+            Positioned.fill(
+                child: ValueListenableBuilder<bool>(
+              valueListenable: TableState.resizeBusyNotifier,
+              builder: (_, busy, __) => busy
+                  ? ValueListenableBuilder<bool>(
+                      valueListenable: TableState.resizeProgressNotifier,
+                      builder: (_, showProgress, __) => Stack(children: [
+                            ModalBarrier(
+                                dismissible: false,
+                                color: showProgress
+                                    ? const Color(0x66000000)
+                                    : Colors.transparent),
+                            if (showProgress)
+                              Center(
+                                  child: Material(
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(24),
+                                          child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const CircularProgressIndicator(),
+                                                const SizedBox(height: 16),
+                                                const Text('Resizing section…'),
+                                                TextButton(
+                                                    onPressed: () => TableState
+                                                        .waitForPendingResize(
+                                                            cancel: true),
+                                                    child:
+                                                        const Text('Cancel')),
+                                              ])))),
+                          ]))
+                  : const SizedBox.shrink(),
+            )),
           ],
         ),
       ),
+    );
+    return WillPopScope(
+      onWillPop: () async {
+        if (_scaffoldKey.currentState?.isEndDrawerOpen == true) return true;
+        await _suspendNativeOperations();
+        return mounted;
+      },
+      child: content,
     );
   }
 
@@ -1318,10 +1427,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   decoration: BoxDecoration(
-                    color: AppColors.sequencerSurfaceRaised.withOpacity(0.96),
+                    color: AppColors.of(context).sequencerSurfaceRaised.withOpacity(0.96),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                        color: AppColors.sequencerBorder, width: 0.8),
+                        color: AppColors.of(context).sequencerBorder, width: 0.8),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1332,7 +1441,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                             : 'Run quick tutorial?',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1346,8 +1455,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 ? appState.resumeSequencerQuickTutorial
                                 : appState.startSequencerQuickTutorial,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.sequencerAccent,
-                              foregroundColor: Colors.white,
+                              backgroundColor: AppColors.of(context).sequencerAccent,
+                              foregroundColor: AppColors.of(context).isScore
+                                  ? AppColors.of(context).sequencerActionIdleText
+                                  : Colors.white,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 18, vertical: 9),
                               minimumSize: const Size(0, 0),
@@ -1370,8 +1481,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                           ElevatedButton(
                             onPressed: appState.dismissTutorialPromptForSession,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.sequencerSurfaceBase,
-                              foregroundColor: AppColors.sequencerText,
+                              backgroundColor: AppColors.of(context).sequencerSurfaceBase,
+                              foregroundColor: AppColors.of(context).sequencerText,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 18, vertical: 9),
                               minimumSize: const Size(0, 0),
@@ -1402,6 +1513,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _navigateBackToPatterns() async {
+    await _suspendNativeOperations();
+    if (!mounted) return;
     if (_playbackState.isPlaying) _playbackState.stop();
     context.read<AppState>().markPatternMenuBackAction();
     try {
@@ -1427,7 +1540,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   void _openLibraryFromNavMenu(BuildContext menuContext) {
     Navigator.of(menuContext).pop();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _suspendNativeOperations();
       if (!mounted) return;
       context.read<AppState>().markProjectsLibraryFolderOpenAction();
       Navigator.of(context).push(
@@ -1552,7 +1667,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SequencerBottomSheet.sectionLabel('Portable project'),
+              SequencerBottomSheet.sectionLabel(context, 'Portable project'),
               ListTile(
                 leading: const Icon(Icons.save_alt_outlined),
                 title: const Text('Save to file'),
@@ -1563,10 +1678,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   await _saveCurrentProjectArchive();
                 },
               ),
-              const Divider(
+              Divider(
                 height: 1,
                 thickness: 0.5,
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
               ),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
@@ -1645,6 +1760,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
       if (!mounted) return;
 
+      await TableState.waitForPendingResize(cancel: true);
+      await UndoRedoState.cancelPendingAndWait();
+      await _micRecording?.cancelAndWait();
+      if (!mounted) return;
       final snapshotService = _buildSnapshotService();
       var restoredEmbeddedSamples = 0;
       bool success;
@@ -1714,7 +1833,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   Widget _buildSequencerNavDrawer() {
     final takesTitleStyle = TextStyle(
-      color: AppColors.sequencerText,
+      color: AppColors.of(context).sequencerText,
       fontSize: 17,
       fontWeight: FontWeight.w600,
     );
@@ -1723,7 +1842,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
         final width = MediaQuery.sizeOf(drawerContext).width * 0.75;
         return Drawer(
           width: width,
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(_navDrawerCornerRadius),
@@ -1749,7 +1868,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 child: Text(
                                   'Menu',
                                   style: TextStyle(
-                                    color: AppColors.sequencerLightText,
+                                    color: AppColors.of(context).sequencerLightText,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.3,
@@ -1761,7 +1880,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               ListTile(
                                 leading: Icon(
                                   Icons.graphic_eq,
-                                  color: AppColors.sequencerAccent,
+                                  color: AppColors.of(context).sequencerAccent,
                                 ),
                                 title: Text(
                                   'Takes',
@@ -1783,7 +1902,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               ListTile(
                                 leading: Icon(
                                   Icons.upload_file_rounded,
-                                  color: AppColors.sequencerAccent,
+                                  color: AppColors.of(context).sequencerAccent,
                                 ),
                                 title: Text(
                                   'Export',
@@ -1799,7 +1918,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               ListTile(
                                 leading: Icon(
                                   Icons.download_rounded,
-                                  color: AppColors.sequencerAccent,
+                                  color: AppColors.of(context).sequencerAccent,
                                 ),
                                 title: Text(
                                   'Import',
@@ -1890,7 +2009,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                 'Patterns',
                                                 style: TextStyle(
                                                   color:
-                                                      AppColors.sequencerText,
+                                                      AppColors.of(context).sequencerText,
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
                                                 ),
@@ -1943,7 +2062,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                 'Library',
                                                 style: TextStyle(
                                                   color:
-                                                      AppColors.sequencerText,
+                                                      AppColors.of(context).sequencerText,
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
                                                 ),
@@ -1998,7 +2117,21 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     );
   }
 
+  Widget _sizeSequencerPanel({
+    required int flex,
+    required double scoreHeight,
+    required Widget child,
+  }) {
+    final score = AppColors.of(context).isScore;
+    return Flexible(
+      flex: score ? 0 : flex,
+      fit: FlexFit.tight,
+      child: SizedBox(height: score ? scoreHeight : null, child: child),
+    );
+  }
+
   Widget _buildSequencerView() {
+    final colors = AppColors.of(context);
     final appState = context.watch<AppState>();
     final tutorialStep = appState.activeTutorialStep;
     return Stack(
@@ -2014,14 +2147,16 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   onSettings: () => _navigateToSettings(context),
                 ),
               ),
-              Expanded(
+              _sizeSequencerPanel(
                 flex: _editButtonsFlex,
-                child: RepaintBoundary(
-                  child: const v1.EditButtonsWidget(),
+                scoreHeight: colors.scoreEditHeight,
+                child: const MicrophoneEditorLock(
+                  child: RepaintBoundary(child: v1.EditButtonsWidget()),
                 ),
               ),
-              Expanded(
+              _sizeSequencerPanel(
                 flex: _multitaskPanelFlex,
+                scoreHeight: colors.scorePanelHeight,
                 child: RepaintBoundary(
                   key: tutorialStep == TutorialStep.sequencerCellParamsHint
                       ? appState.multitaskPanelTutorialKey
@@ -2029,7 +2164,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   child: const v1.MultitaskPanelWidget(),
                 ),
               ),
-              const SizedBox(height: _floatingPlaybackBarHeight),
+              SizedBox(height: _floatingPlaybackBarHeight),
             ],
           ),
         ),
@@ -2040,14 +2175,15 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
             builder: (context, constraints) {
               final h = constraints.maxHeight;
               final padding = MediaQuery.paddingOf(context);
-              const double playbackControl = _floatingPlaybackBarHeight;
+              final playbackControl = _floatingPlaybackBarHeight;
               final double flexRegion = max(
                 0.0,
                 h - padding.top - padding.bottom - playbackControl,
               );
               final double bottomInset = padding.bottom +
                   playbackControl +
-                  flexRegion * (_multitaskPanelFlex / _contentFlexTotal);
+                  (colors.isScore ? colors.scorePanelHeight :
+                  flexRegion * (_multitaskPanelFlex / _contentFlexTotal));
               return Padding(
                 padding: EdgeInsets.only(top: 0, bottom: bottomInset),
                 child: const ValueControlOverlay(),
@@ -2070,9 +2206,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       child: Container(
         height: _floatingPlaybackBarHeight,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).isScore
+              ? AppColors.of(context).sequencerPageBackground
+              : AppColors.of(context).sequencerSurfaceRaised,
           border: Border(
-            top: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+            top: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
           ),
         ),
         child: Consumer4<TableState, PlaybackState, RecordingState,
@@ -2103,10 +2241,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   child: Container(
                     height: innerHeight,
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfaceRaised,
+                      color: AppColors.of(context).sequencerSurfaceRaised,
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                          color: AppColors.sequencerBorder, width: 0.5),
+                          color: AppColors.of(context).sequencerBorder, width: 0.5),
                     ),
                     child: LayoutBuilder(
                       builder: (context, rowConstraints) {
@@ -2144,13 +2282,13 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                   .sectionMenuButtonTutorialKey,
                                               clipBehavior: Clip.antiAlias,
                                               decoration: BoxDecoration(
-                                                color: AppColors
+                                                color: AppColors.of(context)
                                                     .sequencerSurfaceBase,
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                                 border: Border.all(
                                                   color:
-                                                      AppColors.sequencerBorder,
+                                                      AppColors.of(context).sequencerBorder,
                                                   width: 0.5,
                                                 ),
                                               ),
@@ -2203,7 +2341,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                               Positioned.fill(
                                                 child: Container(
                                                   decoration: BoxDecoration(
-                                                    color: AppColors
+                                                    color: AppColors.of(context)
                                                         .sequencerSurfaceBase
                                                         .withOpacity(0.9),
                                                     borderRadius:
@@ -2227,7 +2365,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                           BorderRadius.circular(
                                                               8),
                                                       border: Border.all(
-                                                          color: AppColors
+                                                          color: AppColors.of(context)
                                                               .sequencerLightText,
                                                           width: 1),
                                                     ),
@@ -2236,7 +2374,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                           MainAxisSize.min,
                                                       children: [
                                                         _RecordingIndicatorDot(
-                                                            color: AppColors
+                                                            color: AppColors.of(context)
                                                                 .sequencerLightText),
                                                         const SizedBox(
                                                             width: 4),
@@ -2297,7 +2435,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 height: innerHeight - 8,
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: AppColors.sequencerSurfaceBase,
+                                    color: AppColors.of(context).isScore ? AppColors.of(context).sequencerPageBackground : AppColors.of(context).sequencerSurfaceBase,
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   clipBehavior: Clip.hardEdge,
@@ -2358,7 +2496,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               child: Icon(
                                                                 Icons.tune,
                                                                 size: 20,
-                                                                color: AppColors
+                                                                color: AppColors.of(context)
                                                                     .sequencerLightText,
                                                               ),
                                                             ),
@@ -2378,18 +2516,6 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                 TutorialInteractionTarget
                                                                     .recordButton,
                                                               )) {
-                                                                return;
-                                                              }
-                                                              if (_micRecording
-                                                                      ?.enabled ==
-                                                                  true) {
-                                                                ScaffoldMessenger.of(
-                                                                        context)
-                                                                    .showSnackBar(
-                                                                  const SnackBar(
-                                                                      content: Text(
-                                                                          'Use REC in the cell panel to arm the microphone. Play records and Stop saves. Select SAMPLE while stopped to record a full mix.')),
-                                                                );
                                                                 return;
                                                               }
                                                               HapticFeedback
@@ -2448,7 +2574,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   Alignment
                                                                       .center,
                                                               color: isRecordButtonActive
-                                                                  ? AppColors
+                                                                  ? AppColors.of(context)
                                                                       .sequencerPrimaryButton
                                                                   : Colors
                                                                       .transparent,
@@ -2462,7 +2588,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   color: isRecordButtonActive
                                                                       ? Colors
                                                                           .white
-                                                                      : AppColors
+                                                                      : AppColors.of(context)
                                                                           .sequencerLightText,
                                                                 ),
                                                               ),
@@ -2478,7 +2604,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               .transparent,
                                                           child: InkWell(
                                                             enableFeedback:
-                                                                _micRecording?.enabled != true,
+                                                                _micRecording
+                                                                        ?.enabled !=
+                                                                    true,
                                                             onTap: () async {
                                                               if (!appState
                                                                   .canInteractWithTutorialTarget(
@@ -2538,7 +2666,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   Alignment
                                                                       .center,
                                                               color: isPlaying
-                                                                  ? AppColors
+                                                                  ? AppColors.of(context)
                                                                       .sequencerPrimaryButton
                                                                   : Colors
                                                                       .transparent,
@@ -2556,7 +2684,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   color: isPlaying
                                                                       ? Colors
                                                                           .white
-                                                                      : AppColors
+                                                                      : AppColors.of(context)
                                                                           .sequencerLightText,
                                                                 ),
                                                               ),
@@ -2645,7 +2773,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     decoration: BoxDecoration(
                       color: isCurrentSection
-                          ? AppColors
+                          ? AppColors.of(context)
                               .sequencerLightText // match buttons icon color
                           : const Color.fromARGB(255, 114, 114,
                               110), // match inactive section settings button bg
@@ -2810,7 +2938,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     }
   }
 
-  void _navigateToSettings(BuildContext context) {
+  Future<void> _navigateToSettings(BuildContext context) async {
+    await _suspendNativeOperations();
+    if (!context.mounted) return;
     // Pass existing providers to settings screen
     Navigator.push(
       context,
@@ -3232,7 +3362,7 @@ class _SequencerTutorialAnchorOverlayState
                     size: viewport,
                     painter: _VerticalScrollDownHintPainter(
                       targetRect: rawCenterRect,
-                      color: AppColors.tutorialArrowColor,
+                      color: AppColors.of(context).tutorialArrowColor,
                     ),
                   ),
                 ),
@@ -3254,7 +3384,7 @@ class _SequencerTutorialAnchorOverlayState
                             edgePadding: 4,
                           ),
                       ],
-                      color: AppColors.tutorialArrowColor,
+                      color: AppColors.of(context).tutorialArrowColor,
                     ),
                   ),
                 ),
@@ -3271,7 +3401,7 @@ class _SequencerTutorialAnchorOverlayState
                         size: viewport,
                         painter: _TutorialTargetPulsePainter(
                           targetRects: pulseRects,
-                          color: AppColors.tutorialPulseColor,
+                          color: AppColors.of(context).tutorialPulseColor,
                           intensity: _pulse.value,
                         ),
                       );
@@ -3285,7 +3415,7 @@ class _SequencerTutorialAnchorOverlayState
                     painter: _CurvedSwipeHintPainter(
                       targetRect: swipeHintRect,
                       color: anchorsReady && sectionsCount < 2
-                          ? AppColors.tutorialArrowColor
+                          ? AppColors.of(context).tutorialArrowColor
                           : Colors.transparent,
                       leftToRight: true,
                     ),
@@ -3302,7 +3432,7 @@ class _SequencerTutorialAnchorOverlayState
                         size: viewport,
                         painter: _TutorialTargetPulsePainter(
                           targetRects: swipeSectionCreatePulseRects,
-                          color: AppColors.tutorialPulseColor,
+                          color: AppColors.of(context).tutorialPulseColor,
                           intensity: _pulse.value,
                         ),
                       );
@@ -3315,7 +3445,7 @@ class _SequencerTutorialAnchorOverlayState
                     size: viewport,
                     painter: _LayerPointersPainter(
                       targetRect: resolvedAnchorRect,
-                      color: AppColors.tutorialArrowColor,
+                      color: AppColors.of(context).tutorialArrowColor,
                       count: widget.layerPointersCount,
                     ),
                   ),
@@ -3330,10 +3460,10 @@ class _SequencerTutorialAnchorOverlayState
                     vertical: ti.cardPaddingVertical,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.tutorialTextOverlayColor,
+                    color: AppColors.of(context).tutorialTextOverlayColor,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                        color: AppColors.sequencerBorder, width: 0.8),
+                        color: AppColors.of(context).sequencerBorder, width: 0.8),
                   ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
@@ -3354,8 +3484,8 @@ class _SequencerTutorialAnchorOverlayState
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   softWrap: true,
-                                  style: const TextStyle(
-                                    color: AppColors.sequencerText,
+                                  style: TextStyle(
+                                    color: AppColors.of(context).sequencerText,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 12,
                                   ),
@@ -3364,8 +3494,8 @@ class _SequencerTutorialAnchorOverlayState
                               const SizedBox(width: 6),
                               Text(
                                 '${appState.tutorialStepDisplayIndex}/${AppState.tutorialTotalSteps}',
-                                style: const TextStyle(
-                                  color: AppColors.sequencerText,
+                                style: TextStyle(
+                                  color: AppColors.of(context).sequencerText,
                                   fontWeight: FontWeight.w700,
                                   fontSize: 12,
                                 ),
@@ -3376,8 +3506,8 @@ class _SequencerTutorialAnchorOverlayState
                           Text(
                             widget.text,
                             softWrap: true,
-                            style: const TextStyle(
-                              color: AppColors.sequencerText,
+                            style: TextStyle(
+                              color: AppColors.of(context).sequencerText,
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
                               height: 1.25,
@@ -3391,8 +3521,8 @@ class _SequencerTutorialAnchorOverlayState
                                 onPressed: appState.goBackTutorialManually,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor:
-                                      AppColors.sequencerSurfaceBase,
-                                  foregroundColor: AppColors.sequencerText,
+                                      AppColors.of(context).sequencerSurfaceBase,
+                                  foregroundColor: AppColors.of(context).sequencerText,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 6),
                                   minimumSize: const Size(0, 0),
@@ -3414,8 +3544,8 @@ class _SequencerTutorialAnchorOverlayState
                                 onPressed: appState.stopTutorial,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor:
-                                      AppColors.sequencerSurfaceBase,
-                                  foregroundColor: AppColors.sequencerText,
+                                      AppColors.of(context).sequencerSurfaceBase,
+                                  foregroundColor: AppColors.of(context).sequencerText,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 6),
                                   minimumSize: const Size(0, 0),
@@ -3948,7 +4078,7 @@ class _RecordingIndicatorDotState extends State<_RecordingIndicatorDot>
           width: 6,
           height: 6,
           decoration: BoxDecoration(
-            color: (widget.color ?? AppColors.sequencerAccent)
+            color: (widget.color ?? AppColors.of(context).sequencerAccent)
                 .withOpacity(_animation.value),
             shape: BoxShape.circle,
           ),

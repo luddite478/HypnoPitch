@@ -49,21 +49,21 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
         return Container(
               padding: EdgeInsets.all(padding),
           decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
                   width: 1,
             ),
             boxShadow: [
                   // Protruding effect
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 3,
                 offset: const Offset(0, 2),
               ),
               BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                 blurRadius: 1,
                 offset: const Offset(0, -1),
               ),
@@ -199,21 +199,21 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
         height: height,
         decoration: BoxDecoration(
           color: isSelected 
-              ? AppColors.sequencerAccent 
-              : AppColors.sequencerSurfaceRaised,
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
@@ -224,8 +224,8 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
             label,
             style: TextStyle(
               color: isSelected 
-                  ? AppColors.sequencerPageBackground 
-                  : AppColors.sequencerText,
+                  ? AppColors.of(context).sequencerPageBackground
+                  : AppColors.of(context).sequencerText,
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -264,20 +264,20 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
         vertical: padding * 0.3,
       ),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -310,9 +310,9 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: padding * 0.5, vertical: padding * 0.3),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -334,13 +334,13 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                   ),
                   decoration: BoxDecoration(
                     color: isSelected 
-                        ? AppColors.sequencerAccent.withOpacity(0.3)
-                        : AppColors.sequencerSurfacePressed,
+                        ? AppColors.of(context).sequencerAccent.withOpacity(0.3)
+                        : AppColors.of(context).sequencerSurfacePressed,
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
                       color: isSelected 
-                          ? AppColors.sequencerAccent 
-                          : AppColors.sequencerBorder,
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerBorder,
                       width: isSelected ? 2 : 1,
                     ),
                   ),
@@ -351,8 +351,8 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                         device.isBluetooth ? Icons.bluetooth : Icons.phone_iphone,
                         size: height * 0.30,
                         color: isSelected 
-                            ? AppColors.sequencerAccent 
-                            : (device.isBluetooth ? Colors.blue : AppColors.sequencerText),
+                            ? AppColors.of(context).sequencerAccent
+                            : (device.isBluetooth ? Colors.blue : AppColors.of(context).sequencerText),
                       ),
                       const SizedBox(width: 8),
                       // Use Flexible to prevent overflow
@@ -361,8 +361,8 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                           device.name,
                   style: TextStyle(
                             color: isSelected 
-                        ? AppColors.sequencerAccent 
-                                : AppColors.sequencerText,
+                        ? AppColors.of(context).sequencerAccent
+                                : AppColors.of(context).sequencerText,
                             fontSize: height * 0.18,
                             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                             letterSpacing: 0.3,
@@ -376,7 +376,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                         Icon(
                           Icons.check_circle,
                           size: height * 0.22,
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                         ),
                       ],
                     ],
@@ -397,9 +397,9 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
         return Container(
           padding: EdgeInsets.symmetric(horizontal: padding * 0.5, vertical: padding * 0.3),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: AppColors.sequencerBorder, width: 1),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -418,15 +418,15 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                       height: height * 0.8,
                       decoration: BoxDecoration(
                         color: isSelected 
-                            ? AppColors.sequencerAccent 
+                            ? AppColors.of(context).sequencerAccent
                             : (hasRecording 
-                                ? AppColors.sequencerSurfaceBase.withOpacity(0.8)
-                                : AppColors.sequencerSurfaceBase),
+                                ? AppColors.of(context).sequencerSurfaceBase.withOpacity(0.8)
+                                : AppColors.of(context).sequencerSurfaceBase),
                         borderRadius: BorderRadius.circular(2),
                         border: Border.all(
                           color: hasRecording 
-                              ? AppColors.sequencerAccent.withOpacity(0.5)
-                              : AppColors.sequencerBorder,
+                              ? AppColors.of(context).sequencerAccent.withOpacity(0.5)
+                              : AppColors.of(context).sequencerBorder,
                           width: hasRecording ? 1.5 : 0.5,
                         ),
                       ),
@@ -436,7 +436,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                           style: TextStyle(
                             color: isSelected 
                                 ? Colors.white 
-                                : AppColors.sequencerText,
+                                : AppColors.of(context).sequencerText,
                             fontSize: fontSize * 0.9,
                             fontWeight: FontWeight.bold,
                           ),
@@ -527,9 +527,9 @@ class _MicLabelWithLevelState extends State<_MicLabelWithLevel>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
       ),
       child: Stack(
         children: [
@@ -552,7 +552,7 @@ class _MicLabelWithLevelState extends State<_MicLabelWithLevel>
                 Icon(
                   isBluetooth ? Icons.bluetooth : Icons.phone_iphone,
                   size: widget.labelFontSize * 1.2,
-                  color: isBluetooth ? Colors.blue : AppColors.sequencerText,
+                  color: isBluetooth ? Colors.blue : AppColors.of(context).sequencerText,
                 ),
                 const SizedBox(width: 4),
                 // "Mic" text
@@ -560,7 +560,7 @@ class _MicLabelWithLevelState extends State<_MicLabelWithLevel>
                   child: Text(
                     'Mic',
                     style: TextStyle(
-                      color: AppColors.sequencerText,
+                      color: AppColors.of(context).sequencerText,
                       fontSize: widget.labelFontSize,
                       fontWeight: FontWeight.w500,
                     ),

@@ -41,7 +41,7 @@ class ModelProfilesTests(unittest.TestCase):
             manifest = json.loads((output / "manifest.json").read_text())
             self.assertEqual(set(manifest), {"dtln512", "vocals", "nkf"})
             self.assertFalse((output / "localvqe14_frontend.f32").exists())
-            self.assertEqual(json.loads((output / "profile.json").read_text())["enabledModes"], [2, 9])
+            self.assertEqual(json.loads((output / "profile.json").read_text())["enabledModes"], [2, 9, 10])
 
     def test_missing_dependency_preserves_previous_app_resources(self):
         with tempfile.TemporaryDirectory() as tmp:

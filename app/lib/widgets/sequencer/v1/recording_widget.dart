@@ -26,20 +26,20 @@ class RecordingWidget extends StatelessWidget {
             
             return Container(
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -115,7 +115,7 @@ class RecordingWidget extends StatelessWidget {
                   child: Text(
                     'Recording',
                     style: TextStyle(
-                      color: AppColors.sequencerText,
+                      color: AppColors.of(context).sequencerText,
                       fontSize: titleFontSize,
                       fontWeight: FontWeight.bold,
                     ),
@@ -133,13 +133,13 @@ class RecordingWidget extends StatelessWidget {
                         width: titleHeight * 0.6,
                         height: titleHeight * 0.6,
                         decoration: BoxDecoration(
-                          color: AppColors.sequencerSurfacePressed,
+                          color: AppColors.of(context).sequencerSurfacePressed,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.sequencerAccent.withOpacity(0.8), width: 1),
+                          border: Border.all(color: AppColors.of(context).sequencerAccent.withOpacity(0.8), width: 1),
                         ),
                         child: Icon(
                           Icons.close,
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                           size: iconSize,
                         ),
                       ),
@@ -157,7 +157,7 @@ class RecordingWidget extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Consumer<RecordingState>(
-                  builder: (context, rec, _) => _buildSequencerButton(
+                  builder: (context, rec, _) => _buildSequencerButton(context,
                     icon: rec.isPreviewing ? Icons.stop : Icons.play_arrow,
                     onTap: rec.isConverting ? null : () => _togglePreview(rec),
                     iconColor: rec.isPreviewing ? Colors.redAccent : Colors.greenAccent,
@@ -165,7 +165,7 @@ class RecordingWidget extends StatelessWidget {
                 ),
                 SizedBox(width: horizontalPadding * 0.5),
                 Consumer<RecordingState>(
-                  builder: (context, rec, _) => _buildSequencerButton(
+                  builder: (context, rec, _) => _buildSequencerButton(context,
                     icon: Icons.delete, 
                     onTap: rec.isConverting ? null : () => _showDeleteConfirmation(context, rec), 
                     iconColor: Colors.redAccent
@@ -173,7 +173,7 @@ class RecordingWidget extends StatelessWidget {
                 ),
                 SizedBox(width: horizontalPadding * 0.5),
                 Consumer<RecordingState>(
-                  builder: (context, rec, _) => _buildSequencerButton(
+                  builder: (context, rec, _) => _buildSequencerButton(context,
                     icon: Icons.share, 
                     onTap: rec.isConverting ? null : () => _shareRecordingAuto(context, rec), 
                     iconColor: Colors.cyanAccent
@@ -255,7 +255,7 @@ class RecordingWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSequencerButton({
+  Widget _buildSequencerButton(BuildContext context, {
     required IconData icon,
     required VoidCallback? onTap,
     required Color iconColor,
@@ -266,12 +266,12 @@ class RecordingWidget extends StatelessWidget {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfacePressed,
+          color: AppColors.of(context).sequencerSurfacePressed,
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: AppColors.sequencerBorder, width: 1),
+          border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),

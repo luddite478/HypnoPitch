@@ -8,6 +8,10 @@ import '../../pattern_recordings_overlay.dart';
 /// Recording choices for the selected cell, using the same frame as Takes.
 class MicrophoneSampleSettingsOverlay extends StatelessWidget {
   final int model;
+  final String? routeError;
+  final bool wiredInput, wiredOutput, wiredInputAvailable, wiredOutputAvailable;
+  final bool canChangeRoute;
+  final ValueChanged<bool>? onInputChanged, onOutputChanged;
   final List<int> availableModels;
   final bool canChangeModel;
   final ValueChanged<int> onModelChanged;
@@ -15,14 +19,23 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
   const MicrophoneSampleSettingsOverlay({
     super.key,
     required this.model,
+    this.routeError,
     required this.availableModels,
     required this.canChangeModel,
     required this.onModelChanged,
+    this.wiredInput = false,
+    this.wiredOutput = false,
+    this.wiredInputAvailable = false,
+    this.wiredOutputAvailable = false,
+    this.canChangeRoute = false,
+    this.onInputChanged,
+    this.onOutputChanged,
   });
 
   static const modelLabels = <int, String>{
-    2: 'DTLN 512',
-    9: 'NKF → Vocals',
+    2: 'Echo canceling',
+    9: 'Vocal separation',
+    10: 'No processing',
     0: 'Enhanced',
     1: 'Echo only',
     3: 'Vocals',
@@ -46,27 +59,27 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
             height: math.min((screen.height * 0.8).clamp(400.0, 700.0),
                 constraints.maxHeight),
             decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               borderRadius: BorderRadius.circular(1),
-              border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+              border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
             ),
             child: Column(
               children: [
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
-                          color: AppColors.sequencerBorder, width: 0.5),
+                          color: AppColors.of(context).sequencerBorder, width: 0.5),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.mic,
-                          color: AppColors.sequencerAccent, size: 20),
+                      Icon(Icons.mic,
+                          color: AppColors.of(context).sequencerAccent, size: 20),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Microphone settings',
                           maxLines: 1,
@@ -74,14 +87,14 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                           ),
                         ),
                       ),
                       IconButton(
                         tooltip: 'Close microphone settings',
-                        icon: const Icon(Icons.close,
-                            color: AppColors.sequencerText),
+                        icon: Icon(Icons.close,
+                            color: AppColors.of(context).sequencerText),
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
@@ -91,32 +104,75 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
                   child: ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
-                      _sectionLabel('VOICE ISOLATION'),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: _sectionLabel(context, 'VOICE ISOLATION', bottomPadding: 0),
+                          ),
+                          IconButton(
+                            tooltip: 'About voice isolation',
+                            iconSize: 16,
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.info_outline,
+                                color: AppColors.of(context).sequencerLightText),
+                            onPressed: () => _showVoiceIsolationInfo(context),
+                          ),
+                        ],
+                      ),
                       for (final entry in modelLabels.entries)
                         if (availableModels.contains(entry.key))
-                          _choice(
+                          _choice(context,
                             label: entry.value,
                             selected: model == entry.key,
                             onTap: canChangeModel
                                 ? () => onModelChanged(entry.key)
                                 : null,
                           ),
-                      if (!canChangeModel)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Stop playback and wait for the take to finish to change the model.',
-                            style: TextStyle(
-                                color: AppColors.sequencerLightText,
-                                fontSize: 12),
-                          ),
-                        ),
                       const SizedBox(height: 20),
-                      _sectionLabel('INPUT'),
-                      _choice(label: 'Built-in microphone', selected: true),
+                      if (routeError != null)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(routeError!,
+                                style: TextStyle(
+                                    color: AppColors.of(context).sequencerText,
+                                    fontSize: 13))),
+                      _sectionLabel(context, 'INPUT'),
+                      _choice(context,
+                          label: 'Built-in microphone',
+                          selected: !wiredInput,
+                          onTap: canChangeRoute
+                              ? () => onInputChanged?.call(false)
+                              : null),
+                      _choice(context,
+                          label: wiredInputAvailable
+                              ? 'Wired microphone'
+                              : 'Wired microphone · not connected',
+                          selected: wiredInput,
+                          onTap: canChangeRoute && wiredInputAvailable
+                              ? () => onInputChanged?.call(true)
+                              : null),
                       const SizedBox(height: 20),
-                      _sectionLabel('OUTPUT'),
-                      _choice(label: 'Phone speakers', selected: true),
+                      _sectionLabel(context, 'OUTPUT'),
+                      _choice(context,
+                          label: 'Speaker',
+                          selected: !wiredOutput,
+                          onTap: canChangeRoute
+                              ? () => onOutputChanged?.call(false)
+                              : null),
+                      _choice(context,
+                          label: wiredOutputAvailable
+                              ? 'Wired headphones'
+                              : 'Wired headphones · not connected',
+                          selected: wiredOutput,
+                          onTap: canChangeRoute && wiredOutputAvailable
+                              ? () => onOutputChanged?.call(true)
+                              : null),
+                      const SizedBox(height: 12),
+                      Text(
+                          'Bluetooth headphones are not supported currently.',
+                          style: TextStyle(
+                              color: AppColors.of(context).sequencerLightText,
+                              fontSize: 12)),
                     ],
                   ),
                 ),
@@ -128,18 +184,44 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
     );
   }
 
-  Widget _sectionLabel(String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+  void _showVoiceIsolationInfo(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
+        title: Text('Voice isolation',
+            style: TextStyle(color: AppColors.of(context).sequencerText)),
+        content: Text(
+          'Echo canceling works best for reducing sound from your speakers. '
+          'Vocal separation can bring out your voice, but other vocals playing '
+          'nearby can leak into the new track. Choose No processing to record '
+          'the sounds around you.',
+          style: TextStyle(color: AppColors.of(context).sequencerText),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('Done',
+                style: TextStyle(color: AppColors.of(context).sequencerText)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionLabel(BuildContext context, String label, {double bottomPadding = 8}) => Padding(
+        padding: EdgeInsets.only(bottom: bottomPadding),
         child: Text(label,
-            style: const TextStyle(
-              color: AppColors.sequencerLightText,
+            style: TextStyle(
+              color: AppColors.of(context).sequencerLightText,
               fontWeight: FontWeight.w600,
               fontSize: 11,
               letterSpacing: 0.8,
             )),
       );
 
-  Widget _choice({
+  Widget _choice(BuildContext context, {
     required String label,
     required bool selected,
     VoidCallback? onTap,
@@ -150,25 +232,25 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
           selected: selected,
           child: Material(
             color: selected
-                ? AppColors.sequencerSurfacePressed
-                : AppColors.sequencerSurfaceBase,
+                ? AppColors.of(context).sequencerSurfacePressed
+                : AppColors.of(context).sequencerSurfaceBase,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(2),
               side: BorderSide(
                 color: selected
-                    ? AppColors.sequencerAccent
-                    : AppColors.sequencerBorder,
+                    ? AppColors.of(context).sequencerAccent
+                    : AppColors.of(context).sequencerBorder,
                 width: 0.5,
               ),
             ),
             child: ListTile(
               dense: true,
               title: Text(label,
-                  style: const TextStyle(
-                      color: AppColors.sequencerText, fontSize: 14)),
+                  style: TextStyle(
+                      color: AppColors.of(context).sequencerText, fontSize: 14)),
               trailing: selected
-                  ? const Icon(Icons.check,
-                      size: 18, color: AppColors.sequencerLightText)
+                  ? Icon(Icons.check,
+                      size: 18, color: AppColors.of(context).sequencerLightText)
                   : null,
               onTap: onTap,
             ),

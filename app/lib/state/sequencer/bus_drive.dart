@@ -1,5 +1,6 @@
 /// Project/section bus settings shared by imported and recorded sample playback.
 class BusDriveSettings {
+  // Keep legacy gain in snapshots for rollback; current audio ignores it.
   static const minGainDb = -12.0;
   static const maxGainDb = 12.0;
   final double gainDb;

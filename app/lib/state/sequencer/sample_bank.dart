@@ -10,6 +10,7 @@ import '../../services/sample_asset_resolver.dart';
 import '../../services/sample_reference_resolver.dart';
 import '../../utils/app_colors.dart';
 import 'ui_selection.dart';
+import 'recording_color_identity.dart';
 import 'sync_profiling_helpers.dart';
 
 /// Simple data class to hold native sample bank state snapshot
@@ -35,7 +36,42 @@ class SampleBankState extends ChangeNotifier {
   static const int previewSlot = maxSampleSlots - 1;
   static const int _lastDedicatedUserSlot = previewSlot - 1;
 
+  bool setMicMetadata(int slot,
+      {required int mode,
+      required int passCount,
+      required int periodFrames,
+      required int totalFrames,
+      String sourcePath = ''}) {
+    final source = sourcePath.toNativeUtf8();
+    try {
+      final result = _sample_bank_ffi.setMicMetadata(slot, mode, passCount,
+          periodFrames, totalFrames, source.cast<ffi.Char>());
+      if (result == 0) syncSampleBankState();
+      return result == 0;
+    } finally {
+      calloc.free(source);
+    }
+  }
+
   final SampleBankBindings _sample_bank_ffi;
+  late final ffi.Pointer<NativeSampleBankState> _readBuffer;
+  int _readDepth = 0;
+
+  bool refreshReadBuffer() =>
+      _readDepth > 0 || _sample_bank_ffi.readState(_readBuffer, 0) != 0;
+
+  int get nativeReadVersion => _sample_bank_ffi.stateVersion();
+
+  T withReadSnapshot<T>(T Function() read, {bool refresh = true}) {
+    if (refresh) refreshReadBuffer();
+    _readDepth++;
+    try {
+      return read();
+    } finally {
+      _readDepth--;
+    }
+  }
+
   final SampleAssetResolver _sampleAssets = SampleAssetResolver.instance;
   final SampleReferenceResolver _sampleReferenceResolver =
       SampleReferenceResolver.instance;
@@ -58,6 +94,12 @@ class SampleBankState extends ChangeNotifier {
   final List<String?> _slotPaths = List.filled(maxSampleSlots, null);
   final List<Color?> _sampleColors =
       List.filled(maxSampleSlots, null); // Project-specific colors
+  // Colors belong to a logical take, not a reusable decoder/sample-bank slot.
+  final Map<String, Color> _recordingColorsByTake = {};
+  final Map<String, String> _recordingTakeKeys = {};
+  int _lastRecordingColorVersion = -1;
+  bool _recordingColorNotificationPending = false;
+
   // Sample offsets (in frames at 48kHz) - managed by Flutter, synced to native via pattern updates
   final List<int> _sampleOffsets = List.filled(maxSampleSlots, 0);
   int _activeSlot = 0;
@@ -73,8 +115,8 @@ class SampleBankState extends ChangeNotifier {
 
   final UiSelectionState? _uiSelection; // optional injection
 
-  SampleBankState({UiSelectionState? uiSelection})
-      : _sample_bank_ffi = SampleBankBindings(),
+  SampleBankState({UiSelectionState? uiSelection, SampleBankBindings? bindings})
+      : _sample_bank_ffi = bindings ?? SampleBankBindings(),
         _uiSelection = uiSelection {
     _initializeSampleBank();
   }
@@ -84,6 +126,8 @@ class SampleBankState extends ChangeNotifier {
 
     // Ensure native sample bank is initialized/reset
     _sample_bank_ffi.sampleBankInit();
+    _readBuffer = calloc<ffi.Uint8>(_sample_bank_ffi.stateSize()).cast();
+    _sample_bank_ffi.readState(_readBuffer, 1);
 
     // Sync initial state from native
     syncSampleBankState();
@@ -380,6 +424,16 @@ class SampleBankState extends ChangeNotifier {
     Log.d('🗑️ [SAMPLE_BANK_STATE] Unloaded sample $slot');
   }
 
+  /// Evict only an unused native Mic cache entry. Its library file is retained.
+  bool releaseUnusedMicSlot(int slot) {
+    if (_sample_bank_ffi.sampleBankReleaseUnusedMic(slot) != 0) return false;
+    _slotNames[slot] = null;
+    _slotPaths[slot] = null;
+    _sampleColors[slot] = null;
+    syncSampleBankState();
+    return true;
+  }
+
   /// Set active slot for UI
   void setActiveSlot(int slot) {
     if (slot >= 0 && slot < maxSampleSlots) {
@@ -420,12 +474,15 @@ class SampleBankState extends ChangeNotifier {
 
   // Direct sample access (like table system)
   ffi.Pointer<Sample> getSamplePointer(int slot) {
-    return _sample_bank_ffi.sampleBankGetSample(slot);
+    if (slot < 0 || slot >= maxSampleSlots) return ffi.nullptr;
+    refreshReadBuffer();
+    return _readBuffer.ref.samples_ptr + slot;
   }
 
   /// Get pointer to native sample bank state (for snapshot export)
   ffi.Pointer<NativeSampleBankState> getSampleBankStatePtr() {
-    return _sample_bank_ffi.sampleBankGetStatePtr();
+    refreshReadBuffer();
+    return _readBuffer;
   }
 
   /// Simple dedicated-slot resolver for grid-cell sample selection.
@@ -447,6 +504,13 @@ class SampleBankState extends ChangeNotifier {
       return ok ? slot : null;
     }
 
+    // Older microphone takes can remain in this runtime cache after their
+    // cells are removed. The native command validates references before release.
+    for (int slot = 0; slot <= _lastDedicatedUserSlot; slot++) {
+      if (!releaseUnusedMicSlot(slot)) continue;
+      final ok = await loadSample(slot, sampleId);
+      return ok ? slot : null;
+    }
     return null;
   }
 
@@ -481,10 +545,12 @@ class SampleBankState extends ChangeNotifier {
   }
 
   /// Update sample settings (volume, pitch) via a single call path
-  void setSampleSettings(int slot, {double? volume, double? pitch}) {
+  void setSampleSettings(int slot,
+      {double? volume, double? pitch, bool undoRecord = true}) {
     final v = (volume ?? getSampleData(slot).volume).clamp(0.0, 1.0);
     final p = (pitch ?? getSampleData(slot).pitch).clamp(0.25, 4.0);
-    _sample_bank_ffi.sampleBankSetSampleSettings(slot, v, p);
+    _sample_bank_ffi.sampleBankSetSampleSettingsEx(
+        slot, v, p, undoRecord ? 1 : 0);
     _sampleVolumeNotifiers[slot]?.value = v;
     _samplePitchNotifiers[slot]?.value = p;
     Log.d(
@@ -584,6 +650,7 @@ class SampleBankState extends ChangeNotifier {
 
   /// Get colors for all slots - uses project-specific colors or defaults
   List<Color> get uiBankColors {
+    _reconcileRecordingColors();
     return List.generate(maxSampleSlots, (i) {
       return _sampleColors[i] ??
           _defaultBankColors[i % _defaultBankColors.length];
@@ -594,12 +661,18 @@ class SampleBankState extends ChangeNotifier {
   void setSampleColor(int slot, Color color) {
     if (slot >= 0 && slot < maxSampleSlots) {
       _sampleColors[slot] = color;
+      final sample = getSampleData(slot);
+      if (sample.loaded && sample.micMode >= 0) {
+        _recordingColorsByTake[_recordingTakeKey(sample)] = color;
+      }
+      _lastRecordingColorVersion = -1;
       notifyListeners();
     }
   }
 
   /// Get color for a specific sample slot (null if not set)
   Color? getSampleColor(int slot) {
+    _reconcileRecordingColors();
     if (slot >= 0 && slot < maxSampleSlots) {
       return _sampleColors[slot];
     }
@@ -608,6 +681,10 @@ class SampleBankState extends ChangeNotifier {
 
   /// Clear all sample colors (used when loading new project)
   void clearAllColors() {
+    _recordingColorsByTake.clear();
+    _recordingTakeKeys.clear();
+    _lastRecordingColorVersion = -1;
+    _recordingColorNotificationPending = false;
     for (int i = 0; i < maxSampleSlots; i++) {
       _sampleColors[i] = null;
     }
@@ -619,6 +696,9 @@ class SampleBankState extends ChangeNotifier {
   /// This is called when creating a new project to give each project a unique
   /// color scheme. Palette colors are shuffled and reused cyclically across slots.
   void assignRandomProjectColors() {
+    _recordingColorsByTake.clear();
+    _recordingTakeKeys.clear();
+    _lastRecordingColorVersion = -1;
     assert(AppColors.sampleBankPalette.isNotEmpty,
         'Palette must define at least one sample color');
 
@@ -650,11 +730,45 @@ class SampleBankState extends ChangeNotifier {
     Log.d('🎵 [SAMPLE_BANK_STATE] Pick file for slot $slot (placeholder)');
   }
 
+  String _recordingTakeKey(SampleData sample) {
+    final identity = sample.id ?? sample.filePath ?? '';
+    return _recordingTakeKeys.putIfAbsent(
+        identity, () => recordingColorIdentity(identity));
+  }
+
+  void _reconcileRecordingColors() {
+    // Most grid reads see an unchanged version: avoid copying the native bank
+    // or decoding its strings on every cell paint. Exports retain their frozen
+    // accepted buffer through withReadSnapshot.
+    if (_readDepth == 0) {
+      if (_sample_bank_ffi.stateVersion() == _lastRecordingColorVersion ||
+          !refreshReadBuffer()) return;
+    }
+    final state = _readBuffer.ref;
+    if (state.version == _lastRecordingColorVersion ||
+        state.version.isOdd ||
+        state.samples_ptr.address == 0) return;
+    _lastRecordingColorVersion = state.version;
+    for (var slot = 0; slot < maxSampleSlots; slot++) {
+      final pointer = state.samples_ptr + slot;
+      if (pointer.ref.loaded == 0 || pointer.ref.mic_mode < 0) continue;
+      final sample = SampleData.fromPointer(pointer);
+      final color = _recordingColorsByTake.putIfAbsent(
+          _recordingTakeKey(sample),
+          () =>
+              _sampleColors[slot] ??
+              _defaultBankColors[slot % _defaultBankColors.length]);
+      if (_sampleColors[slot] != color) {
+        _sampleColors[slot] = color;
+        _recordingColorNotificationPending = true;
+      }
+    }
+  }
+
   /// Sync sample bank state from native using seqlock pattern (called by timer each frame)
   void syncSampleBankState() {
-    final ffi.Pointer<NativeSampleBankState> ptr =
-        _sample_bank_ffi.sampleBankGetStatePtr();
-    if (ptr.address == 0) return;
+    if (!refreshReadBuffer()) return;
+    final ptr = _readBuffer;
     final int initialVersion = ptr.ref.version;
     if ((initialVersion & 1) == 0 && initialVersion == _lastSyncedVersion) {
       return;
@@ -688,7 +802,8 @@ class SampleBankState extends ChangeNotifier {
     }
 
     _lastSyncedVersion = stableVersion;
-    _updateStateFromNative(nativeSampleBankState);
+    withReadSnapshot(() => _updateStateFromNative(nativeSampleBankState),
+        refresh: false);
 
     syncWatch.stop();
     _syncProfiler.recordCall(elapsedMicros: syncWatch.elapsedMicroseconds);
@@ -736,6 +851,21 @@ class SampleBankState extends ChangeNotifier {
           _slotPaths[i] = sampleData.filePath;
         }
 
+        // Project accepted native settings too: undo/import and live edits
+        // must not leave the sample controls showing an old pitch or volume.
+        final volumeNotifier = _sampleVolumeNotifiers[i];
+        final pitchNotifier = _samplePitchNotifiers[i];
+        final volume = isLoaded ? samplePtr.ref.settings.volume : 1.0;
+        final pitch = isLoaded ? samplePtr.ref.settings.pitch : 1.0;
+        if (volumeNotifier != null && volumeNotifier.value != volume) {
+          volumeNotifier.value = volume;
+          anyChanged = true;
+        }
+        if (pitchNotifier != null && pitchNotifier.value != pitch) {
+          pitchNotifier.value = pitch;
+          anyChanged = true;
+        }
+
         // Update processing notifier if exists
         final n = _sampleProcessingNotifiers[i];
         if (n != null && n.value != isProcessing) {
@@ -746,6 +876,12 @@ class SampleBankState extends ChangeNotifier {
 
     if (slotsChanged) {
       slotsLoadedNotifier.value = List.from(_slotsLoaded);
+    }
+
+    _reconcileRecordingColors();
+    if (_recordingColorNotificationPending) {
+      anyChanged = true;
+      _recordingColorNotificationPending = false;
     }
 
     // Only notify listeners once if any changes occurred
@@ -781,6 +917,7 @@ class SampleBankState extends ChangeNotifier {
     for (final n in _samplePitchNotifiers.values) {
       n.dispose();
     }
+    calloc.free(_readBuffer);
 
     super.dispose();
   }

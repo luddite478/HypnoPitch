@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../utils/app_colors.dart';
 import 'package:flutter/foundation.dart';
 import '../../../state/sequencer/slider_overlay.dart';
 // musical note formatting handled externally if needed
@@ -27,7 +28,6 @@ enum SliderType {
   steps,
   /// Same thumb/format as [volume] (0–100); distinct label for value overlay.
   reverb,
-  gain,
   distortion,
 }
 
@@ -35,10 +35,12 @@ enum SliderType {
 class ValueDisplayThumbShape extends SliderComponentShape {
   final String value;
   final double thumbRadius;
+  final AppAppearance appearance;
   
   const ValueDisplayThumbShape({
     required this.value,
     required this.thumbRadius,
+    this.appearance = AppAppearance.classic,
   });
 
   @override
@@ -65,14 +67,14 @@ class ValueDisplayThumbShape extends SliderComponentShape {
     
     // Draw the thumb background
     final Paint thumbPaint = Paint()
-      ..color = const Color(0xFF8B7355) // AppColors.sequencerAccent
+      ..color = appearance.sequencerAccent
       ..style = PaintingStyle.fill;
     
     canvas.drawCircle(center, thumbRadius, thumbPaint);
     
     // Draw border
     final Paint borderPaint = Paint()
-      ..color = const Color(0xFF5A5A57) // AppColors.sequencerBorder
+      ..color = appearance.sequencerBorder
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
     
@@ -83,7 +85,7 @@ class ValueDisplayThumbShape extends SliderComponentShape {
       text: TextSpan(
         text: this.value,
         style: TextStyle(
-          color: Colors.white,
+          color: appearance.isScore ? appearance.sequencerActionIdleText : Colors.white,
           fontSize: thumbRadius * 0.6,
           fontWeight: FontWeight.bold,
         ),
@@ -144,8 +146,6 @@ class _GenericSliderState extends State<GenericSlider> {
         return 'PAN';
       case SliderType.reverb:
         return 'REVERB';
-      case SliderType.gain:
-        return 'GAIN (dB)';
       case SliderType.distortion:
         return 'DISTORTION';
       case SliderType.pitch:
@@ -164,8 +164,6 @@ class _GenericSliderState extends State<GenericSlider> {
       case SliderType.distortion:
         final volumePercent = (value * 100).round();
         return '$volumePercent';
-      case SliderType.gain:
-        return '${value > 0 ? '+' : ''}${value.toStringAsFixed(1)}';
       case SliderType.pan:
         final panPercent = ((value - 0.5) * 200).round();
         if (panPercent == 0) return 'C';
@@ -184,17 +182,19 @@ class _GenericSliderState extends State<GenericSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final thumbRadius = (widget.height * 0.15).clamp(20.0, 40.0); // Much larger thumb
     final double displayedValue = _transientValue ?? widget.value;
     final currentValueText = _formatValue(displayedValue);
     
     final sliderTheme = SliderTheme.of(context).copyWith(
-      activeTrackColor: const Color(0xFF8B7355),
-      inactiveTrackColor: const Color(0xFF5A5A57),
-      thumbColor: const Color(0xFF8B7355),
+      activeTrackColor: colors.sequencerAccent,
+      inactiveTrackColor: colors.sequencerBorder,
+      thumbColor: colors.sequencerAccent,
       trackHeight: (widget.height * 0.04).clamp(2.0, 8.0),
       thumbShape: ValueDisplayThumbShape(
         value: currentValueText,
+        appearance: colors,
         thumbRadius: thumbRadius,
       ),
     );

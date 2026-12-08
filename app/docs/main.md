@@ -1,5 +1,10 @@
 # Rehorsed - Flutter FFI + Miniaudio Integration Project
 
+> Historical early implementation notes. For the current HypnoPitch feature map,
+> architecture and offline startup, start at [the docs entry point](README.md)
+> and [current status](current_status.md). Fixed-grid and routing examples below
+> are not the current application contract.
+
 **Grid Layout:**
 - **4 columns × 16 rows** = 64 cells total (will be configurable in feature)
 - **Column = Track**: Each column represents an independent audio track

@@ -1,3 +1,4 @@
+#include "mic_audio_buffer.h"
 // NKF-AEC architecture: Tencent (BSD-3-Clause), see NeuralMicModels/NKF-LICENSE.
 // HypnoPitch: native STFT/adaptation and real-valued Core ML gain-network host.
 #import <CoreML/CoreML.h>
@@ -39,6 +40,8 @@ struct DoubleFFT {
 bool estimate_delay(const float* mic, const float* ref, uint32_t frames,
     uint32_t generation, bool (*cancelled)(uint32_t), int& delay, float& confidence) {
     delay = 0; confidence = 0;
+    // Alignment analysis is bounded; recurrent processing still covers the entire take.
+    frames = std::min<uint32_t>(frames, 31 * 16000);
     uint32_t count = 1;
     while (count < frames * 2) count *= 2;
     DoubleFFT fft(count);
@@ -103,7 +106,7 @@ int mic_nkf_process(const float* mic, const float* reference, uint32_t frames,
     void (*progress)(int), int* reference_delay, float* delay_confidence,
     char* error, size_t error_size) {
     @autoreleasepool {
-        if (!mic || !reference || !output || frames < N || frames > 31 * 16000)
+        if (!mic || !reference || !output || frames < N)
             return fail(@"Invalid NKF capture length.", error, error_size);
         if (cancelled(generation)) return -2;
         for (uint32_t i = 0; i < frames; ++i) {
@@ -143,7 +146,7 @@ int mic_nkf_process(const float* mic, const float* reference, uint32_t frames,
         if (!fft.forward || !fft.inverse) return fail(@"Could not create NKF transforms.", error, error_size);
         const uint32_t padded = ((frames + Hop - 1) / Hop) * Hop;
         const uint32_t steps = padded / Hop + 1;
-        std::vector<float> sum(padded + N), weights(sum.size());
+        MicAudioBuffer sum(padded + N), weights(sum.size());
         std::array<float, N> window, input, zero{}, xr, xi, yr, yi, sr, si;
         std::array<std::array<Complex, Bins>, L> history{};
         std::array<std::array<Complex, L>, Bins> coefficients{}, delta{};

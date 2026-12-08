@@ -54,15 +54,15 @@ class Layer5RecordingWidget extends StatelessWidget {
       onTap: () => waveformState.selectTrack(trackIndex),
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
+          color: AppColors.of(context).sequencerSurfaceBase,
           border: Border.all(
             color: isSelected
-                ? AppColors.sequencerAccent
-                : AppColors.sequencerBorder,
+                ? AppColors.of(context).sequencerAccent
+                : AppColors.of(context).sequencerBorder,
             width: isSelected ? 2 : 0.5,
           ),
         ),
-        child: _buildTrackContent(
+        child: _buildTrackContent(context,
           track,
           isRecording,
           width,
@@ -72,7 +72,7 @@ class Layer5RecordingWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildTrackContent(
+  Widget _buildTrackContent(BuildContext context,
     MicTrackData track,
     bool isRecording,
     double width,
@@ -83,7 +83,7 @@ class Layer5RecordingWidget extends StatelessWidget {
       return CustomPaint(
         painter: VerticalDetailedWaveformPainter(
           waveformSamples: track.detailedWaveform,
-          color: AppColors.sequencerText,
+          color: AppColors.of(context).sequencerText,
         ),
       );
     }
@@ -93,7 +93,7 @@ class Layer5RecordingWidget extends StatelessWidget {
       return CustomPaint(
         painter: VerticalLiveWaveformPainter(
           amplitudes: track.liveAmplitudes,
-          color: isRecording ? AppColors.sequencerAccent : AppColors.sequencerText.withOpacity(0.6),
+          color: isRecording ? AppColors.of(context).sequencerAccent : AppColors.of(context).sequencerText.withOpacity(0.6),
         ),
       );
     }
@@ -102,7 +102,7 @@ class Layer5RecordingWidget extends StatelessWidget {
     return Center(
       child: Icon(
         Icons.mic_none,
-        color: AppColors.sequencerLightText.withOpacity(0.3),
+        color: AppColors.of(context).sequencerLightText.withOpacity(0.3),
         size: 32,
       ),
     );

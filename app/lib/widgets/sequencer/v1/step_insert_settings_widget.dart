@@ -43,21 +43,21 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2), // Sharp corners
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   // Protruding effect
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -121,15 +121,15 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
             vertical: headerHeight * 0.02,
           ),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
+            color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: AppColors.sequencerBorder, width: 1),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           child: Center(
             child: Text(
               _getContextLabel(),
               style: TextStyle(
-                color: AppColors.sequencerLightText,
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: labelFontSize,
                 fontWeight: FontWeight.w500,
               ),
@@ -151,20 +151,20 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: padding * 0.3, vertical: padding * 0.15),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),

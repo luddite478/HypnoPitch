@@ -24,7 +24,7 @@ class PlaybackControls extends StatelessWidget {
                 color: playback.isPlaying ? Colors.red : Colors.green,
                 borderRadius: BorderRadius.circular(30),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 2,
                 ),
                 boxShadow: [
@@ -70,8 +70,8 @@ class PlaybackControls extends StatelessWidget {
                     onChanged: (value) {
                       playback.setBpm(value.toInt());
                     },
-                    activeColor: AppColors.sequencerAccent,
-                    inactiveColor: AppColors.sequencerBorder,
+                    activeColor: AppColors.of(context).sequencerAccent,
+                    inactiveColor: AppColors.of(context).sequencerBorder,
                   ),
                 ],
               ),
@@ -83,10 +83,10 @@ class PlaybackControls extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
               ),
@@ -105,7 +105,7 @@ class PlaybackControls extends StatelessWidget {
                     onChanged: (value) {
                       playback.setSongMode(value);
                     },
-                    activeColor: AppColors.sequencerAccent,
+                    activeColor: AppColors.of(context).sequencerAccent,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ],
@@ -118,10 +118,10 @@ class PlaybackControls extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfacePressed,
+                color: AppColors.of(context).sequencerSurfacePressed,
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
               ),

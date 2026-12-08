@@ -18,6 +18,13 @@ void main() {
     expect(plan.map((t) => t.col), [5, 5]);
     expect(plan.first.originalSample, 7);
   });
+  test('continuous Song take reserves one slot across its sections', () {
+    final plan = planMicRecording(
+        sections: sections, freeSlots: [10], col: 5, bpm: 120,
+        singleSongAsset: true);
+    expect(plan.map((target) => target.slot), [10, 10]);
+    expect(plan.map((target) => target.section), [2, 3]);
+  });
   test('insufficient or duplicate slots fail before playback can start', () {
     for (final slots in [
       [10],
@@ -29,14 +36,32 @@ void main() {
           throwsStateError);
     }
   });
-  test('duration limit includes all repeats rather than only the first loop',
+  test('long sections and repeats have no artificial recording duration cap',
       () {
+    for (final repeats in [16, 30, 31, 100]) {
+      final plan = planMicRecording(
+        sections: [
+          MicRecordingSection(
+              section: 0,
+              step: 0,
+              steps: 64,
+              repeats: repeats,
+              originalSample: -1)
+        ],
+        freeSlots: [9],
+        col: 0,
+        bpm: 15,
+      );
+      expect(plan.single.section, 0);
+    }
+  });
+  test('invalid timeline still fails before recording', () {
     expect(
         () => planMicRecording(
-            sections: sections, freeSlots: [10, 11], col: 1, bpm: 30),
+            sections: sections, freeSlots: [10, 11], col: 1, bpm: 0),
         throwsStateError);
   });
-  test('loop capture keeps the chosen cell and reserves just one slot', () {
+  test('loop capture keeps the punch-in row and reserves just one slot', () {
     final plan = planMicRecording(
       sections: const [
         MicRecordingSection(

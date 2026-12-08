@@ -6,11 +6,10 @@ import 'package:hypnopitch/state/sequencer/slider_overlay.dart';
 import 'package:hypnopitch/widgets/sequencer/v1/bus_drive_control.dart';
 
 void main() {
-  for (final gain in [true, false]) {
     testWidgets(
-        '${gain ? 'GAIN' : 'DIST'} edits the intended parameter and commits once',
+        'DIST edits the amount and commits once',
         (tester) async {
-      var settings = const BusDriveSettings(gainDb: 0, distortion: 0.2);
+      var settings = const BusDriveSettings(gainDb: 6, distortion: 0.2);
       var commits = 0;
       final overlay = SliderOverlayState();
       addTearDown(overlay.dispose);
@@ -24,7 +23,6 @@ void main() {
           height: 52,
           child: StatefulBuilder(
               builder: (context, setState) => BusDriveControl(
-                    gain: gain,
                     settings: settings,
                     height: 50,
                     contextLabel: 'L1',
@@ -36,19 +34,13 @@ void main() {
         )))),
       ));
       final slider = find.byType(Slider);
-      expect(tester.widget<Slider>(slider).min, gain ? -12 : 0);
-      expect(tester.widget<Slider>(slider).max, gain ? 12 : 1);
+      expect(tester.widget<Slider>(slider).min, 0);
+      expect(tester.widget<Slider>(slider).max, 1);
       await tester.drag(slider, const Offset(70, 0));
       await tester.pumpAndSettle();
       expect(commits, 1);
-      if (gain) {
-        expect(settings.gainDb, greaterThan(0));
-        expect(settings.distortion, 0.2);
-      } else {
-        expect(settings.distortion, greaterThan(0.2));
-        expect(settings.gainDb, 0);
-      }
+      expect(settings.distortion, greaterThan(0.2));
+      expect(settings.gainDb, 6);
       expect(tester.takeException(), isNull);
     });
-  }
 }

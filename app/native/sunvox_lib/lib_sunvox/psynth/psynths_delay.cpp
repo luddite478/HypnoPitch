@@ -291,7 +291,10 @@ PS_RETTYPE MODULE_HANDLER(
 	    psynth_register_ctl( mod_num, ps_get_string( STR_PS_FEEDBACK ), "", 0, 32768, 0, 0, &data->ctl_feedback, -1, 3, pnet );
 	    psynth_register_ctl( mod_num, ps_get_string( STR_PS_NEGATIVE_FEEDBACK ), ps_get_string( STR_PS_OFF_ON ), 0, 1, 0, 1, &data->ctl_negative_feedback, -1, 3, pnet );
 	    psynth_register_ctl( mod_num, ps_get_string( STR_PS_ALLPASS_FILTER ), ps_get_string( STR_PS_OFF_ON ), 0, 1, 0, 1, &data->ctl_allpass, -1, 3, pnet );
-	    data->buf_size = pnet->sampling_freq / 64;
+	    // HypnoPitch's live tempo delays use at most 2000 ms. Reserve their
+	    // full ring before audio starts so changing BPM/division cannot resize it
+	    // from PS_CMD_RENDER_REPLACE.
+	    data->buf_size = pnet->sampling_freq * 2;
 	    for( int i = 0; i < MODULE_OUTPUTS; i++ )
 	    {
 		data->buf[ i ] = (PS_STYPE*)smem_new( data->buf_size * sizeof( PS_STYPE ) );

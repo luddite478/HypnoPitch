@@ -23,10 +23,10 @@ class CommonHeaderWidget extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
-            color: AppColors.menuEntryBackground,
+            color: AppColors.of(context).menuEntryBackground,
             border: Border(
               bottom: BorderSide(
-                color: AppColors.menuBorder,
+                color: AppColors.of(context).menuBorder,
                 width: 1,
               ),
             ),
@@ -42,7 +42,7 @@ class CommonHeaderWidget extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.menuText,
+                        color: AppColors.of(context).menuText,
                         letterSpacing: 1.5,
                       ),
                     ),
@@ -53,7 +53,7 @@ class CommonHeaderWidget extends StatelessWidget {
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: AppColors.menuOnlineIndicator,
+                          color: AppColors.of(context).menuOnlineIndicator,
                           shape: BoxShape.circle,
                         ),
                       ),

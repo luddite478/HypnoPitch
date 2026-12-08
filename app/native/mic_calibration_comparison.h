@@ -9,9 +9,10 @@ struct MicCalibrationComparisonWindow {
     uint32_t begin48, frames48, begin44, frames44, input_offset44;
 };
 
+template<class Allocator>
 inline bool mic_calibration_export_comparison(NSString* directory,
-    const std::vector<float>& mic48, const std::vector<float>& subtraction48,
-    const std::vector<float>& vocal_input44, const std::vector<float>& vocals44,
+    const std::vector<float, Allocator>& mic48, const std::vector<float, Allocator>& subtraction48,
+    const std::vector<float, Allocator>& vocal_input44, const std::vector<float, Allocator>& vocals44,
     const MicCalibrationComparisonWindow& w, const MicCalibrationDiagnostics& d,
     float production_gain, uint32_t generation, bool (*cancelled)(uint32_t)) {
     NSFileManager* files = [NSFileManager defaultManager];

@@ -23,6 +23,17 @@ extern "C" {
 #define MIN_BPM 1
 #define MAX_BPM 300
 
+// Coherent, nonblocking transport view for microphone callbacks. Published as
+// one native atomic word; callbacks never borrow the UI-facing mutable prefix.
+typedef struct {
+    int bpm;
+    int current_section;
+    int current_step;
+    int is_playing;
+    int song_mode;
+} MicPlaybackState;
+MicPlaybackState playback_get_mic_state(void);
+
 // RAM preloading configuration
 #define PRELOAD_HEAD_SIZE_SEC 1.5f                     // Load 1.5s head (or full sample if shorter)
 #define PRELOAD_MIN_HEAD_FRAMES (SAMPLE_RATE / 4)      // Minimum 250ms (12000 frames @ 48kHz)
@@ -116,6 +127,7 @@ typedef struct {
 
     // Canonical storage
     int sections_loops_num_storage[MAX_SECTIONS];
+    DelaySettings master_delay;
 } PlaybackState;
 
 // Playback initialization and cleanup
@@ -128,6 +140,11 @@ void playback_cleanup(void);
 // Playback control
 __attribute__((visibility("default"))) __attribute__((used))
 int playback_start(int bpm, int start_step);
+
+// Restore hardware output after a mobile audio-session interruption, without
+// rewinding or starting the sequencer. Also checked by playback_start().
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_resume_audio_device(void);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_stop(void);
@@ -182,7 +199,7 @@ void playback_set_section_layer_eq_band(int section, int layer, int band, int db
 __attribute__((visibility("default"))) __attribute__((used))
 int playback_get_section_layer_eq_band_db(int section, int layer, int band);
 
-// Per-section, per-layer output volume (0.0..1.0), after layer EQ.
+// Per-section, per-layer output volume (0.0..2.0), after distortion.
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_set_section_layer_volume(int section, int layer, float volume01);
 
@@ -196,6 +213,15 @@ void playback_set_master_volume(float volume01);
 // Master bus reverb wet (0.0 .. 1.0)
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_set_master_reverb(float wet01);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_set_master_delay(int division, int feedback, int amount, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_get_master_delay(int field);
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_set_section_layer_delay(int section, int layer, int division, int feedback, int amount, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_get_section_layer_delay(int section, int layer, int field);
 
 // Master EQ: band 0..2, gain 0..512 (256 = unity)
 __attribute__((visibility("default"))) __attribute__((used))
@@ -231,6 +257,12 @@ const PlaybackState* playback_state_get_ptr(void);
 // Unified state API
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_apply_state(const PlaybackState* state);
+// Native undo commit: optional transport result from prepared section mapping.
+void playback_apply_prepared_state(const PlaybackState* state, int section, int step, int repeat);
+#ifdef __ANDROID__
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_set_builtin_mic_devices(int input, int output);
+#endif
 
 // Accessor to global node graph for auxiliary modules (e.g., preview)
 __attribute__((visibility("default"))) __attribute__((used))

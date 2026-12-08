@@ -11,7 +11,7 @@ class AppSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.menuPageBackground,
+      backgroundColor: AppColors.of(context).menuPageBackground,
       body: SafeArea(
         child: Column(
           children: [
@@ -20,10 +20,10 @@ class AppSettingsScreen extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
-                color: AppColors.menuEntryBackground,
+                color: AppColors.of(context).menuEntryBackground,
                 border: Border(
                   bottom: BorderSide(
-                    color: AppColors.menuBorder,
+                    color: AppColors.of(context).menuBorder,
                     width: 1,
                   ),
                 ),
@@ -36,7 +36,7 @@ class AppSettingsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.menuText,
+                      color: AppColors.of(context).menuText,
                       letterSpacing: 1.5,
                     ),
                   ),

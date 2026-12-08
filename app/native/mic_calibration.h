@@ -13,9 +13,10 @@ struct MicCalibrationDiagnostics {
 // Frozen acoustic template. Alignment and gain use ONLY digital playback, never
 // the singer's microphone signal. Template reads are confined to the quiet loop.
 // All coordinates are on the same 48 kHz timeline, including pre-roll/context.
-inline int mic_calibration_subtract(const std::vector<float>& mic,
-    const std::vector<float>& reference, uint32_t quiet_end, uint32_t period,
-    uint32_t voice_end, std::vector<float>& output, MicCalibrationDiagnostics& d,
+template<class Allocator>
+inline int mic_calibration_subtract(const std::vector<float, Allocator>& mic,
+    const std::vector<float, Allocator>& reference, uint32_t quiet_end, uint32_t period,
+    uint32_t voice_end, std::vector<float, Allocator>& output, MicCalibrationDiagnostics& d,
     uint32_t generation, bool (*cancelled)(uint32_t)) {
     d = {};
     if (mic.size() != reference.size() || period < 2400 || quiet_end < period ||

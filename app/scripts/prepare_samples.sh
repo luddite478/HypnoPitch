@@ -37,8 +37,8 @@ trap cleanup EXIT
 yq eval '.flutter.assets = []' -i pubspec.yaml
 
 while IFS= read -r asset_dir; do
-  if [[ -n "$asset_dir" && "$asset_dir" != "$SAMPLES_DIR/" ]]; then
-    normalized_path=$(echo "$asset_dir" | sed 's|//|/|g')
+  if [[ -n "$asset_dir" ]]; then
+    normalized_path=$(echo "${asset_dir%/}" | sed 's|//|/|g')
     yq eval ".flutter.assets += [\"$normalized_path/\"]" -i pubspec.yaml
   fi
 done < "$TEMP_ASSETS"

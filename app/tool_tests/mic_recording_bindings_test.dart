@@ -7,8 +7,8 @@ import 'package:hypnopitch/ffi/table_bindings.dart';
 
 void main() {
   test('FFI prefix and cell stride match the native arm64 layout', () {
-    expect(ffi.sizeOf<NativeMicRecordingState>(), 80);
-    expect(ffi.sizeOf<Cell>(), 24);
+    expect(ffi.sizeOf<NativeMicRecordingState>(), 96);
+    expect(ffi.sizeOf<Cell>(), 36);
   });
 
   test('seqlock reads the coherent state and copies borrowed string views', () {
@@ -24,7 +24,10 @@ void main() {
       ..version = 2
       ..phase = 4
       ..model = 9
+      ..loopMode = 1
       ..takeSection = 2
+      ..takeStartStep = 37
+      ..recordingColumn = 5
       ..generation = 7
       ..seconds = 8
       ..availableModels = (1 << 2) | (1 << 9)
@@ -33,7 +36,10 @@ void main() {
     final snapshot = MicRecordingSnapshot.read(pointer)!;
     expect(snapshot.phase, 4);
     expect(snapshot.model, 9);
+    expect(snapshot.loopMode, 1);
     expect(snapshot.takeSection, 2);
+    expect(snapshot.takeStartStep, 37);
+    expect(snapshot.recordingColumn, 5);
     expect(snapshot.generation, 7);
     expect(snapshot.availableModels, 516);
     expect(snapshot.takePath, '/local/Mic_section_3.wav');

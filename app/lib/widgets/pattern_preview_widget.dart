@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../ffi/table_bindings.dart';
 import '../utils/app_colors.dart';
+import 'pattern_recording_preview.dart';
 
 class PatternPreviewWidget extends StatelessWidget {
   final dynamic project; // Can be Pattern or any object with an 'id' field
@@ -79,7 +80,7 @@ class PatternPreviewWidget extends StatelessWidget {
           // Wrap in LayoutBuilder to get available height for responsive row calculation
           return LayoutBuilder(
             builder: (context, constraints) {
-              return _buildPatternPreviewFromSnapshot(snapshot.data!, constraints.maxHeight);
+              return _buildPatternPreviewFromSnapshot(context, snapshot.data!, constraints.maxHeight);
             },
           );
         }
@@ -88,7 +89,7 @@ class PatternPreviewWidget extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Container(
             decoration: BoxDecoration(
-              color: AppColors.sequencerCellEmpty.withOpacity(0.3),
+              color: AppColors.of(context).sequencerCellEmpty.withOpacity(0.3),
             ),
             child: Center(
               child: SizedBox(
@@ -97,7 +98,7 @@ class PatternPreviewWidget extends StatelessWidget {
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.menuLightText.withOpacity(0.5),
+                    AppColors.of(context).menuLightText.withOpacity(0.5),
                   ),
                 ),
               ),
@@ -108,12 +109,12 @@ class PatternPreviewWidget extends StatelessWidget {
         // Error or no data (fallback)
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.sequencerCellEmpty.withOpacity(0.3),
+            color: AppColors.of(context).sequencerCellEmpty.withOpacity(0.3),
           ),
           child: Center(
             child: Icon(
               Icons.error_outline,
-              color: AppColors.menuLightText.withOpacity(0.5),
+              color: AppColors.of(context).menuLightText.withOpacity(0.5),
               size: 16,
             ),
           ),
@@ -122,7 +123,7 @@ class PatternPreviewWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildPatternPreviewFromSnapshot(Map<String, dynamic> snapshotData, double availableHeight) {
+  Widget _buildPatternPreviewFromSnapshot(BuildContext context, Map<String, dynamic> snapshotData, double availableHeight) {
     debugPrint('📸 [PREVIEW] Building pattern preview, snapshot has ${snapshotData.length} keys');
     debugPrint('📸 [PREVIEW] Snapshot keys: ${snapshotData.keys.toList()}');
     
@@ -131,14 +132,14 @@ class PatternPreviewWidget extends StatelessWidget {
     
     if (source == null) {
       return Container(
-        decoration: const BoxDecoration(
-          color: AppColors.sequencerCellEmpty,
+        decoration: BoxDecoration(
+          color: AppColors.of(context).sequencerCellEmpty,
         ),
         child: Center(
           child: Text(
             'No source',
             style: TextStyle(
-              color: AppColors.menuLightText,
+              color: AppColors.of(context).menuLightText,
               fontSize: 8,
             ),
           ),
@@ -149,14 +150,14 @@ class PatternPreviewWidget extends StatelessWidget {
     final table = source['table'] as Map<String, dynamic>?;
     if (table == null) {
       return Container(
-        decoration: const BoxDecoration(
-          color: AppColors.sequencerCellEmpty,
+        decoration: BoxDecoration(
+          color: AppColors.of(context).sequencerCellEmpty,
         ),
         child: Center(
           child: Text(
             'No table',
             style: TextStyle(
-              color: AppColors.menuLightText,
+              color: AppColors.of(context).menuLightText,
               fontSize: 8,
             ),
           ),
@@ -170,14 +171,14 @@ class PatternPreviewWidget extends StatelessWidget {
     
     if (sections.isEmpty || tableCells.isEmpty) {
       return Container(
-        decoration: const BoxDecoration(
-          color: AppColors.sequencerCellEmpty,
+        decoration: BoxDecoration(
+          color: AppColors.of(context).sequencerCellEmpty,
         ),
         child: Center(
           child: Text(
             'No data',
             style: TextStyle(
-              color: AppColors.menuLightText,
+              color: AppColors.of(context).menuLightText,
               fontSize: 8,
             ),
           ),
@@ -217,6 +218,8 @@ class PatternPreviewWidget extends StatelessWidget {
     }
     
     final sampleBankColors = getSampleBankColors(snapshotData);
+    final samples = (source['sample_bank'] as Map<String, dynamic>?)?['samples']
+        as List<dynamic>? ?? const [];
     
     // Use configurable max rows (see maxPatternRows constant above)
     // This allows easy experimentation with row count
@@ -300,7 +303,7 @@ class PatternPreviewWidget extends StatelessWidget {
                                 '${layer['index'] + 1}',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  color: AppColors.menuLightText.withOpacity(0.6),
+                                  color: AppColors.of(context).menuLightText.withOpacity(0.6),
                                   fontSize: patternLayerHeaderFontSize,
                                   fontWeight: FontWeight.w500,
                                   height: 1.0, // Tight line height for better alignment
@@ -334,16 +337,25 @@ class PatternPreviewWidget extends StatelessWidget {
                                 final isPreviousLayerBoundary = col > 0 && layerBoundaries.contains(col - 1);
                                 
                                 final absoluteStep = startStep + row;
-                                Color cellColor = patternEmptyCellColor;
+                                final colors = AppColors.of(context);
+                                Color cellColor = colors.isScore
+                                    ? colors.sequencerCellEmpty : patternEmptyCellColor;
                                 
+                                CellCommand? command;
                                 if (absoluteStep < tableCells.length) {
                                   final rowCells = tableCells[absoluteStep] as List<dynamic>?;
                                   if (rowCells != null && col < rowCells.length) {
                                     final cellData = rowCells[col] as Map<String, dynamic>?;
                                     if (cellData != null) {
+                                      command = CellCommand.fromSnapshot(cellData['type']);
+                                      if (command != null) cellColor = colors.sequencerSurfaceRaised;
                                       final sampleSlot = cellData['sample_slot'] as int? ?? -1;
                                       if (sampleSlot >= 0 && sampleSlot < sampleBankColors.length) {
-                                        cellColor = sampleBankColors[sampleSlot];
+                                        final recording = sampleSlot < samples.length &&
+                                            samples[sampleSlot] is Map<String, dynamic> &&
+                                            samples[sampleSlot]['loaded'] != false &&
+                                            isPreviewRecording(samples[sampleSlot] as Map<String, dynamic>);
+                                        if (!recording) cellColor = colors.eventFill(sampleBankColors[sampleSlot]);
                                       }
                                     }
                                   }
@@ -356,6 +368,17 @@ class PatternPreviewWidget extends StatelessWidget {
                                       top: patternCellMargin,
                                       bottom: patternCellMargin,
                                       right: isLayerBoundary ? 0 : patternCellMargin,
+                                    ),
+                                    child: command == null ? null : FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(command.symbol,
+                                        semanticsLabel: command.label,
+                                        style: TextStyle(
+                                          color: colors.sequencerText,
+                                          fontFamily: colors.monoFamily,
+                                          fontSize: 9,
+                                        ),
+                                      ),
                                     ),
                                     decoration: BoxDecoration(
                                       color: cellColor,
@@ -377,6 +400,19 @@ class PatternPreviewWidget extends StatelessWidget {
                         }),
                       ),
                   
+                  // Recording strips share the grid geometry and existing fades.
+                  Positioned.fill(
+                    child: PatternRecordingPreview(
+                      source: source,
+                      startStep: startStep,
+                      sectionSteps: numSteps,
+                      rows: rowsToShow,
+                      columns: columnsToShow,
+                      colors: sampleBankColors,
+                      layerBoundaries: layerBoundaries,
+                    ),
+                  ),
+
                   // Horizontal fade overlay - fill entire grid area
                   if (enablePatternFadeGradient && needsHorizontalFade)
                     Positioned.fill(
