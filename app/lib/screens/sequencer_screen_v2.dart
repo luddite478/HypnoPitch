@@ -16,6 +16,7 @@ import '../widgets/pattern_recordings_overlay.dart';
 import '../widgets/sequencer_bottom_sheet.dart';
 import '../state/patterns_state.dart';
 import '../state/audio_player_state.dart';
+import '../ffi/offline_render_bindings.dart';
 import '../utils/app_colors.dart';
 import '../utils/log.dart';
 // Sequencer state imports
@@ -232,6 +233,14 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _lifecycleSuspension = Future<void>.value();
+  Completer<void>? _offlineRenderDone;
+
+  Future<void> _cancelOfflineRender() async {
+    final active = _offlineRenderDone;
+    if (active == null) return;
+    OfflineRenderBindings.cancel();
+    await active.future;
+  }
 
   Future<void> _recoverForegroundAudio() async {
     try {
@@ -251,6 +260,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
   }
 
   Future<void> _suspendNativeOperations() async {
+    await _cancelOfflineRender();
     await TableState.waitForPendingResize(cancel: true);
     await UndoRedoState.cancelPendingAndWait();
     await _micRecording?.suspend();
@@ -985,8 +995,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     _undoRedoState.removeListener(_onUndoRedoChanged);
     final mic = _micRecording;
     final previousRelease = _pendingNativeRelease;
+    final renderRelease = _cancelOfflineRender();
     _pendingNativeRelease = () async {
       await previousRelease;
+      await renderRelease;
       await TableState.waitForPendingResize(cancel: true);
       await UndoRedoState.cancelPendingAndWait();
       mic?.dispose();
@@ -1831,6 +1843,176 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     }
   }
 
+  Future<void> _renderAudioFromNavMenu() async {
+    if (_offlineRenderDone != null || !_bootstrapComplete) return;
+    if (_playbackState.isPlaying ||
+        _recordingState.isRecording ||
+        _micRecording?.busy == true ||
+        _micRecording?.armed == true ||
+        _undoRedoState.busy ||
+        TableState.resizeBusyNotifier.value) {
+      _showSequencerSnackBar(
+          'Wait for editing to finish and stop playback or recording first.');
+      return;
+    }
+
+    final player = context.read<AudioPlayerState>();
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final done = Completer<void>();
+    final stopwatch = Stopwatch();
+    var cancelling = false;
+    final progress = Stream<int>.periodic(
+      const Duration(milliseconds: 100),
+      (_) => OfflineRenderBindings.progress(),
+    );
+    final route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => PopScope(
+        canPop: false,
+        child: StreamBuilder<int>(
+          stream: progress,
+          builder: (context, snapshot) {
+            final percent = snapshot.data ?? 0;
+            return AlertDialog(
+              title: Text(cancelling ? 'Cancelling…' : 'Rendering audio…'),
+              content: LinearProgressIndicator(
+                value: percent == 0 || percent == 99 ? null : percent / 100,
+                semanticsLabel: 'Audio render progress',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: cancelling
+                      ? null
+                      : () {
+                          cancelling = true;
+                          OfflineRenderBindings.cancel();
+                        },
+                  child: const Text('Cancel'),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    final generation = OfflineRenderBindings.generation();
+    _offlineRenderDone = done;
+    unawaited(navigator.push(route));
+
+    Directory? directory;
+    try {
+      int frames;
+      var timerPaused = false;
+      final wavDirectory =
+          await Directory.systemTemp.createTemp('hypnopitch-render-');
+      directory = wavDirectory;
+      final pending = '${wavDirectory.path}/render.part';
+      final path = '${wavDirectory.path}/HypnoPitch.wav';
+      try {
+        await player.stop();
+        await _micRecording?.suspend();
+        await _saveQueue;
+        if (!mounted || cancelling) return;
+        _timerState.stop();
+        timerPaused = true;
+        stopwatch.start();
+        frames = await OfflineRenderBindings.render(pending, generation);
+        stopwatch.stop();
+      } finally {
+        if (!done.isCompleted) done.complete();
+        _offlineRenderDone = null;
+        if (timerPaused && mounted) {
+          _timerState.start();
+          unawaited(_recoverForegroundAudio());
+        }
+        if (route.isActive) navigator.removeRoute(route);
+      }
+
+      if (!mounted || cancelling || frames == -2) return;
+      if (frames <= 0) {
+        final message = switch (frames) {
+          -3 => 'Could not write the WAV file.',
+          -4 => 'This arrangement is too long for a WAV export.',
+          _ => 'Could not render the project. Check playback and try again.',
+        };
+        _showSequencerSnackBar(message);
+        return;
+      }
+      final output = File(pending);
+      if (await output.length() < 44 + frames * 4) {
+        if (mounted) _showSequencerSnackBar('The WAV file was incomplete.');
+        return;
+      }
+      await output.rename(path);
+      if (!mounted ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final seconds = (frames / 48000).toStringAsFixed(2);
+      final elapsed = (stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(2);
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Audio rendered'),
+          content: Text('$seconds s of audio rendered in $elapsed s.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+            Consumer<AudioPlayerState>(
+              builder: (context, audio, _) => TextButton(
+                onPressed: audio.isLoadingItem(path)
+                    ? null
+                    : () => unawaited(
+                        audio.playFromPath(itemId: path, localPath: path),
+                      ),
+                child: Text(audio.isPlayingItem(path) ? 'Pause' : 'Play'),
+              ),
+            ),
+            Builder(
+              builder: (buttonContext) => TextButton(
+                onPressed: () async {
+                  final box = buttonContext.findRenderObject() as RenderBox;
+                  try {
+                    await Share.shareXFiles(
+                      [XFile(path, mimeType: 'audio/wav')],
+                      sharePositionOrigin:
+                          box.localToGlobal(Offset.zero) & box.size,
+                    );
+                  } catch (error) {
+                    if (mounted) {
+                      _showSequencerSnackBar('Could not share audio: $error');
+                    }
+                  }
+                },
+                child: const Text('Share'),
+              ),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) _showSequencerSnackBar('Audio render failed: $error');
+    } finally {
+      if (!done.isCompleted) {
+        done.complete();
+        _offlineRenderDone = null;
+        if (route.isActive) navigator.removeRoute(route);
+      }
+      if (directory != null) {
+        if (player.currentlyPlayingItemId == '${directory.path}/HypnoPitch.wav') {
+          await player.stop();
+        }
+        await directory.delete(recursive: true).catchError((Object error) {
+          Log.e('Could not remove temporary render', 'SEQUENCER_V2', error);
+          return directory!;
+        });
+      }
+    }
+  }
+
   Widget _buildSequencerNavDrawer() {
     final takesTitleStyle = TextStyle(
       color: AppColors.of(context).sequencerText,
@@ -1913,6 +2095,25 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 onTap: () {
                                   HapticFeedback.lightImpact();
                                   _exportSnapshotFromNavMenu(drawerContext);
+                                },
+                              ),
+                              ListTile(
+                                leading: Icon(
+                                  Icons.audiotrack,
+                                  color: AppColors.of(context).sequencerAccent,
+                                ),
+                                title: Text(
+                                  'Render Audio (Experimental)',
+                                  style: takesTitleStyle,
+                                ),
+                                onTap: () {
+                                  Navigator.of(drawerContext).pop();
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted) {
+                                      unawaited(_renderAudioFromNavMenu());
+                                    }
+                                  });
                                 },
                               ),
                               ListTile(

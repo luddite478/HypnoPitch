@@ -146,6 +146,18 @@ int playback_start(int bpm, int start_step);
 __attribute__((visibility("default"))) __attribute__((used))
 int playback_resume_audio_device(void);
 
+// The caller suspends editor operations and waits for this worker to return.
+// Success returns the number of stereo frames written. Negative values are errors.
+__attribute__((visibility("default"))) __attribute__((used))
+int64_t playback_render_wav(const char* path, uint32_t generation);
+__attribute__((visibility("default"))) __attribute__((used))
+uint32_t playback_render_generation(void);
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_cancel_render(void);
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_render_progress(void);
+
+
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_stop(void);
 

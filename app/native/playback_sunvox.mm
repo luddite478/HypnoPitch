@@ -75,6 +75,9 @@ static int g_enhanced_playback_logging = 0;
 // Audio device for output
 static ma_device g_audio_device;
 static int g_audio_device_initialized = 0;
+static std::atomic<bool> g_offline_rendering{false};
+static std::atomic<uint32_t> g_render_generation{0};
+static std::atomic<int> g_render_progress{0};
 #ifdef __APPLE__
 static std::atomic<bool> g_mic_owns_renderer{false};
 #endif
@@ -192,7 +195,7 @@ static void builtin_route_notification(const ma_device_notification* notificatio
 }
 
 int playback_set_mic_duplex(int enabled) {
-    if (!g_initialized || recording_is_active()) return -1;
+    if (!g_initialized || g_offline_rendering || recording_is_active()) return -1;
     if (g_mic_duplex == enabled && g_audio_device_initialized) return 0;
     const uint64_t devices = g_builtin_devices.load(std::memory_order_acquire);
     const int builtin_input = (int)(devices >> 32), builtin_output = (int)(uint32_t)devices;
@@ -248,7 +251,7 @@ int playback_set_mic_duplex(int enabled) {
 #ifdef __APPLE__
 static void stop_fade_cancel_and_restore_unity(void);
 int playback_suspend_device_for_mic(void) {
-    if (!g_initialized || recording_is_active()) return -1;
+    if (!g_initialized || g_offline_rendering || recording_is_active()) return -1;
     stop_fade_cancel_and_restore_unity();
     // Handoff only the hardware renderer. A live MIC selection keeps the
     // SunVox transport and voices at their current position.
@@ -279,6 +282,7 @@ void playback_render_voice(float* output, int frames) {
 // Recover an interrupted hardware renderer without changing transport state.
 int playback_resume_audio_device(void) {
     NativeStateLock state_lock(native_state_mutex());
+    if (g_offline_rendering) return -1;
     if (!g_initialized || !g_audio_device_initialized) return -1;
 #ifdef __APPLE__
     // AVAudioEngine is the sole renderer while MIC owns the output. Starting
@@ -407,6 +411,7 @@ static void request_stop_with_fade(void) {
 
 // Initialize playback system
 int playback_init(void) {
+    if (g_offline_rendering) return -1;
     if (g_initialized) {
         prnt_debug("🔄 [PLAYBACK] Re-initializing: running cleanup first");
         playback_cleanup();
@@ -562,7 +567,7 @@ int playback_init(void) {
 
 // Cleanup playback system
 void playback_cleanup(void) {
-    if (!g_initialized) return;
+    if (g_offline_rendering || !g_initialized) return;
 #if defined(__APPLE__) || defined(__ANDROID__)
     mic_recording_shutdown();
 #endif
@@ -670,6 +675,7 @@ int playback_start(int bpm, int start_step) {
 // Stop sequencer playback
 void playback_stop(void) {
     NativeStateLock state_lock(native_state_mutex());
+    if (g_offline_rendering) return;
 #if defined(__APPLE__) || defined(__ANDROID__)
     mic_recording_stop();
 #endif
@@ -689,6 +695,138 @@ void playback_stop(void) {
     state_write_begin();
     state_update_prefix();
     state_write_end();
+}
+
+uint32_t playback_render_generation(void) {
+    g_render_progress = 0;
+    return g_render_generation.load();
+}
+
+void playback_cancel_render(void) {
+    ++g_render_generation;
+}
+
+int playback_render_progress(void) {
+    return g_render_progress.load();
+}
+
+namespace {
+constexpr int kRenderRate = 48000;
+constexpr int kRenderBlock = 1024;
+
+// The device is drained before use. Consume queued transport and DSP-clean
+// commands without sending the old project's tails to the output file.
+void reset_offline_transport() {
+    sv_lock_slot(SUNVOX_SLOT);
+    sv_stop_async(SUNVOX_SLOT);
+    sv_send_event(SUNVOX_SLOT, 0, NOTECMD_CLEAN_SYNTHS, 0, 0, 0, 0);
+    sv_unlock_slot(SUNVOX_SLOT);
+    float discarded[2]{};
+    sv_audio_callback(discarded, 1, 0, sv_get_ticks());
+}
+
+struct OfflineTransport {
+    bool owns_engine = false;
+    bool restore_transport = false;
+    ~OfflineTransport() {
+        if (!owns_engine) return;
+        NativeStateLock control(native_state_mutex());
+        if (restore_transport) {
+            reset_offline_transport();
+            const int selected = g_playback_state.current_section;
+            sunvox_wrapper_set_playback_mode(g_playback_state.song_mode, selected, 0);
+            sunvox_wrapper_seek_section(selected, 0);
+        }
+        // The foreground UI resumes hardware only after this handoff.
+        g_offline_rendering = false;
+    }
+};
+}  // namespace
+
+int64_t playback_render_wav(const char* path, uint32_t generation) {
+    OfflineTransport transport;
+    int64_t estimated_frames = 0;
+    {
+        NativeStateLock control(native_state_mutex());
+        if (generation != g_render_generation) return -2;
+        if (!g_initialized || !g_audio_device_initialized || g_offline_rendering ||
+            g_mic_duplex || g_sequencer_playing || recording_is_active()) return -1;
+#ifdef __APPLE__
+        if (g_mic_owns_renderer) return -1;
+#endif
+        const int sections = table_get_sections_count();
+        if (sections <= 0 || g_playback_state.bpm <= 0) return -1;
+        int64_t steps = 0;
+        for (int section = 0; section < sections; ++section) {
+            const int repeats = g_playback_state.sections_loops_num_storage[section];
+            if (repeats < 1) return -1;
+            steps += int64_t(table_get_section_step_count(section)) * repeats;
+        }
+        estimated_frames = steps * kRenderRate * 15 / g_playback_state.bpm;
+        // PCM16 stereo uses four bytes per frame. Bound the classic WAV size,
+        // including the render clock tolerance and the largest possible tail.
+        if (estimated_frames <= 0 ||
+            (estimated_frames + 12 * kRenderRate) * 4 + 4096 > UINT32_MAX) return -4;
+        stop_fade_cancel_and_restore_unity();
+        g_offline_rendering = true;
+        transport.owns_engine = true;
+    }
+    // Stopping a device can join its callback. Do that outside native ownership.
+    if (ma_device_is_started(&g_audio_device) &&
+        ma_device_stop(&g_audio_device) != MA_SUCCESS) return -1;
+
+    ma_encoder encoder{};
+    const auto config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_s16, 2, kRenderRate);
+    if (ma_encoder_init_file(path, &config, &encoder) != MA_SUCCESS) return -3;
+
+    int64_t result = -1;
+    bool started;
+    {
+        NativeStateLock control(native_state_mutex());
+        transport.restore_transport = true;
+        reset_offline_transport();
+        sunvox_wrapper_set_playback_mode(1, 0, 0);
+        started = sunvox_wrapper_seek_section(0, 1) == 0;
+    }
+
+    int64_t frames = 0;
+    int64_t tail = 0;
+    int quiet = 0;
+    bool ended = false;
+    const uint32_t epoch = sv_get_ticks();
+    const uint64_t ticks_per_second = sv_get_ticks_per_second();
+    float pcm[kRenderBlock * 2];
+    int16_t wav[kRenderBlock * 2];
+    while (started) {
+        if (generation != g_render_generation) { result = -2; break; }
+        const uint32_t timestamp = epoch + frames * ticks_per_second / kRenderRate;
+        const int rendered = sv_audio_callback(pcm, kRenderBlock, 0, timestamp);
+        if (rendered < 0) break;
+        ma_pcm_f32_to_s16(wav, pcm, kRenderBlock * 2, ma_dither_mode_none);
+        ma_uint64 written = 0;
+        if (ma_encoder_write_pcm_frames(&encoder, wav, kRenderBlock, &written) != MA_SUCCESS ||
+            written != kRenderBlock) { result = -3; break; }
+        frames += kRenderBlock;
+        if (ended) {
+            tail += kRenderBlock;
+            // App delay buses have at most two seconds between echoes.
+            const bool silent = std::all_of(pcm, pcm + kRenderBlock * 2,
+                [](float sample) { return std::abs(sample) < .0001f; });
+            quiet = silent ? quiet + kRenderBlock : 0;
+            if (quiet > 2 * kRenderRate || tail >= 10 * kRenderRate) {
+                result = frames;
+                break;
+            }
+        } else if (sv_end_of_song(SUNVOX_SLOT) == 1) {
+            if (frames + 2 * kRenderRate < estimated_frames) break;
+            ended = true;
+        } else if (frames > estimated_frames + 2 * kRenderRate) {
+            break;
+        }
+        g_render_progress = int(std::min<int64_t>(99, frames * 100 / estimated_frames));
+    }
+    ma_encoder_uninit(&encoder);
+    return generation == g_render_generation ? result : -2;
 }
 
 // Set BPM
@@ -1181,6 +1319,7 @@ void playback_set_enhanced_logging(int enabled) {
 // Polling owns one short control update per tick; sleeps never hold state access.
 static void poll_playback_once(void) {
     NativeStateLock state_lock(native_state_mutex());
+    if (g_offline_rendering) return;
     if (!g_initialized || !sunvox_wrapper_is_initialized() || !g_sequencer_playing) return;
     if (sunvox_wrapper_section_seek_pending()) return;
     NativeAudioEditLock render;
