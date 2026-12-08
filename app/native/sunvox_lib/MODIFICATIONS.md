@@ -12,6 +12,15 @@ capture and processing-model changes belong in the application documentation.
 Older dated sections describe their own implementation stage, not guarantees
 about every later modification.
 
+## First row of a pending transport start or seek
+
+`lib_sunvox/sunvox_engine_audio_callback.cpp` now processes the pending host
+position at the current render offset before advancing the chunk. The previous
+chunk length came from the old tick clock and delayed the first row by a
+buffer-dependent amount. The existing render exclusion and event ordering are
+unchanged. Rebuild the linked iOS and Android SunVox libraries. The device-free
+regression checks a cold start at 257 and 1024 frames.
+
 ## Tracker cell release commands (December 8, 2026)
 
 - The optional `hypnopitch_cell_should_trigger` hook accepts two additional

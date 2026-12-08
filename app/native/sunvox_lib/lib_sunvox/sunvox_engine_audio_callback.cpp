@@ -2440,6 +2440,9 @@ static bool sunvox_render_piece_of_sound_level2(
             s->tick_counter = PSYNTH_TICK_SIZE( s->net->sampling_freq, s->bpm );
             s->speed_counter = s->speed - 1;
             s->jump_request = false;
+            // The chunk size was computed from the previous tick clock.
+            // Evaluate the destination row at ptr before advancing time.
+            size = 0;
         }
 	if( s->psynth_events )
 	{

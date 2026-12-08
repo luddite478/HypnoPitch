@@ -474,6 +474,21 @@ static void cell_commands(const char* first, const char* second) {
     puts("Cell commands: timing, one-step fade, shared sampler isolation, retrigger and supertrack handoff");
 }
 
+static void first_row_on_start(const char* first, const char* second) {
+    for (int block : {257, 1024}) {
+        Song song(first, second, false, true, false, true);
+        assert(sv_lock_slot(0) == 0);
+        assert(sv_stop_async(0) == 0);
+        assert(sv_unlock_slot(0) == 0);
+        song.render(512, 512);
+        assert(sv_end_of_song(0) == 1);
+        assert(sunvox_wrapper_seek_section(0, 1) == 0);
+        song.render(block, block);
+        assert(sunvox_wrapper_cell_source_frame(0, 0) == block);
+    }
+    puts("Pending start renders the first row at frame zero at both block sizes");
+}
+
 int main(int argc, char** argv) {
     char directory[] = "/tmp/hp-section-stress.XXXXXX";
     assert(mkdtemp(directory));
@@ -482,7 +497,10 @@ int main(int argc, char** argv) {
     wav(first.c_str(), 192000, 440); wav(second.c_str(), 192000, 660);
     const std::string which = argc > 1 ? argv[1] : "all";
     if (which == "all" || which == "state") poller_after_seek(first.c_str(), second.c_str());
-    if (which == "all" || which == "startup") startup_burst(first.c_str(), second.c_str());
+    if (which == "all" || which == "startup") {
+        first_row_on_start(first.c_str(), second.c_str());
+        startup_burst(first.c_str(), second.c_str());
+    }
     if (which == "all" || which == "song")
         for (uint32_t seed : {1u, 0x12345678u}) random_bursts(first.c_str(), second.c_str(), true, seed);
     if (which == "all" || which == "loop")
