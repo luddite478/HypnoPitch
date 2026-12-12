@@ -158,6 +158,51 @@ static void stopped_and_end_seeks(const char* first, const char* second) {
     puts("Song end request resumes its target; 1000 stopped selections stay stopped and silent");
 }
 
+static void stopped_cell_preview(const char* first, const char* second) {
+    Song song(first, second, false, true, false, true);
+    assert(sv_lock_slot(0) == 0);
+    g_master_final_amp = sv_new_module(0, "Amplifier", "MasterFinalOut", 0, 0, 0);
+    assert(g_master_final_amp > 0 && sv_connect_module(0, g_master_final_amp, 0) == 0);
+    for (int sampler : song.modules) {
+        assert(sv_disconnect_module(0, sampler, 0) == 0);
+        assert(sv_connect_module(0, sampler, g_master_final_amp) == 0);
+    }
+    assert(sv_unlock_slot(0) == 0);
+    assert(song.render(4800, 257) > 1);
+
+    playback_stop();
+    assert(sunvox_preview_cell(0, 0, 1.f, 1.f, .5f) == 0);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (playback_stop_fade_is_active()) {
+        assert(std::chrono::steady_clock::now() < deadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    poll_playback_once(); // Stop is still queued until the renderer runs.
+    assert(song.render(4800, 257) < 1e-8);
+    poll_playback_once();
+    assert(song.render(4800, 257) > 1);
+    assert(!g_sequencer_playing && g_current_step == -1 && sv_end_of_song(0) == 1);
+
+    sunvox_preview_stop();
+    assert(song.render(4800, 257) < 1e-8);
+    assert(sunvox_preview_cell(0, 0, 1.f, .5f, .5f) == 0);
+    assert(song.render(4800, 257) > .1 && sv_end_of_song(0) == 1);
+    sunvox_preview_stop();
+
+    table_set_section_fades(1, 0, 400, 0);
+    g_audio_device_initialized = 1;
+    assert(playback_start(120, 0) == 0);
+    song.render(200000, 257);
+    assert(sv_end_of_song(0) == 1);
+    for (int i = 0; i < 3; ++i) poll_playback_once();
+    assert(!g_sequencer_playing);
+    assert(sunvox_preview_cell(8, 0, 1.f, 1.f, .5f) == 0);
+    assert(song.render(4800, 257) > 1 && sv_end_of_song(0) == 1);
+    sunvox_preview_stop();
+    g_audio_device_initialized = 0;
+    puts("Cell audition works during the Stop fade, after Stop, and after a faded Song ending");
+}
+
 static void fade_cancellation(const char* first, const char* second) {
     Song song(first, second, false);
     song.render(480, 480);
@@ -519,7 +564,10 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "controls") controller_conversion(first.c_str(), second.c_str());
     if (which == "all" || which == "cell-commands") cell_commands(first.c_str(), second.c_str());
     if (which == "all" || which == "released") released_tails(first.c_str(), second.c_str());
-    if (which == "all" || which == "stopped") stopped_and_end_seeks(first.c_str(), second.c_str());
+    if (which == "all" || which == "stopped") {
+        stopped_and_end_seeks(first.c_str(), second.c_str());
+        stopped_cell_preview(first.c_str(), second.c_str());
+    }
     if (which == "all" || which == "fade") fade_cancellation(first.c_str(), second.c_str());
     if (which == "all" || which == "restart") stop_start_bursts(first.c_str(), second.c_str());
     unlink(first.c_str()); unlink(second.c_str()); rmdir(directory);

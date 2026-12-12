@@ -107,7 +107,7 @@ Future<void> _selectSampleForCurrentTarget(
               width: dialogWidth,
               decoration: BoxDecoration(
                 color: AppColors.of(context).sequencerSurfaceRaised,
-                borderRadius: BorderRadius.circular(1.0),
+                borderRadius: AppColors.of(context).panelRadius(1),
                 border: Border.all(
                   color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
@@ -753,7 +753,7 @@ class _FolderTile extends StatelessWidget {
     return Material(
       color: AppColors.of(context).sequencerSurfaceRaised,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: AppColors.of(context).padRadius(4),
         side: BorderSide(color: AppColors.of(context).sequencerBorder),
       ),
       child: InkWell(

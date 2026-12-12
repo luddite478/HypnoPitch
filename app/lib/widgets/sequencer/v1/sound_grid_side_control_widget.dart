@@ -15,12 +15,14 @@ enum SideControlSide { left, right }
 class SoundGridSideControlWidget extends StatelessWidget {
   final SideControlSide side;
   final VoidCallback? onOpenNavMenu;
+  final ValueChanged<Rect>? onTrackMenu;
   final VoidCallback? onSettings;
 
   const SoundGridSideControlWidget({
     super.key,
     this.side = SideControlSide.left,
     this.onOpenNavMenu,
+    this.onTrackMenu,
     this.onSettings,
   });
 
@@ -34,6 +36,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
     final undoRedo = context.watch<UndoRedoState>();
     final tableState = context.watch<TableState>();
     final openNavMenu = onOpenNavMenu;
+    final colors = AppColors.of(context);
     return Builder(
       builder: (context) {
         return LayoutBuilder(
@@ -67,7 +70,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.of(context).isScore ? AppColors.of(context).sequencerPageBackground : AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2), // Sharp corners
-                border: Border.all(
+                border: colors.usesSoftPads ? null : Border.all(
                   color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
@@ -86,9 +89,50 @@ class SoundGridSideControlWidget extends StatelessWidget {
                   // ── Left side: Expanded layout — no overflow possible ─────────
                   ? Column(
                       children: [
-                        // Nav: menu (opens Patterns / Takes drawer)
-                        Expanded(
-                          child: _buildSquareButton(context,
+                        if (colors.usesSoftPads && onTrackMenu != null)
+                          SizedBox(
+                            height: availableHeight.clamp(0.0, 44.0),
+                            child: Builder(
+                              builder: (buttonContext) => _railButton(
+                                buttonContext,
+                                key: const ValueKey('track-menu'),
+                                width: availableWidth,
+                                onPressed: () => _openTrackMenu(buttonContext),
+                                child: Center(
+                                  child: Semantics(
+                                    label: 'Export or reset',
+                                    button: true,
+                                    child: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: colors.sequencerSurfaceRaised,
+                                        borderRadius: colors.padRadius(),
+                                      ),
+                                      child: Icon(
+                                        Icons.more_horiz,
+                                        size: 17,
+                                        color: colors.sequencerText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else Expanded(
+                          child: onTrackMenu != null
+                              ? Builder(
+                                  builder: (buttonContext) => _railButton(
+                                    buttonContext,
+                                    key: const ValueKey('track-menu'),
+                                    width: buttonWidth,
+                                    backgroundColor: const Color(0xFF80454A),
+                                    onPressed: () => _openTrackMenu(buttonContext),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                )
+                              : _buildSquareButton(context,
                             key: appState.activeTutorialStep ==
                                         TutorialStep.sequencerBackToPatternHint
                                 ? appState.patternMenuButtonTutorialKey
@@ -138,7 +182,11 @@ class SoundGridSideControlWidget extends StatelessWidget {
                           size: buttonWidth,
                           icon: Icons.repeat,
                           color: playbackState.songModeNotifier.value == false ? Colors.white : AppColors.of(context).sequencerLightText,
-                          backgroundColor: playbackState.songModeNotifier.value == false ? AppColors.of(context).sequencerPrimaryButton : null,
+                          backgroundColor: playbackState.songModeNotifier.value == false
+                              ? (colors.usesSoftPads
+                                  ? colors.sequencerSelectedPad
+                                  : colors.sequencerPrimaryButton)
+                              : null,
                           onPressed: appState.canInteractWithTutorialTarget(
                             TutorialInteractionTarget.songModeButton,
                           )
@@ -271,6 +319,12 @@ class SoundGridSideControlWidget extends StatelessWidget {
     );
   }
 
+  void _openTrackMenu(BuildContext buttonContext) {
+    HapticFeedback.lightImpact();
+    final box = buttonContext.findRenderObject() as RenderBox;
+    onTrackMenu!(box.localToGlobal(Offset.zero) & box.size);
+  }
+
   Widget _buildSideControlButton(BuildContext context, {
     required double width,
     required double height,
@@ -374,7 +428,7 @@ Widget _railButton(
   bool animatePress = true,
 }) {
   final colors = AppColors.of(context);
-  final radius = BorderRadius.circular(2);
+  final radius = colors.padRadius();
   final enabled = onPressed != null;
   return Container(
     key: key,
@@ -388,7 +442,7 @@ Widget _railButton(
                   ? colors.sequencerSurfaceRaised
                   : colors.sequencerSurfacePressed),
       borderRadius: radius,
-      border: colors.isScore
+      border: colors.usesSoftPads ? null : colors.isScore
           ? Border(bottom: BorderSide(color: colors.sequencerBorder))
           : Border.all(color: colors.sequencerBorder, width: 0.5),
       boxShadow: colors.isScore
@@ -429,6 +483,7 @@ class _SectionControlButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final playbackState = context.watch<PlaybackState>();
+    final colors = AppColors.of(context);
 
     return _railButton(
       context,
@@ -438,9 +493,7 @@ class _SectionControlButton extends StatelessWidget {
         builder: (context, constraints) {
           final halfH = (constraints.maxHeight - 1) / 2;
           final topFontSize = (halfH * 0.52).clamp(10.0, 22.0);
-          final bottomFontInfinity =
-              (halfH * 0.5).clamp(10.0, 22.0);
-          final bottomFontSong =
+          final bottomFontSize =
               (halfH * 0.38).clamp(7.0, 16.0);
           final dividerColor =
               AppColors.of(context).sequencerBorder.withValues(alpha: 0.55);
@@ -461,7 +514,8 @@ class _SectionControlButton extends StatelessWidget {
                         style: TextStyle(
                           color: AppColors.of(context).sequencerLightText,
                           fontSize: topFontSize,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: colors.usesSoftPads ? FontWeight.w600 : FontWeight.w700,
+                          fontFamily: colors.usesSoftPads ? 'Space Grotesk' : null,
                           height: 1.0,
                         ),
                       ),
@@ -469,11 +523,12 @@ class _SectionControlButton extends StatelessWidget {
                   ),
                 ),
               ),
-              Container(
-                height: 1,
-                width: double.infinity,
-                color: dividerColor,
-              ),
+              if (!colors.usesSoftPads)
+                Container(
+                  height: 1,
+                  width: double.infinity,
+                  color: dividerColor,
+                ),
               Expanded(
                 child: Center(
                   child: FittedBox(
@@ -485,40 +540,23 @@ class _SectionControlButton extends StatelessWidget {
                         valueListenable:
                             playbackState.songModeNotifier,
                         builder: (context, isSongMode, __) {
-                          if (!isSongMode) {
-                            final color = Color.lerp(
-                              AppColors.of(context).menuErrorColor,
-                              AppColors.of(context).sequencerLightText,
-                              0.5,
-                            )!;
-                            return Text(
-                              '∞',
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.visible,
-                              style: TextStyle(
-                                color: color,
-                                fontSize: bottomFontInfinity,
-                                fontWeight: FontWeight.w600,
-                                height: 1.0,
-                              ),
-                            );
-                          }
                           return ValueListenableBuilder<int>(
-                            valueListenable: playbackState
-                                .currentSectionLoopNotifier,
+                            valueListenable: isSongMode
+                                ? playbackState.currentSectionLoopNotifier
+                                : playbackState.loopModePassNotifier,
                             builder:
                                 (context, currentLoopZeroBased, __) {
                               return ValueListenableBuilder<int>(
                                 valueListenable: playbackState
                                     .currentSectionLoopsNumNotifier,
                                 builder: (context, totalLoops, ___) {
-                                  final displayCurrent =
-                                      (currentLoopZeroBased + 1)
-                                          .clamp(1, totalLoops);
-                                  final label =
-                                      '$displayCurrent/$totalLoops';
-                                  final color = Color.lerp(
+                                  final total = totalLoops.clamp(1, PlaybackState.maxLoopsPerSection);
+                                  final displayCurrent = isSongMode
+                                      ? (currentLoopZeroBased + 1).clamp(1, total)
+                                      : currentLoopZeroBased % total + 1;
+                                  final label = '$displayCurrent/$total';
+                                  final color = colors.usesSoftPads
+                                      ? colors.sequencerLightText : Color.lerp(
                                     AppColors.of(context).menuErrorColor,
                                     AppColors.of(context).sequencerLightText,
                                     0.5,
@@ -530,7 +568,8 @@ class _SectionControlButton extends StatelessWidget {
                                     overflow: TextOverflow.visible,
                                     style: TextStyle(
                                       color: color,
-                                      fontSize: bottomFontSong,
+                                      fontSize: colors.usesSoftPads ? 11 : bottomFontSize,
+                                      fontFamily: colors.usesSoftPads ? colors.monoFamily : null,
                                       fontWeight: FontWeight.w600,
                                       height: 1.0,
                                       letterSpacing: 0.2,

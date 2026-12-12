@@ -77,7 +77,7 @@ class _DelayControlState extends State<DelayControl> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder),

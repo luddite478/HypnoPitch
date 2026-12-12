@@ -61,16 +61,16 @@ final classicTheme = ThemeData(
   extensions: const [AppAppearance.classic],
 );
 
-final charcoalScoreTheme = _buildScoreTheme();
+final charcoalScoreTheme = _buildScoreTheme(AppAppearance.score);
+final softPadScoreTheme = _buildScoreTheme(AppAppearance.softPadScore);
 
-ThemeData _buildScoreTheme() {
-  const appearance = AppAppearance.score;
+ThemeData _buildScoreTheme(AppAppearance appearance) {
   final scheme = ColorScheme.fromSeed(
     seedColor: const Color(0xFFC8C8C4),
     brightness: Brightness.dark,
   ).copyWith(
     primary: appearance.sequencerAccent,
-    onPrimary: appearance.sequencerActionIdleText,
+    onPrimary: appearance.sequencerOnAccent,
     primaryContainer: appearance.sequencerSurfaceRaised,
     onPrimaryContainer: appearance.sequencerText,
     secondary: appearance.sequencerLightText,
@@ -90,7 +90,7 @@ ThemeData _buildScoreTheme() {
     useMaterial3: true,
     fontFamily: 'Geist',
     scaffoldBackgroundColor: scheme.surface,
-    extensions: const [appearance],
+    extensions: [appearance],
     cardTheme: CardThemeData(
       color: scheme.surfaceContainer,
       elevation: 0,
@@ -104,6 +104,47 @@ ThemeData _buildScoreTheme() {
     ),
   );
   return theme.copyWith(
+    dialogTheme: appearance.usesSoftPads
+        ? DialogThemeData(
+            backgroundColor: scheme.surface,
+            surfaceTintColor: Colors.transparent,
+            shadowColor: Colors.black.withValues(alpha: .55),
+            elevation: 8,
+            shape: RoundedRectangleBorder(
+              borderRadius: appearance.panelRadius(),
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+            titleTextStyle: theme.textTheme.titleMedium?.copyWith(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+            contentTextStyle: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          )
+        : null,
+    filledButtonTheme: appearance.usesSoftPads
+        ? FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              backgroundColor: appearance.sequencerSelectedPad,
+              foregroundColor: scheme.onSurface,
+              disabledBackgroundColor: appearance.sequencerInactivePad,
+              disabledForegroundColor: scheme.onSurfaceVariant,
+              shape:
+                  RoundedRectangleBorder(borderRadius: appearance.padRadius()),
+            ),
+          )
+        : null,
+    textButtonTheme: appearance.usesSoftPads
+        ? TextButtonThemeData(
+            style: TextButton.styleFrom(
+              foregroundColor: scheme.onSurface,
+              shape:
+                  RoundedRectangleBorder(borderRadius: appearance.padRadius()),
+            ),
+          )
+        : null,
     textTheme: theme.textTheme.copyWith(
       headlineLarge:
           theme.textTheme.headlineLarge?.copyWith(fontFamily: 'Space Grotesk'),

@@ -135,24 +135,43 @@ class AppColors {
 /// The editor has visual roles beyond Material's color scheme.
 @immutable
 class AppAppearance extends ThemeExtension<AppAppearance> {
-  const AppAppearance._(this.isScore);
+  const AppAppearance._(this.isScore, {this.usesSoftPads = false});
 
   static const classic = AppAppearance._(false);
   static const score = AppAppearance._(true);
+  static const softPadScore = AppAppearance._(true, usesSoftPads: true);
   final bool isScore;
+  final bool usesSoftPads;
 
-  double get scoreRailWidth => 31;
-  double get scoreRailGap => 3;
-  double get scoreGutterWidth => 28;
+  double get scoreRailWidth => usesSoftPads ? 34 : 31;
+  double get scoreRailGap => usesSoftPads ? 0 : 3;
+  double get scoreGutterWidth => usesSoftPads ? 24 : 28;
   double get scoreGridSidePadding => 6;
   double get scoreColumnGap => 4;
   double get scoreRowHeight => 32;
   double get scoreRowGap => 8;
-  double get scoreEditHeight => 60;
-  double get scoreTransportHeight => 56;
+  double get scoreEditHeight => usesSoftPads ? 56 : 60;
+  double get scoreTransportHeight => usesSoftPads ? 52 : 56;
   double get scorePanelHeight => 104;
 
   Color get filledActionText => isScore ? sequencerActionIdleText : sequencerText;
+  Color get sequencerOnAccent =>
+      isScore ? const Color(0xFF1A1A18) : sequencerPageBackground;
+  Color get sequencerInactivePad => usesSoftPads
+      ? sequencerCellEmpty
+      : sequencerSurfaceRaised;
+  Color get sequencerSelectedPad => usesSoftPads
+      ? sequencerSurfaceRaised
+      : sequencerAccent;
+  Color get sequencerPadText =>
+      usesSoftPads ? sequencerLightText : sequencerText;
+  BorderRadius padRadius([double previous = 2]) =>
+      BorderRadius.circular(usesSoftPads ? 6 : previous);
+  BorderRadius panelRadius([double previous = 2]) =>
+      BorderRadius.circular(usesSoftPads ? 10 : previous);
+  BoxDecoration? get softParameterWell => usesSoftPads
+      ? BoxDecoration(color: sequencerInactivePad, borderRadius: padRadius())
+      : null;
 
   Color get scoreFooter => const Color(0xFF282828);
   Color get scoreFooterText => const Color(0xFFB8B8B4);
@@ -198,7 +217,7 @@ class AppAppearance extends ThemeExtension<AppAppearance> {
     final hsl = HSLColor.fromColor(identity);
     return hsl
         .withSaturation(hsl.saturation.clamp(0.08, 0.23))
-        .withLightness(0.35)
+        .withLightness(usesSoftPads ? 0.36 : 0.35)
         .toColor();
   }
 
@@ -206,8 +225,10 @@ class AppAppearance extends ThemeExtension<AppAppearance> {
       Color.alphaBlend(pigment.withValues(alpha: level), sequencerCellEmpty);
 
   @override
-  AppAppearance copyWith({bool? isScore}) =>
-      AppAppearance._(isScore ?? this.isScore);
+  AppAppearance copyWith({bool? isScore}) => AppAppearance._(
+        isScore ?? this.isScore,
+        usesSoftPads: (isScore ?? this.isScore) && usesSoftPads,
+      );
 
   @override
   AppAppearance lerp(covariant AppAppearance? other, double t) =>
@@ -215,10 +236,12 @@ class AppAppearance extends ThemeExtension<AppAppearance> {
 
   Color get sequencerPageBackground =>
       isScore ? const Color(0xFF222222) : AppColors.sequencerPageBackground;
-  Color get sequencerSurfaceBase =>
-      isScore ? const Color(0xFF282828) : AppColors.sequencerSurfaceBase;
+  Color get sequencerSurfaceBase => usesSoftPads
+      ? sequencerCellEmpty
+      : isScore ? const Color(0xFF282828) : AppColors.sequencerSurfaceBase;
   Color get sequencerSurfaceRaised =>
-      isScore ? const Color(0xFF2D2D2D) : AppColors.sequencerSurfaceRaised;
+      usesSoftPads ? const Color(0xFF2E2E2E)
+          : isScore ? const Color(0xFF2D2D2D) : AppColors.sequencerSurfaceRaised;
   Color get sequencerSurfacePressed =>
       isScore ? const Color(0xFF353535) : AppColors.sequencerSurfacePressed;
   Color get sequencerText =>
@@ -228,14 +251,18 @@ class AppAppearance extends ThemeExtension<AppAppearance> {
   Color get sequencerAccent =>
       isScore ? const Color(0xFFC8C8C4) : AppColors.sequencerAccent;
   Color get sequencerMicColumnTint => AppColors.sequencerMicColumnTint;
-  Color get sequencerControlGroup =>
-      isScore ? const Color(0xFF353535) : AppColors.sequencerControlGroup;
+  Color get sequencerControlGroup => usesSoftPads
+      ? sequencerCellEmpty
+      : isScore ? const Color(0xFF353535) : AppColors.sequencerControlGroup;
   Color get sequencerMajorControl =>
-      isScore ? const Color(0xFF2D2D2D) : AppColors.sequencerMajorControl;
+      usesSoftPads ? sequencerInactivePad
+          : isScore ? const Color(0xFF2D2D2D) : AppColors.sequencerMajorControl;
   Color get sequencerMajorControlText =>
-      isScore ? const Color(0xFFD6D6D2) : AppColors.sequencerMajorControlText;
+      usesSoftPads ? sequencerLightText
+          : isScore ? const Color(0xFFD6D6D2) : AppColors.sequencerMajorControlText;
   Color get sequencerMajorControlBorder =>
-      isScore ? const Color(0xFF353535) : AppColors.sequencerMajorControlBorder;
+      usesSoftPads ? Colors.transparent
+          : isScore ? const Color(0xFF353535) : AppColors.sequencerMajorControlBorder;
   Color get sequencerBorder =>
       isScore ? const Color(0xFF353535) : AppColors.sequencerBorder;
   Color get sequencerShadow =>
@@ -252,12 +279,14 @@ class AppAppearance extends ThemeExtension<AppAppearance> {
       isScore ? const Color(0xFF989894) : AppColors.sequencerSecondaryButtonAlt;
   Color get sequencerPrimaryButton =>
       isScore ? const Color(0xFFC8C8C4) : AppColors.sequencerPrimaryButton;
-  Color get sequencerActionIdle =>
-      isScore ? const Color(0xFFC8C8C4) : AppColors.sequencerActionIdle;
+  Color get sequencerActionIdle => usesSoftPads ? sequencerSelectedPad
+      : isScore ? const Color(0xFFC8C8C4) : AppColors.sequencerActionIdle;
   Color get sequencerActionIdleText =>
-      isScore ? const Color(0xFF1A1A18) : AppColors.sequencerActionIdleText;
+      usesSoftPads ? sequencerText
+          : isScore ? const Color(0xFF1A1A18) : AppColors.sequencerActionIdleText;
   Color get sequencerActionIdleBorder =>
-      isScore ? const Color(0xFF696965) : AppColors.sequencerActionIdleBorder;
+      usesSoftPads ? Colors.transparent
+          : isScore ? const Color(0xFF696965) : AppColors.sequencerActionIdleBorder;
   Color get sequencerRecordArmed =>
       isScore ? const Color(0xFF9A3434) : AppColors.sequencerRecordArmed;
   Color get sequencerRecordActive =>

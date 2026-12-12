@@ -362,13 +362,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MIC keeps VOL, PITCH and PAN in the controller row',
+  testWidgets('MIC keeps VOL, KEY and PAN in the controller row',
       (tester) async {
     await pumpPanel(tester);
     await tapHeader(tester, 'MIC');
     await tapHeader(tester, 'VOL');
     expect(find.byType(GenericSlider), findsOneWidget);
-    await tapHeader(tester, 'PITCH');
+    await tapHeader(tester, 'KEY');
     expect(find.byType(SemitoneWheelWidget), findsOneWidget);
     await tapHeader(tester, 'PAN');
     expect(find.byType(PanWheelWidget), findsOneWidget);
@@ -405,6 +405,13 @@ void main() {
     await tapHeader(tester, 'SETTINGS');
     expect(find.text('Echo canceling'), findsOneWidget);
     expect(find.text('Vocal separation'), findsOneWidget);
+    final selectedRow = tester.widget<Material>(
+      find.ancestor(
+        of: find.text('Echo canceling'),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect((selectedRow.shape as RoundedRectangleBorder).side, BorderSide.none);
     expect(find.text('No processing'), findsOneWidget);
     await tester.tap(find.byTooltip('About voice isolation'));
     await tester.pumpAndSettle();
@@ -581,14 +588,16 @@ void main() {
     playback.song = true;
     playback.notifyListeners();
     await tester.pump();
+    expect(find.text('Tap ↻ for Overwrite or Overdub'), findsOneWidget);
     expect(headerFill(tester, 'Sub-tracks'), AppColors.sequencerAccent);
-    await tester.tap(find.text('Overwrite'));
+    await tester.tap(find.text('Overdub'));
     expect(mic.loopMode, 0);
     playback.song = false;
     playback.notifyListeners();
     await tester.pump();
-    await tester.tap(find.text('Overwrite'));
-    expect(mic.loopMode, 0);
+    expect(find.text('Tap ↻ for Overwrite or Overdub'), findsNothing);
+    await tester.tap(find.text('Overdub'));
+    expect(mic.loopMode, 1);
     expect(tester.takeException(), isNull);
   });
 }

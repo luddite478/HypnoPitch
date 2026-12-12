@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../utils/app_colors.dart';
 import '../../../state/app_state.dart';
@@ -15,7 +16,7 @@ class SectionCreationOverlay extends StatelessWidget {
         return Container(
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfaceBase,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).panelRadius(),
             border: Border.all(
               color: AppColors.of(context).sequencerBorder,
               width: 1,
@@ -95,7 +96,10 @@ class SectionCreationOverlay extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     Widget child = GestureDetector(
-      onTap: onPressed,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onPressed();
+      },
       child: Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
@@ -103,7 +107,7 @@ class SectionCreationOverlay extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: AppColors.of(context).sequencerAccent,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: AppColors.of(context).padRadius(2),
         ),
         child: Center(
           child: Text(
@@ -129,7 +133,10 @@ class SectionCreationOverlay extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     return GestureDetector(
-      onTap: onPressed,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onPressed();
+      },
       child: Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
@@ -138,7 +145,7 @@ class SectionCreationOverlay extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: AppColors.of(context).sequencerSurfacePressed,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
             color: AppColors.of(context).sequencerBorder,
             width: 1,
@@ -155,4 +162,4 @@ class SectionCreationOverlay extends StatelessWidget {
       ),
     );
   }
-} 
+}

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../utils/app_colors.dart';import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../../utils/app_colors.dart';
 // Import colors from existing widget
 
@@ -101,6 +102,7 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
   }
   
   void _onItemTap(int index) {
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedIndex = index;
     });
@@ -157,7 +159,7 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
           height: widget.height,
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfacePressed,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
               color: AppColors.of(context).sequencerBorder,
               width: 0.5,
@@ -199,7 +201,7 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
                               color: isSelected 
                                   ? AppColors.of(context).sequencerSurfaceRaised
                                   : AppColors.of(context).sequencerSurfaceBase,
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: AppColors.of(context).padRadius(2),
                               border: Border.all(
                                 color: isSelected 
                                     ? AppColors.of(context).sequencerAccent
@@ -279,4 +281,4 @@ List<RevolverItem> createKeyItems({int centerKey = 0, int range = 12}) {
   }
   
   return items;
-} 
+}

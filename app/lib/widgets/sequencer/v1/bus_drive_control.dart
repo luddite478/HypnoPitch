@@ -26,7 +26,7 @@ class BusDriveControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-        decoration: BoxDecoration(
+        decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
           color: AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(2),
           border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),

@@ -12,6 +12,37 @@ capture and processing-model changes belong in the application documentation.
 Older dated sections describe their own implementation stage, not guarantees
 about every later modification.
 
+## Offline render tail boundary (December 12, 2026)
+
+- `sunvox_engine_audio_callback.cpp` calls the optional weak
+  `hypnopitch_song_end` observer at the main engine's natural Song stop. It
+  reports a frame offset relative to the host audio callback. The app's
+  offline worker receives it through thread-local state under slot render
+  exclusion. The hook does no allocation, locking, or I/O.
+- The boundary lets the app limit the exported tail to two seconds and apply
+  its final half-second fade after the last musical step. Rebuild the linked
+  iOS device and simulator libraries and both Android ABIs.
+- The macOS render test verifies a silent tail, a short echo, and a long echo
+  that fades to zero at the two-second cap. The section navigation suite passed.
+  The iOS release app and Android native libraries linked the rebuilt engine.
+
+## Section fade envelope (December 11, 2026)
+
+- The main engine's audio callback reports each contiguous tick range to
+  `hypnopitch_section_fade_range`. Offsets are relative to the current PSynth
+  render chunk. The callback passes the actual pattern, repeat, and local
+  playhead timing after transport event processing. Nested engines are skipped.
+- The amplifier's optional `hypnopitch_section_fade_gains` callback supplies a
+  borrowed per-frame gain range. The app selects the sequencer's final master
+  amplifier so dry previews bypass the fade and all playback paths share it.
+  Both calls execute under existing slot render exclusion. They use a fixed
+  thread-local buffer and perform no blocking, allocation, or I/O.
+- Rebuild the complete iOS libraries (device and both simulator architectures)
+  and the Android libraries for arm64-v8a and x86_64 with the existing Make scripts.
+- Both platform library builds completed. The macOS offline render regression
+  verified fade timing across repeats and final-tail silence. The native section
+  navigation and resize suites also passed.
+
 ## First row of a pending transport start or seek
 
 `lib_sunvox/sunvox_engine_audio_callback.cpp` now processes the pending host

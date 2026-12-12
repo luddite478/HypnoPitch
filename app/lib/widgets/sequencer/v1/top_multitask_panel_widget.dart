@@ -119,7 +119,7 @@ class MultitaskPanelWidget extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2), // Sharp corners
+        borderRadius: AppColors.of(context).panelRadius(),
         border: Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 0.5,

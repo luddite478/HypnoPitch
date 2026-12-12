@@ -42,6 +42,15 @@ final class Section extends ffi.Struct {
 
   @ffi.Int32()
   external int num_steps;
+
+  @ffi.Int32()
+  external int fade_in_ms;
+
+  @ffi.Int32()
+  external int fade_out_ms;
+
+  @ffi.Int32()
+  external int volume_percent;
 }
 
 // Native Layer structure matching C definition
@@ -348,6 +357,16 @@ class TableBindings {
         _tableGetSectionAtStepPtr.asFunction<int Function(int)>();
 
     // section management
+    setSectionFades = lib.lookupFunction<
+        ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32),
+        void Function(int, int, int, int)>('table_set_section_fades');
+    setSectionVolume = lib.lookupFunction<
+        ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32),
+        void Function(int, int, int)>('table_set_section_volume');
+    insertSectionCopy = lib.lookupFunction<
+        ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Int32),
+        int Function(int, int, int)>('table_insert_section_copy');
+
     _tableSetSectionStepCountPtr = lib.lookup<
         ffi.NativeFunction<
             ffi.Void Function(ffi.Int32, ffi.Int32,
@@ -555,6 +574,9 @@ class TableBindings {
           ffi
           .NativeFunction<ffi.Void Function(ffi.Int32, ffi.Int32, ffi.Int32)>>
       _tableSetSectionStepCountPtr;
+  late final void Function(int, int, int, int) setSectionFades;
+  late final void Function(int, int, int) setSectionVolume;
+  late final int Function(int, int, int) insertSectionCopy;
   late final void Function(int, int, int) tableSetSectionStepCount;
 
   // State pointer getter

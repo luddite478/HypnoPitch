@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../utils/app_colors.dart';
+import '../../../config/feature_flags.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/sequencer/multitask_panel.dart';
 import '../../../state/sequencer/table.dart';
@@ -79,7 +80,7 @@ class EditButtonsWidget extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: colors.isScore ? colors.sequencerPageBackground : colors.sequencerSurfaceBase,
                   borderRadius: BorderRadius.circular(2),
-                  border: colors.isScore ? Border(top: BorderSide(color: colors.sequencerBorder)) : Border.all(
+                  border: colors.usesSoftPads ? null : colors.isScore ? Border(top: BorderSide(color: colors.sequencerBorder)) : Border.all(
                     color: AppColors.of(context).sequencerBorder,
                     width: 0.5,
                   ),
@@ -274,8 +275,15 @@ class EditButtonsWidget extends StatelessWidget {
                                       }
                                       HapticFeedback.lightImpact();
                                       if (uiSelection.isSection) {
+                                        if (uiSelection.placingSectionCopy) {
+                                          uiSelection.setSectionCopyPlacement(false);
+                                          return;
+                                        }
                                         tableState.copySectionToClipboard(
                                             uiSelection.selectedSection!);
+                                        if (simpleSequencerUi) {
+                                          uiSelection.setSectionCopyPlacement(true);
+                                        }
                                       } else {
                                         editState.copyCells();
                                       }
@@ -283,7 +291,7 @@ class EditButtonsWidget extends StatelessWidget {
                                       appState.markJumpValueCopyAction();
                                     }
                                   : null,
-                          isActive: false,
+                          isActive: uiSelection.placingSectionCopy,
                           horizontalPadding: buttonHPad,
                         ),
                       ),
@@ -320,6 +328,7 @@ class EditButtonsWidget extends StatelessWidget {
                                     // Paste section contents INTO selected section (replace)
                                     tableState.pasteSection(
                                         uiSelection.selectedSection!);
+                                    uiSelection.setSectionCopyPlacement(false);
                                   } else {
                                     editState.pasteCells();
                                   }
@@ -641,15 +650,15 @@ class EditButtonsWidget extends StatelessWidget {
   }) {
     final colors = AppColors.of(context);
     final backgroundColor = !enabled
-        ? AppColors.of(context).sequencerSurfacePressed
+        ? colors.sequencerSurfacePressed
         : isActive
-            ? AppColors.of(context).sequencerAccent
-            : AppColors.of(context).sequencerSurfaceRaised;
+            ? colors.sequencerSelectedPad
+            : colors.sequencerSurfaceRaised;
     final textColor = !enabled
-        ? AppColors.of(context).sequencerLightText
+        ? colors.sequencerLightText.withValues(alpha: colors.usesSoftPads ? .55 : 1)
         : isActive
             ? (colors.isScore ? colors.filledActionText : colors.sequencerPageBackground)
-            : colors.sequencerText;
+            : colors.sequencerPadText;
     final paddedLabel = Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Center(
@@ -662,9 +671,9 @@ class EditButtonsWidget extends StatelessWidget {
             overflow: TextOverflow.visible,
             style: TextStyle(
               fontSize: fontSize,
-              fontWeight: FontWeight.w700,
+              fontWeight: colors.usesSoftPads ? FontWeight.w500 : FontWeight.w700,
               color: textColor,
-              letterSpacing: 0.8,
+              letterSpacing: colors.usesSoftPads ? .3 : .8,
             ),
           ),
         ),
@@ -679,7 +688,7 @@ class EditButtonsWidget extends StatelessWidget {
                 !suppressLongPressPlatformSound
             ? onLongPressed
             : null,
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: colors.padRadius(3),
         child: paddedLabel,
       ),
     );
@@ -691,7 +700,7 @@ class EditButtonsWidget extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.of(context).isScore && (!isActive || !enabled)
               ? Colors.transparent : backgroundColor,
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: colors.padRadius(3),
           border: AppColors.of(context).isScore ? null : Border.all(
             color: AppColors.of(context).sequencerBorder,
             width: 0.5,
@@ -841,16 +850,16 @@ class _JumpTextActionButtonState extends State<_JumpTextActionButton>
     final active = colors.isScore && widget.enabled && widget.isActive;
     final backgroundColor = !widget.enabled
         ? AppColors.of(context).sequencerSurfacePressed
-        : active ? colors.sequencerAccent : colors.sequencerSurfaceRaised;
+        : active ? colors.sequencerSelectedPad : colors.sequencerSurfaceRaised;
     final textColor = !widget.enabled
-        ? AppColors.of(context).sequencerLightText
-        : active ? colors.filledActionText : colors.sequencerText;
+        ? colors.sequencerLightText.withValues(alpha: colors.usesSoftPads ? .55 : 1)
+        : active ? colors.filledActionText : colors.sequencerPadText;
 
     return Container(
       height: widget.height,
       decoration: BoxDecoration(
         color: colors.isScore && !active ? Colors.transparent : backgroundColor,
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: colors.padRadius(3),
         border: AppColors.of(context).isScore ? null : Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 0.5,
@@ -885,7 +894,7 @@ class _JumpTextActionButtonState extends State<_JumpTextActionButton>
                   _tapBlinkController.forward(from: 0);
                 }
               : null,
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: colors.padRadius(3),
           child: AnimatedBuilder(
             animation: _tapBlinkController,
             builder: (context, __) {

@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import 'sequencer/sample_bank.dart';
 /// Local-only state for managing patterns and checkpoints
 /// Replaces ThreadsState with simplified local storage
 class PatternsState extends ChangeNotifier {
+  static const lastOpenedPatternKey = 'last_opened_pattern_id';
   static const bool _enableDemoStarterPatterns = bool.fromEnvironment(
     'ENABLE_DEMO_PATTERNS',
     defaultValue: false,
@@ -614,6 +616,8 @@ class PatternsState extends ChangeNotifier {
         await loadCheckpoints(pattern.id);
       }
 
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(lastOpenedPatternKey, pattern.id);
       debugPrint('📦 [PATTERNS_STATE] Set active pattern: ${pattern.id}');
     } catch (e) {
       debugPrint('❌ [PATTERNS_STATE] Error setting active pattern: $e');

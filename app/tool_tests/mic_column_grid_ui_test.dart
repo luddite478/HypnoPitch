@@ -8,6 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hypnopitch/widgets/sequencer/v1/edit_buttons_widget.dart';
 import 'package:hypnopitch/widgets/sequencer/v1/section_settings_widget.dart';
+import 'package:hypnopitch/widgets/sequencer/v1/track_dialogs.dart';
+import 'package:hypnopitch/widgets/sequencer/v1/sound_settings.dart';
+import 'package:hypnopitch/widgets/sequencer/v1/generic_slider.dart';
+import 'package:hypnopitch/state/sequencer/slider_overlay.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -111,7 +115,21 @@ class _Table extends Fake with ChangeNotifier implements TableState {
   @override
   int get sectionsCount => sectionLengths?.length ?? 1;
   @override
-  bool get hasCopiedSection => false;
+  bool get hasCopiedSection => copiedSection != null;
+  int? copiedSection;
+  @override
+  void copySectionToClipboard(int sectionIndex) {
+    copiedSection = sectionIndex;
+    notifyListeners();
+  }
+  @override
+  bool pasteSectionAfter(int afterIndex) {
+    final lengths = sectionLengths!;
+    final position = afterIndex + 1;
+    sectionLengths = [...lengths]..insert(position, lengths[copiedSection!]);
+    setUiSelectedSection(position);
+    return true;
+  }
   List<int>? sectionLengths;
   int selectedSection = 0;
   @override
@@ -173,6 +191,23 @@ class _Table extends Fake with ChangeNotifier implements TableState {
   @override
   int getSectionStepCount([int? section]) =>
       sectionLengths?[section ?? selectedSection] ?? steps;
+  final _sectionFades = <int, ({int fadeIn, int fadeOut})>{};
+  final _sectionVolumes = <int, int>{};
+  @override
+  int sectionVolume(int index) => _sectionVolumes[index] ?? 100;
+  @override
+  void setSectionVolume(int index, int percent, {bool undoRecord = true}) {
+    _sectionVolumes[index] = percent;
+    notifyListeners();
+  }
+  @override
+  ({int fadeIn, int fadeOut}) sectionFades(int index) =>
+      _sectionFades[index] ?? (fadeIn: 0, fadeOut: 0);
+  @override
+  void setSectionFades(int index, int fadeIn, int fadeOut, {bool undoRecord = true}) {
+    _sectionFades[index] = (fadeIn: fadeIn, fadeOut: fadeOut);
+    notifyListeners();
+  }
   @override
   int get maxSteps => 256;
   @override
@@ -218,6 +253,10 @@ class _Playback extends Fake with ChangeNotifier implements PlaybackState {
   @override
   final currentSectionNotifier = ValueNotifier(0);
   @override
+  final currentSectionLoopNotifier = ValueNotifier(0);
+  @override
+  final loopModePassNotifier = ValueNotifier(0);
+  @override
   final currentSectionLoopsNumNotifier = ValueNotifier(4);
   @override
   final songModeNotifier = ValueNotifier(false);
@@ -234,7 +273,9 @@ class _Playback extends Fake with ChangeNotifier implements PlaybackState {
   @override
   bool get isPlaying => playing;
   @override
-  int get bpm => 120;
+  final bpmNotifier = ValueNotifier(120);
+  @override
+  int get bpm => bpmNotifier.value;
   @override
   int get currentSection => section;
   int section = 0;
@@ -253,8 +294,11 @@ class _Playback extends Fake with ChangeNotifier implements PlaybackState {
   }
   @override
   void dispose() {
+    bpmNotifier.dispose();
     currentStepNotifier.dispose();
     currentSectionNotifier.dispose();
+    currentSectionLoopNotifier.dispose();
+    loopModePassNotifier.dispose();
     currentSectionLoopsNumNotifier.dispose();
     voicePositionNotifier.dispose();
     songModeNotifier.dispose();
@@ -315,6 +359,10 @@ class _App extends Fake with ChangeNotifier implements AppState {
   void completeSelectModeInfoStep() {}
   @override
   void markJumpAction() {}
+  @override
+  void markCopyAction() {}
+  @override
+  void markJumpValueCopyAction() {}
   @override
   TutorialStep activeTutorialStep = TutorialStep.none;
   @override
@@ -426,7 +474,9 @@ void main() {
       bool disableAnimations = false,
       bool loopPanel = false,
       bool editPanel = false,
-      VoidCallback? onOpenNavMenu}) async {
+      bool masterPanel = false,
+      VoidCallback? onOpenNavMenu,
+      ValueChanged<Rect>? onTrackMenu}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -468,6 +518,8 @@ void main() {
         ChangeNotifierProvider<EditState>.value(value: edit),
         ChangeNotifierProvider<MicRecordingState>.value(value: mic),
         ChangeNotifierProvider<PlaybackState>.value(value: playback),
+        if (masterPanel)
+          ChangeNotifierProvider(create: (_) => SliderOverlayState()),
         ChangeNotifierProvider<SampleBankState>.value(value: samples),
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<UiSelectionState>.value(value: selection),
@@ -500,7 +552,10 @@ void main() {
                     Expanded(
                       child: sectionLengths == null
                           ? const SampleGridWidget()
-                          : SequencerBody(onOpenNavMenu: onOpenNavMenu),
+                          : SequencerBody(
+                              onOpenNavMenu: onOpenNavMenu,
+                              onTrackMenu: onTrackMenu,
+                            ),
                     ),
                     if (editPanel)
                       const SizedBox(height: 60, child: EditButtonsWidget()),
@@ -512,6 +567,8 @@ void main() {
                     if (selectPanel)
                       const SizedBox(
                           height: 150, child: SelectSettingsWidget()),
+                    if (masterPanel)
+                      SizedBox(height: 104, child: SoundSettingsWidget.forMaster()),
                   ])))),
     ));
     expect(tester.takeException(), isNull);
@@ -674,6 +731,190 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('loop counter wraps at the configured repeat count', (tester) async {
+    await pumpGrid(tester, sectionLengths: [8]);
+    playback.setSectionLoopsNum(0, 2);
+    await tester.pump();
+    expect(find.text('1/2'), findsOneWidget);
+    playback.loopModePassNotifier.value = 1;
+    await tester.pump();
+    expect(find.text('2/2'), findsOneWidget);
+    playback.loopModePassNotifier.value = 2;
+    await tester.pump();
+    expect(find.text('1/2'), findsOneWidget);
+
+    playback.songModeNotifier.value = true;
+    playback.currentSectionLoopNotifier.value = 1;
+    await tester.pump();
+    expect(find.text('2/2'), findsOneWidget);
+  });
+
+  testWidgets('blank red button fills its rail slot and accepts taps at the edge',
+      (tester) async {
+    Rect? anchor;
+    await pumpGrid(tester,
+        sectionLengths: [8], onTrackMenu: (rect) => anchor = rect);
+    final button = find.byKey(const ValueKey('track-menu'));
+    final loopButton = find.ancestor(
+        of: find.byIcon(Icons.repeat), matching: find.byType(InkWell));
+    final loopSurface = tester.element(loopButton)
+        .findAncestorWidgetOfExactType<Container>()!;
+    final bounds = tester.getRect(button);
+    final loopSize = tester.getSize(find.byWidget(loopSurface));
+    expect(bounds.width, closeTo(loopSize.width, .01));
+    expect(bounds.height, closeTo(loopSize.height, .01));
+    final decoration =
+        tester.widget<Container>(button).decoration as BoxDecoration;
+    expect(decoration.color, const Color(0xFF80454A));
+    expect(find.descendant(of: button, matching: find.byType(Icon)), findsNothing);
+
+    await tester.tapAt(bounds.topLeft + const Offset(3, 3));
+    expect(anchor, bounds);
+  });
+
+  testWidgets('matte rail opens the anchored export and reset popover',
+      (tester) async {
+    final theme = ValueNotifier(softPadScoreTheme);
+    addTearDown(theme.dispose);
+    final impacts = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform, (call) async { impacts.add(call); return null; });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    int taps() => impacts.where((call) =>
+        call.method == 'HapticFeedback.vibrate' &&
+        call.arguments == 'HapticFeedbackType.lightImpact').length;
+    TrackMenuAction? action;
+    bool? didConfirmReset;
+    const menuKey = ValueKey('track-menu');
+    await pumpGrid(
+      tester,
+      appearance: theme,
+      sectionLengths: [8],
+      onTrackMenu: (anchor) async {
+        final context = tester.element(find.byKey(menuKey));
+        action = await showTrackActionMenu(context, anchor);
+        if (action == TrackMenuAction.reset && context.mounted) {
+          didConfirmReset = await confirmTrackReset(context);
+        }
+      },
+    );
+    final menu = find.byKey(menuKey);
+    final menuRect = tester.getRect(menu);
+    expect(find.descendant(of: menu, matching: find.byIcon(Icons.more_horiz)),
+        findsOneWidget);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(taps(), 1);
+    expect(tester.getRect(find.text('EXPORT')).left, greaterThan(menuRect.right));
+    expect(tester.getRect(find.text('EXPORT')).top, lessThan(menuRect.bottom));
+    expect(ModalRoute.of(tester.element(find.text('EXPORT')))?.barrierColor,
+        Colors.transparent);
+    await tester.tap(find.text('EXPORT'));
+    await tester.pumpAndSettle();
+    expect(taps(), 2);
+    expect(action, TrackMenuAction.export);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(370, 370));
+    await tester.pumpAndSettle();
+    expect(action, isNull);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RESET'));
+    await tester.pumpAndSettle();
+    expect(action, TrackMenuAction.reset);
+    expect(find.text('Reset to defaults?'), findsOneWidget);
+    expect(find.text('This clears the track and restores default settings.'),
+        findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(didConfirmReset, isFalse);
+  });
+
+  testWidgets('matte pads keep the gap between consecutive sample cells',
+      (tester) async {
+    final theme = ValueNotifier(softPadScoreTheme);
+    addTearDown(theme.dispose);
+    final table = await pumpGrid(tester, appearance: theme, editPanel: true);
+    table.setCell(1, 1, 1, 1, 1);
+    table.setCell(2, 1, 1, 1, 1);
+    table.notifyListeners();
+    await tester.pump();
+    final first = tester.getRect(find.byKey(const ValueKey('grid-cell-0-1-1')));
+    final second = tester.getRect(find.byKey(const ValueKey('grid-cell-0-2-1')));
+    expect(first.height, 32);
+    expect(second.top - first.bottom, 8);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact render dialog shows actual progress and cancels',
+      (tester) async {
+    var cancelled = false;
+    await tester.pumpWidget(MaterialApp(
+      theme: softPadScoreTheme,
+      home: TrackRenderDialog(
+        title: 'Rendering audio…',
+        percent: 42,
+        onCancel: () => cancelled = true,
+      ),
+    ));
+    expect(find.text('42%'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value,
+        .42);
+    await tester.tap(find.text('Cancel'));
+    expect(cancelled, isTrue);
+  });
+
+  testWidgets('matte Master opens on BPM before VOL and DIST', (tester) async {
+    final theme = ValueNotifier(softPadScoreTheme);
+    addTearDown(theme.dispose);
+    await pumpGrid(tester, appearance: theme, masterPanel: true);
+    final bpm = find.text('BPM');
+    final volume = find.text('VOL');
+    final distortion = find.text('DIST');
+    expect(tester.getCenter(bpm).dx, lessThan(tester.getCenter(volume).dx));
+    expect(tester.getCenter(volume).dx, lessThan(tester.getCenter(distortion).dx));
+    expect(tester.widget<GenericSlider>(find.byType(GenericSlider)).type,
+        SliderType.bpm);
+    final sliderTheme = SliderTheme.of(tester.element(find.byType(Slider)));
+    expect(sliderTheme.thumbColor, AppAppearance.softPadScore.sequencerSelectedPad);
+  });
+
+  testWidgets('section header opens separate wheels for both fades', (tester) async {
+    final table = await pumpGrid(tester, loopPanel: true, size: const Size(280, 465));
+    final loops = find.text('LOOPS');
+    final fadeIn = find.text('FADE IN');
+    final fadeOut = find.text('FADE OUT');
+    final headerY = tester.getRect(loops).center.dy;
+    expect(tester.getRect(fadeIn).center.dy, closeTo(headerY, .01));
+    expect(tester.getRect(fadeOut).center.dy, closeTo(headerY, .01));
+
+    Future<void> selectDuration(Finder header, int index, String label) async {
+      await tester.tap(header);
+      await tester.pumpAndSettle();
+      final wheel = tester.widget<ListWheelScrollView>(find.byType(ListWheelScrollView));
+      final controller = wheel.controller! as FixedExtentScrollController;
+      final movement = controller.animateToItem(index,
+          duration: const Duration(milliseconds: 300), curve: Curves.linear);
+      await tester.pumpAndSettle();
+      await movement;
+      expect(find.text(label), findsOneWidget);
+    }
+
+    await selectDuration(fadeIn, 11, '250 ms');
+    expect(table.sectionFades(0), (fadeIn: 250, fadeOut: 0));
+    await selectDuration(fadeOut, 13, '1 s');
+    expect(table.sectionFades(0), (fadeIn: 250, fadeOut: 1000));
+    await selectDuration(find.text('VOL'), 50, '50%');
+    expect(table.sectionVolume(0), 50);
+    await tester.tap(loops);
+    await tester.pumpAndSettle();
+    expect(find.byType(ListWheelScrollView), findsNothing);
+  });
+
   testWidgets('tutorial step changes keep the grid painted and scrolled',
       (tester) async {
     final app = _App();
@@ -754,6 +995,56 @@ void main() {
     expect(table.uiSelectedSection, 2);
     expect(sectionPager(tester).page, 2);
     expect(playback.sectionSeeks, [2]);
+  });
+
+  for (final position in [0, 1, 2]) {
+    testWidgets('COPY inserts at section gap $position', (tester) async {
+      final theme = ValueNotifier(softPadScoreTheme);
+      addTearDown(theme.dispose);
+      final table = await pumpGrid(tester, sectionLengths: [8, 12],
+          editPanel: true, appearance: theme);
+      final first = find.byKey(const ValueKey('section-card-0'));
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('COPY'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.content_paste_rounded), findsNWidgets(3));
+      await tester.tap(find.byKey(ValueKey('section-gap-$position')));
+      await tester.pumpAndSettle();
+      expect(table.sectionLengths, [8, 12]..insert(position, 8));
+      expect(table.uiSelectedSection, position);
+      expect(find.byIcon(Icons.content_paste_rounded), findsNothing);
+    });
+  }
+
+  testWidgets('section envelope uses real fade time and section volume',
+      (tester) async {
+    final table = await pumpGrid(tester, sectionLengths: [8]);
+    table.setSectionFades(0, 500, 1000);
+    table.setSectionVolume(0, 50);
+    await tester.pump();
+    final plot = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('section-envelope-0')),
+    );
+    await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      plot.painter!.paint(Canvas(recorder), const Size(160, 40));
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(160, 40);
+      try {
+        final pixels = (await image.toByteData())!;
+        int alpha(int x, int y) => pixels.getUint8((y * 160 + x) * 4 + 3);
+        // Four one-second passes, with a half-second rise and one-second fall.
+        expect(alpha(8, 26), 0);
+        expect(alpha(26, 26), greaterThan(0));
+        expect(alpha(115, 26), greaterThan(0));
+        expect(alpha(150, 26), 0);
+        expect(alpha(80, 10), 0);
+      } finally {
+        image.dispose();
+        picture.dispose();
+      }
+    });
   });
 
   testWidgets('section navigation follows Song handoffs without seeking',
@@ -917,7 +1208,7 @@ void main() {
             w.key is ValueKey<String> &&
             (w.key as ValueKey<String>).value.startsWith('mic-lane-selection')),
         findsNWidgets(2));
-    expect(foregroundBorder(tester, 2, 2).left.width, 3.25);
+    expect(find.byKey(const ValueKey('grid-cell-range-outline')), findsOneWidget);
   });
 
   testWidgets(
@@ -939,6 +1230,8 @@ void main() {
       anchor.ref.mic_section_frames = 24000;
       table.extraCells[row] = anchor;
     }
+    mic.microphoneMode = false;
+    mic.refresh();
     playback.song = true;
     playback.repeats = 1;
     table.nativeState.ref.content_epoch++;
@@ -969,6 +1262,26 @@ void main() {
     await tester.pump();
     expect(
         find.byKey(const ValueKey('mic-continuation-2-1-true')), findsNothing);
+  });
+
+  testWidgets('matte footer uses the same size for all four resize controls',
+      (tester) async {
+    final theme = ValueNotifier(softPadScoreTheme);
+    addTearDown(theme.dispose);
+    await pumpGrid(tester, appearance: theme);
+
+    final buttons = ['−', '+', '/2', '2×']
+        .map((label) => find.widgetWithText(FilledButton, label));
+    final first = tester.getSize(buttons.first);
+    final style = tester.widget<Text>(find.text('−')).style;
+    for (final button in buttons) {
+      final size = tester.getSize(button);
+      expect(size.width, closeTo(first.width, .01));
+      expect(size.height, first.height);
+      expect(tester.widget<FilledButton>(button).child, isA<Center>());
+      expect(tester.widget<Text>(find.descendant(
+          of: button, matching: find.byType(Text))).style, style);
+    }
   });
 
   testWidgets(
@@ -1149,6 +1462,7 @@ void main() {
     table.notifyListeners();
     edit.ensureSelectionMode();
     await tester.pump();
+    final outline = find.byKey(const ValueKey('grid-cell-range-outline'));
     for (final micMode in [false, true]) {
       mic.microphoneMode = micMode;
       mic.refresh();
@@ -1156,22 +1470,77 @@ void main() {
       final gesture = await tester.startGesture(tester.getCenter(cell(0, 3)));
       await gesture.moveTo(tester.getCenter(cell(1, 3)));
       await tester.pump();
-      expect(foregroundBorder(tester, 0, 3).top.width, greaterThan(0));
+      expect(outline, findsOneWidget);
       await gesture.moveTo(tester.getCenter(cell(2, 2)));
       await tester.pump();
       expect(edit.selectedCells.length, 6);
-      expect(foregroundBorder(tester, 0, 3).top.width, greaterThan(0));
-      expect(foregroundBorder(tester, 1, 3).right.width, greaterThan(0));
+      expect(outline, findsOneWidget);
       await gesture.moveTo(tester.getCenter(cell(4, 1)));
       await tester.pump();
       await gesture.up();
       await tester.pump();
       expect(edit.selectedCells.length, 15);
       expect(edit.getSelectedBatchForSettings()!.cells.length, 2);
-      expect(foregroundBorder(tester, 0, 3).top.width, greaterThan(0));
-      expect(foregroundBorder(tester, 4, 3).bottom.width, greaterThan(0));
+      expect(outline, findsOneWidget);
       expect(find.byKey(const ValueKey('mic-lane-selection')), findsOneWidget);
     }
+  });
+
+  testWidgets('Score selection outlines the entire range across grid gaps',
+      (tester) async {
+    final theme = ValueNotifier(charcoalScoreTheme);
+    addTearDown(theme.dispose);
+    await pumpGrid(tester, steps: 8, appearance: theme);
+    mic.microphoneMode = false;
+    mic.refresh();
+    edit.ensureSelectionMode();
+    await tester.pump();
+    expect(foregroundBorder(tester, 0, 1).left.width, 3.25);
+    final boundary = captureKey.currentContext!.findRenderObject()!
+        as RenderRepaintBoundary;
+    final origin = boundary.localToGlobal(Offset.zero);
+    Rect bounds(int row, int col) =>
+        tester.getRect(cell(row, col)).shift(-origin);
+    final first = bounds(1, 1);
+    final left = (bounds(1, 0).right + first.left) / 2;
+    final top = (bounds(0, 1).bottom + first.top) / 2;
+    final bottom = (bounds(2, 1).bottom + bounds(3, 1).top) / 2;
+    final colGap = (first.right + bounds(1, 2).left) / 2;
+    final rowGap = (first.bottom + bounds(2, 1).top) / 2;
+    final probes = [
+      Offset(left + 1, rowGap),
+      Offset(colGap, bottom - 1),
+      Offset(colGap, top),
+      Offset(colGap, top + 1),
+      Offset(colGap, rowGap),
+      Offset(first.center.dx, rowGap),
+    ];
+
+    Future<List<int>> readPixels() async => (await tester.runAsync(() async {
+      const pixelRatio = 4.0;
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
+      try {
+        final pixels =
+            (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        return [
+          for (final point in probes)
+            pixels.getUint8(((point.dy * pixelRatio).floor() * image.width +
+                    (point.dx * pixelRatio).floor()) * 4),
+        ];
+      } finally {
+        image.dispose();
+      }
+    }))!;
+
+    final unselected = await readPixels();
+    edit.beginDragSelectionAt(5);
+    edit.selectCell(10, extend: true);
+    await tester.pump();
+    final selected = await readPixels();
+    for (var i = 0; i < 3; i++) {
+      expect(selected[i], greaterThan(unselected[i] + 35));
+    }
+    expect(selected.skip(3), orderedEquals(unselected.skip(3)));
   });
 
   testWidgets(
@@ -1327,12 +1696,13 @@ void main() {
     });
   }
 
-  testWidgets('layer tab takes the white outline and clears the MIC column',
+  testWidgets('layer tab clears the MIC column highlight',
       (tester) async {
     await pumpGrid(tester);
     final tab = find.byKey(const ValueKey('layer-tab-0'));
     final tabSize = tester.getSize(tab);
-    final cellBorder = foregroundBorder(tester, 0, 1);
+    final micHighlight = find.byKey(const ValueKey('mic-column-selection-0-1'));
+    expect(micHighlight, findsOneWidget);
     expect(edit.selectedCells, {1});
     expect(mic.selectedColumn, 1);
 
@@ -1341,6 +1711,7 @@ void main() {
     expect(panel.currentMode, MultitaskPanelMode.layerSettings);
     expect(edit.selectedCells, isEmpty);
     expect(mic.selectedColumn, isNull);
+    expect(micHighlight, findsNothing);
     expect(tester.getSize(tab), tabSize);
     final selectedTab = find.descendant(
       of: tab,
@@ -1352,7 +1723,6 @@ void main() {
             .widget<Container>(selectedTab)
             .foregroundDecoration! as BoxDecoration)
         .border! as Border;
-    expect(tabBorder, cellBorder);
     expect(tabBorder.bottom.width, greaterThan(tabBorder.top.width));
     expect(tabBorder.left.width, greaterThan(tabBorder.right.width));
     expect(tester.widget<Semantics>(cell(0, 1)).properties.selected, isFalse);
@@ -1380,14 +1750,10 @@ void main() {
     await tester.pump();
     expect(edit.selectedCells, {for (var row = 0; row < 6; row++) row * 4 + 1});
     expect(edit.micLaneSelection, (column: 1, startRow: 0, endRow: 6));
-    expect(find.byKey(const ValueKey('mic-lane-selection')), findsOneWidget);
-    final outline = tester
-        .widget<DecoratedBox>(find.byKey(const ValueKey('mic-lane-selection')));
-    final border = (outline.decoration as BoxDecoration).border! as Border;
-    expect(border.bottom.width, 3.25);
-    expect(border.left.width, 3.25);
-    expect(border.top.width, 0.85);
-    expect(border.right.width, 0.85);
+    expect(find.byKey(const ValueKey('mic-lane-selection')), findsNothing);
+    final highlight = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('mic-column-selection-0-1')));
+    expect((highlight.decoration as BoxDecoration).border, isNull);
     for (var row = 0; row < 6; row++) {
       expect(
           find.descendant(
@@ -1402,25 +1768,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('white MIC outline stays inside eight recorded rows of sixteen',
+  testWidgets('Score waveform background covers grid gaps and dividers',
       (tester) async {
-    await pumpGrid(tester, steps: 16, recordedSteps: 8);
-    // Tapping the empty part arms the column, including its empty rows.
-    // The white outline still belongs only to the actual recording.
-    await tester.tap(cell(10, 1));
-    await tester.pump();
-    final outline = find.byKey(const ValueKey('mic-lane-selection'));
+    final theme = ValueNotifier(charcoalScoreTheme);
+    addTearDown(theme.dispose);
+    await pumpGrid(tester, steps: 16, recordedSteps: 8, appearance: theme);
     final wave = find.byType(SubtrackColumnFill);
-    expect(outline, findsOneWidget);
-    expect(tester.getRect(outline), tester.getRect(wave));
-    expect(
-        tester.getSize(outline).height,
-        closeTo(
-            8 *
-                (tester.getTopLeft(cell(1, 1)).dy -
-                    tester.getTopLeft(cell(0, 1)).dy),
-            .01));
-    expect(tester.takeException(), isNull);
+    final boundary = captureKey.currentContext!.findRenderObject()!
+        as RenderRepaintBoundary;
+    final origin = boundary.localToGlobal(Offset.zero);
+    final x = tester.getRect(wave).left - origin.dx + 3;
+    final row = tester.getRect(cell(4, 1)).shift(-origin);
+    final previous = tester.getRect(cell(3, 1)).shift(-origin);
+
+    await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      try {
+        final bytes =
+            (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+        int pixelAt(double y) =>
+            bytes.getUint32((y.floor() * image.width + x.floor()) * 4);
+        expect(pixelAt((previous.bottom + row.top) / 2), pixelAt(row.center.dy));
+      } finally {
+        image.dispose();
+      }
+    });
   });
 
   Future<_Table> overwriteGrid(WidgetTester tester, {bool full = false}) async {
@@ -1559,7 +1931,7 @@ void main() {
         greaterThan(tester.getRect(cell(4, 1)).bottom));
     BoxDecoration decoration() =>
         tester.widget<DecoratedBox>(column).decoration as BoxDecoration;
-    expect(decoration().border, isNotNull);
+    expect(decoration().border, isNull);
 
     table.muted = true;
     table.notifyListeners();

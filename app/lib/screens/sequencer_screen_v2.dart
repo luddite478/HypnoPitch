@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
+import '../ffi/table_bindings.dart';
+import '../ffi/playback_bindings.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
+import 'dart:ffi' show StructPointer;
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
+import '../widgets/sequencer/v1/revolver_selector_widget.dart';
+import '../widgets/sequencer/v1/section_settings_widget.dart'
+    show sectionFadeDurations, sectionFadeDurationLabel;
 import '../widgets/sequencer/v1/edit_buttons_widget.dart' as v1;
 import '../widgets/sequencer/v1/top_multitask_panel_widget.dart' as v1;
 import '../widgets/sequencer/v1/sequencer_body.dart';
@@ -39,6 +46,8 @@ import '../state/library_samples_state.dart';
 import 'library_screen.dart';
 import 'sequencer_settings_screen.dart';
 import '../services/snapshot/snapshot_service.dart';
+import '../services/export/shared_track_render_cache.dart';
+import '../widgets/sequencer/v1/track_dialogs.dart';
 import '../services/snapshot/snapshot_table_validator.dart';
 import '../services/cache/working_state_cache_service.dart';
 import '../state/app_state.dart';
@@ -234,6 +243,159 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   Future<void> _lifecycleSuspension = Future<void>.value();
   Completer<void>? _offlineRenderDone;
+  bool _sharingTrack = false;
+  bool _resettingTrack = false;
+
+  bool get _trackMenuBusy => !_bootstrapComplete || _resettingTrack ||
+      _offlineRenderDone != null || _sharingTrack || _isFinalizingTake ||
+      _recordingState.isRecording || _recordingState.isArmed ||
+      _micRecording?.busy == true || _micRecording?.armed == true ||
+      _undoRedoState.busy || TableState.resizeBusyNotifier.value;
+
+  Future<void> _showTrackMenu(Rect origin) async {
+    if (_trackMenuBusy) return;
+    if (AppColors.of(context).usesSoftPads) {
+      final action = await showTrackActionMenu(context, origin);
+      if (!mounted || action == null || _trackMenuBusy) return;
+      if (action == TrackMenuAction.export) {
+        await _renderAudioFromNavMenu(true, 0, 0, shareOrigin: origin);
+      } else if (await confirmTrackReset(context) == true && mounted) {
+        await _resetTrack();
+      }
+      return;
+    }
+    final menu = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (menuContext) => AlertDialog(
+        contentPadding: const EdgeInsets.all(16),
+        content: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            FilledButton(
+              onPressed: () => Navigator.pop(menuContext, true),
+              child: const Text('Share'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(menuContext, false),
+              child: const Text('Reset'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || menu == null || _trackMenuBusy) return;
+    if (menu) {
+      await _renderAudioFromNavMenu(true, 0, 0, shareOrigin: origin);
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset track?'),
+        content: const Text('This clears the track and restores default settings.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Reset')),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await _resetTrack();
+  }
+
+  Future<void> _pruneSharedTracks(Directory directory) async {
+    try {
+      final cutoff = DateTime.now().subtract(const Duration(days: 1));
+      await for (final entry in directory.list(followLinks: false)) {
+        if (entry is! Directory || !(await entry.stat()).modified.isBefore(cutoff)) {
+          continue;
+        }
+        final recentlyShared = await entry.list(followLinks: false).any(
+          (file) => file is File && !file.lastModifiedSync().isBefore(cutoff),
+        );
+        if (!recentlyShared) await entry.delete(recursive: true);
+      }
+    } on FileSystemException catch (error) {
+      Log.e('Could not clean up old shared tracks', 'SEQUENCER_V2', error);
+    }
+  }
+
+  Future<void> _resetTrack({String? restoreSnapshot}) async {
+    final project = _patternsStateRef?.activePattern;
+    if (_trackMenuBusy || project == null || _loadedPatternId != project.id) return;
+    final player = context.read<AudioPlayerState>();
+    final autosaveWasSuppressed = _suppressAutoSave;
+    _suppressAutoSave = true;
+    setState(() => _resettingTrack = true);
+    final service = _buildSnapshotService();
+    String? previous;
+    var committed = false;
+    try {
+      await _saveQueue;
+      await player.stop();
+      _playbackState.stop();
+      await _micRecording?.suspend();
+      _timerState.stop();
+      previous = service.exportToJson(name: project.name, id: project.id);
+      if (restoreSnapshot == null) {
+        _editState.clearSelection();
+        _sectionSettingsState.closeSectionCreationOverlay();
+        _tableState.resetAllLayerModes();
+        TableBindings().tableInit();
+        if (PlaybackBindings().playbackInit() != 0) {
+          throw StateError('Could not initialize playback.');
+        }
+        _tableState.clearAllLayerMuteSolo();
+        _playbackState.setMasterVolume(1);
+        _playbackState.setMasterReverbWet(0);
+        for (var band = 0; band < 3; band++) {
+          _playbackState.setMasterEqBandDb(band, 0);
+        }
+        _sampleBankState.clearAllColors();
+        _sampleBankState.assignRandomProjectColors();
+        _tableState.syncTableState();
+        _sampleBankState.syncSampleBankState();
+        _playbackState.syncPlaybackState();
+      } else if (!await service.importFromJson(restoreSnapshot)) {
+        throw StateError('Could not restore the track.');
+      }
+      _tableState.setUiSelectedSection(0);
+      _tableState.setUiSelectedLayer(0);
+      _editState.selectSingleCell(0);
+      _multitaskPanelState.showCellSettings();
+      await _undoRedoState.initialize();
+      if (!await _saveWorkingStateForPatternId(project.id)) {
+        throw StateError('Could not save the track.');
+      }
+      _hasPendingChanges = false;
+      committed = true;
+      if (restoreSnapshot == null && mounted) {
+        final snapshot = previous;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: const Text('Track reset'),
+          action: SnackBarAction(label: 'Undo', onPressed: () {
+            unawaited(_resetTrack(restoreSnapshot: snapshot));
+          }),
+        ));
+      }
+    } catch (error) {
+      if (previous != null) {
+        try {
+          await service.importFromJson(previous);
+        } catch (restoreError) {
+          Log.e('Could not restore the draft', 'SEQUENCER_V2', restoreError);
+        }
+      }
+      if (mounted) _showSequencerSnackBar('Could not reset the track. Try again.');
+    } finally {
+      _suppressAutoSave = !committed && autosaveWasSuppressed;
+      if (mounted) {
+        _timerState.start();
+        setState(() => _resettingTrack = false);
+      }
+    }
+  }
 
   Future<void> _cancelOfflineRender() async {
     final active = _offlineRenderDone;
@@ -268,6 +430,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   // Triggered when any sequencer state changes
   void _onSequencerStateChanged() {
+    if (_resettingTrack) return;
     _maybeAdvanceTutorialByState();
     _hasPendingChanges = true;
     _lastDirtyAt = DateTime.now();
@@ -558,11 +721,12 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
         maxSteps: maxSteps,
         maxCols: maxCols,
       )) {
-        Log.w(
-          'Latest state failed structural validation; clearing file',
-          'SEQUENCER_V2',
-        );
-        await WorkingStateCacheService.clearWorkingState(patternId);
+        Log.w('Latest state failed structural validation', 'SEQUENCER_V2');
+        if (simpleSequencerUi) {
+          _suppressAutoSave = true;
+        } else {
+          await WorkingStateCacheService.clearWorkingState(patternId);
+        }
       } else {
         final importSuccess =
             await service.importFromJson(json.encode(latestSnapshot));
@@ -574,6 +738,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
           );
           return;
         }
+        if (simpleSequencerUi) _suppressAutoSave = true;
       }
     }
 
@@ -646,6 +811,11 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       final active = ps?.activePattern;
       _loadedPatternId = active?.id;
       _bootstrapComplete = true;
+      if (simpleSequencerUi && _suppressAutoSave && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showSequencerSnackBar('Could not restore the saved draft. Use Reset to start fresh.');
+        });
+      }
       if (mounted) {
         setState(() {
           _isInitialLoading = false;
@@ -1069,7 +1239,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       child: Scaffold(
         key: _scaffoldKey,
         backgroundColor: AppColors.of(context).sequencerPageBackground,
-        endDrawer: _buildSequencerNavDrawer(),
+        endDrawer: simpleSequencerUi ? null : _buildSequencerNavDrawer(),
         endDrawerEnableOpenDragGesture: false,
         body: Stack(
           children: [
@@ -1391,12 +1561,22 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                           ]))
                   : const SizedBox.shrink(),
             )),
+            if (_resettingTrack)
+              const Positioned.fill(
+                child: AbsorbPointer(
+                  child: ColoredBox(
+                    color: Colors.black38,
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
     return WillPopScope(
       onWillPop: () async {
+        if (_resettingTrack) return false;
         if (_scaffoldKey.currentState?.isEndDrawerOpen == true) return true;
         await _suspendNativeOperations();
         return mounted;
@@ -1469,7 +1649,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.of(context).sequencerAccent,
                               foregroundColor: AppColors.of(context).isScore
-                                  ? AppColors.of(context).sequencerActionIdleText
+                                  ? AppColors.of(context).sequencerOnAccent
                                   : Colors.white,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 18, vertical: 9),
@@ -1843,24 +2023,103 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     }
   }
 
-  Future<void> _renderAudioFromNavMenu() async {
-    if (_offlineRenderDone != null || !_bootstrapComplete) return;
-    if (_playbackState.isPlaying ||
-        _recordingState.isRecording ||
-        _micRecording?.busy == true ||
-        _micRecording?.armed == true ||
-        _undoRedoState.busy ||
-        TableState.resizeBusyNotifier.value) {
-      _showSequencerSnackBar(
-          'Wait for editing to finish and stop playback or recording first.');
+  Future<void> _showRenderSettings() async {
+    var mp3 = true;
+    var fadeIn = 0;
+    var fadeOut = 0;
+    final options = sectionFadeDurations.map((ms) => RevolverItem(
+      displayText: sectionFadeDurationLabel(ms),
+      value: ms,
+    )).toList();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final colors = AppColors.of(context);
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            child: Container(
+              width: MediaQuery.sizeOf(context).width *
+                  PatternRecordingsOverlay.kDialogWidthFactor,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.sequencerSurfaceRaised,
+                borderRadius: BorderRadius.circular(1),
+                border: Border.all(color: colors.sequencerBorder, width: .5),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text('Render',
+                        style: TextStyle(color: colors.sequencerText, fontSize: 18))),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.pop(dialogContext),
+                        icon: Icon(Icons.close, color: colors.sequencerText),
+                      ),
+                    ]),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: true, label: Text('MP3')),
+                        ButtonSegment(value: false, label: Text('WAV')),
+                      ],
+                      selected: {mp3},
+                      onSelectionChanged: (value) => update(() => mp3 = value.single),
+                    ),
+                    RevolverSelectorWidget(
+                      items: options, selectedValue: fadeIn, title: 'Fade In',
+                      alignment: RevolverAlignment.center,
+                      onChanged: (value) => update(() => fadeIn = value as int),
+                    ),
+                    RevolverSelectorWidget(
+                      items: options, selectedValue: fadeOut, title: 'Fade Out',
+                      alignment: RevolverAlignment.center,
+                      onChanged: (value) => update(() => fadeOut = value as int),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('Render'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (accepted == true && mounted) {
+      await _renderAudioFromNavMenu(mp3, fadeIn, fadeOut);
+    }
+  }
+
+  Future<void> _renderAudioFromNavMenu(
+    bool mp3, int fadeIn, int fadeOut, {Rect? shareOrigin}
+  ) async {
+    if (_offlineRenderDone != null || _sharingTrack || _resettingTrack ||
+        !_bootstrapComplete) return;
+    final sharing = shareOrigin != null;
+    if (_isFinalizingTake || (!sharing && _playbackState.isPlaying) ||
+        _recordingState.isRecording || _recordingState.isArmed ||
+        _micRecording?.busy == true || _micRecording?.armed == true ||
+        _undoRedoState.busy || TableState.resizeBusyNotifier.value) {
+      _showSequencerSnackBar('Wait for editing to finish and stop playback or recording first.');
       return;
     }
-
+    final patterns = _patternsStateRef;
+    final project = patterns?.activePattern;
+    if (patterns == null || project == null) return;
     final player = context.read<AudioPlayerState>();
     final navigator = Navigator.of(context, rootNavigator: true);
     final done = Completer<void>();
-    final stopwatch = Stopwatch();
-    var cancelling = false;
+    final generation = OfflineRenderBindings.generation();
+    final compactDialog = sharing && AppColors.of(context).usesSoftPads;
+    var checkingCache = sharing;
+    var finishing = false;
+    var saving = false;
     final progress = Stream<int>.periodic(
       const Duration(milliseconds: 100),
       (_) => OfflineRenderBindings.progress(),
@@ -1868,26 +2127,35 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     final route = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
+      barrierColor: compactDialog ? Colors.transparent : Colors.black54,
       builder: (context) => PopScope(
         canPop: false,
         child: StreamBuilder<int>(
           stream: progress,
           builder: (context, snapshot) {
             final percent = snapshot.data ?? 0;
+            final cancelled = OfflineRenderBindings.cancelled(generation) != 0;
+            final title = saving ? 'Saving take…' : cancelled ? 'Cancelling…'
+                : checkingCache ? 'Preparing audio…'
+                : finishing ? (sharing ? 'Preparing MP3…' : 'Preparing audio…') : 'Rendering audio…';
+            final cancel = saving || cancelled ? null : OfflineRenderBindings.cancel;
+            if (compactDialog) {
+              return TrackRenderDialog(
+                title: title,
+                percent: checkingCache || finishing || cancelled
+                    ? null
+                    : percent.clamp(0, 100),
+                onCancel: cancel,
+              );
+            }
             return AlertDialog(
-              title: Text(cancelling ? 'Cancelling…' : 'Rendering audio…'),
+              title: Text(title),
               content: LinearProgressIndicator(
-                value: percent == 0 || percent == 99 ? null : percent / 100,
-                semanticsLabel: 'Audio render progress',
+                value: finishing || percent == 0 || percent == 99 ? null : percent / 100,
               ),
               actions: [
                 TextButton(
-                  onPressed: cancelling
-                      ? null
-                      : () {
-                          cancelling = true;
-                          OfflineRenderBindings.cancel();
-                        },
+                  onPressed: cancel,
                   child: const Text('Cancel'),
                 ),
               ],
@@ -1896,120 +2164,127 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
         ),
       ),
     );
-    final generation = OfflineRenderBindings.generation();
     _offlineRenderDone = done;
+    if (sharing && _playbackState.isPlaying) _playbackState.stop();
     unawaited(navigator.push(route));
-
-    Directory? directory;
+    Directory? scratch;
+    File? published;
+    File? shareFile;
+    var saved = false;
+    var timerPaused = false;
     try {
-      int frames;
-      var timerPaused = false;
-      final wavDirectory =
-          await Directory.systemTemp.createTemp('hypnopitch-render-');
-      directory = wavDirectory;
-      final pending = '${wavDirectory.path}/render.part';
-      final path = '${wavDirectory.path}/HypnoPitch.wav';
+      await player.stop();
+      await _micRecording?.suspend();
+      await _saveQueue;
+      if (!mounted || OfflineRenderBindings.cancelled(generation) != 0) return;
+      Map<String, dynamic>? snapshot;
       try {
-        await player.stop();
-        await _micRecording?.suspend();
-        await _saveQueue;
-        if (!mounted || cancelling) return;
+        snapshot = jsonDecode(_buildSnapshotService().exportToJson(
+          name: project.name, id: project.id,
+        )) as Map<String, dynamic>;
+      } catch (error) {
+        if (!sharing) rethrow;
+        Log.e('Could not capture a render cache key', 'SEQUENCER_V2', error);
+      }
+      final base = sharing ? await getTemporaryDirectory() : await getApplicationDocumentsDirectory();
+      final recordings = Directory('${base.path}/${sharing ? 'shared-tracks' : 'recordings'}');
+      await recordings.create(recursive: true);
+
+      File? cacheTarget;
+      if (sharing) {
+        if (snapshot != null) {
+          final offsets = _sampleBankState.withReadSnapshot(() {
+            final bank = _sampleBankState.getSampleBankStatePtr().ref;
+            return List.generate(SampleBankState.maxSampleSlots,
+                (slot) => (bank.samples_ptr + slot).ref.offset_frames);
+          });
+          final key = await SharedTrackRenderCache.keyFor(snapshot,
+              sampleOffsets: offsets);
+          cacheTarget = SharedTrackRenderCache.fileFor(recordings, key, project.name);
+          if (await SharedTrackRenderCache.isReusable(cacheTarget)) {
+            shareFile = cacheTarget;
+          }
+        }
+        checkingCache = false;
+      }
+
+      if (shareFile == null) {
+        final work = await recordings.createTemp('.render-');
+        scratch = work;
+        final raw = '${work.path}/scratch.wav';
+        final wav = '${work.path}/finished.wav';
+        final compressed = mp3 ? '${work.path}/finished.mp3' : null;
+        if (!mounted || OfflineRenderBindings.cancelled(generation) != 0) return;
         _timerState.stop();
         timerPaused = true;
-        stopwatch.start();
-        frames = await OfflineRenderBindings.render(pending, generation);
-        stopwatch.stop();
-      } finally {
-        if (!done.isCompleted) done.complete();
-        _offlineRenderDone = null;
-        if (timerPaused && mounted) {
-          _timerState.start();
-          unawaited(_recoverForegroundAudio());
+        final frames = await OfflineRenderBindings.render(raw, generation);
+        if (frames == -2) return;
+        if (frames <= 0) throw StateError('Could not render the project.');
+        finishing = true;
+        final result = await OfflineRenderBindings.finish(
+          raw, wav, compressed, frames, fadeIn, fadeOut, generation,
+        );
+        if (OfflineRenderBindings.cancelled(generation) != 0 ||
+            !mounted || patterns.activePattern?.id != project.id) return;
+        if (result != 0) throw StateError('Could not finish the audio file.');
+        if (sharing) {
+          cacheTarget ??= SharedTrackRenderCache.fileFor(
+              recordings, 'uncached-${DateTime.now().microsecondsSinceEpoch}', project.name);
+          await cacheTarget.parent.create(recursive: true);
+          shareFile = await File(compressed!).rename(cacheTarget.path);
+          await _pruneSharedTracks(recordings);
+        } else {
+          saving = true;
+          final extension = mp3 ? 'mp3' : 'wav';
+          published = await File(compressed ?? wav).rename(
+            '${recordings.path}/render-${DateTime.now().microsecondsSinceEpoch}.$extension',
+          );
+          saved = await patterns.saveCheckpoint(
+            snapshot: snapshot!,
+            snapshotMetadata: {'source': 'offline_render'},
+            audioFilePath: published.path,
+            audioDuration: frames / 48000,
+          ) != null;
+          if (!saved) throw StateError('Could not save the rendered take.');
         }
-        if (route.isActive) navigator.removeRoute(route);
       }
-
-      if (!mounted || cancelling || frames == -2) return;
-      if (frames <= 0) {
-        final message = switch (frames) {
-          -3 => 'Could not write the WAV file.',
-          -4 => 'This arrangement is too long for a WAV export.',
-          _ => 'Could not render the project. Check playback and try again.',
-        };
-        _showSequencerSnackBar(message);
-        return;
-      }
-      final output = File(pending);
-      if (await output.length() < 44 + frames * 4) {
-        if (mounted) _showSequencerSnackBar('The WAV file was incomplete.');
-        return;
-      }
-      await output.rename(path);
-      if (!mounted ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        return;
-      }
-      final seconds = (frames / 48000).toStringAsFixed(2);
-      final elapsed = (stopwatch.elapsedMilliseconds / 1000).toStringAsFixed(2);
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Audio rendered'),
-          content: Text('$seconds s of audio rendered in $elapsed s.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Close'),
-            ),
-            Consumer<AudioPlayerState>(
-              builder: (context, audio, _) => TextButton(
-                onPressed: audio.isLoadingItem(path)
-                    ? null
-                    : () => unawaited(
-                        audio.playFromPath(itemId: path, localPath: path),
-                      ),
-                child: Text(audio.isPlayingItem(path) ? 'Pause' : 'Play'),
-              ),
-            ),
-            Builder(
-              builder: (buttonContext) => TextButton(
-                onPressed: () async {
-                  final box = buttonContext.findRenderObject() as RenderBox;
-                  try {
-                    await Share.shareXFiles(
-                      [XFile(path, mimeType: 'audio/wav')],
-                      sharePositionOrigin:
-                          box.localToGlobal(Offset.zero) & box.size,
-                    );
-                  } catch (error) {
-                    if (mounted) {
-                      _showSequencerSnackBar('Could not share audio: $error');
-                    }
-                  }
-                },
-                child: const Text('Share'),
-              ),
-            ),
-          ],
-        ),
-      );
     } catch (error) {
       if (mounted) _showSequencerSnackBar('Audio render failed: $error');
     } finally {
-      if (!done.isCompleted) {
-        done.complete();
-        _offlineRenderDone = null;
-        if (route.isActive) navigator.removeRoute(route);
+      try {
+        if (!saved && published != null) await published.delete();
+        if (scratch != null) await scratch.delete(recursive: true);
+      } catch (error) {
+        Log.e('Could not clean up render files', 'SEQUENCER_V2', error);
       }
-      if (directory != null) {
-        if (player.currentlyPlayingItemId == '${directory.path}/HypnoPitch.wav') {
-          await player.stop();
+      _sharingTrack = shareFile != null;
+      _offlineRenderDone = null;
+      done.complete();
+      if (timerPaused && mounted) {
+        _timerState.start();
+        unawaited(_recoverForegroundAudio());
+      }
+      if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+    }
+    if (shareFile != null) {
+      try {
+        if (mounted && patterns.activePattern?.id == project.id &&
+            OfflineRenderBindings.cancelled(generation) == 0 &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+          await Share.shareXFiles(
+            [XFile(shareFile.path, mimeType: 'audio/mpeg')],
+            sharePositionOrigin: shareOrigin,
+          );
         }
-        await directory.delete(recursive: true).catchError((Object error) {
-          Log.e('Could not remove temporary render', 'SEQUENCER_V2', error);
-          return directory!;
-        });
+      } catch (_) {
+        if (mounted) _showSequencerSnackBar('Could not share the MP3.');
+      } finally {
+        _sharingTrack = false;
       }
+    }
+    if (saved && mounted &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      _showRecordingsOverlay(context, highlightNewest: true);
     }
   }
 
@@ -2061,6 +2336,25 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               ),
                               ListTile(
                                 leading: Icon(
+                                  Icons.audiotrack,
+                                  color: AppColors.of(context).sequencerAccent,
+                                ),
+                                title: Text(
+                                  'Render',
+                                  style: takesTitleStyle,
+                                ),
+                                onTap: () {
+                                  Navigator.of(drawerContext).pop();
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted) {
+                                      unawaited(_showRenderSettings());
+                                    }
+                                  });
+                                },
+                              ),
+                              ListTile(
+                                leading: Icon(
                                   Icons.graphic_eq,
                                   color: AppColors.of(context).sequencerAccent,
                                 ),
@@ -2095,25 +2389,6 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 onTap: () {
                                   HapticFeedback.lightImpact();
                                   _exportSnapshotFromNavMenu(drawerContext);
-                                },
-                              ),
-                              ListTile(
-                                leading: Icon(
-                                  Icons.audiotrack,
-                                  color: AppColors.of(context).sequencerAccent,
-                                ),
-                                title: Text(
-                                  'Render Audio (Experimental)',
-                                  style: takesTitleStyle,
-                                ),
-                                onTap: () {
-                                  Navigator.of(drawerContext).pop();
-                                  WidgetsBinding.instance
-                                      .addPostFrameCallback((_) {
-                                    if (mounted) {
-                                      unawaited(_renderAudioFromNavMenu());
-                                    }
-                                  });
                                 },
                               ),
                               ListTile(
@@ -2345,6 +2620,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                 child: SequencerBody(
                   onOpenNavMenu: () =>
                       _scaffoldKey.currentState?.openEndDrawer(),
+                  onTrackMenu: simpleSequencerUi ? _showTrackMenu : null,
                   onSettings: () => _navigateToSettings(context),
                 ),
               ),
@@ -2402,6 +2678,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
+    final colors = AppColors.of(context);
     return SafeArea(
       top: false,
       child: Container(
@@ -2410,7 +2687,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
           color: AppColors.of(context).isScore
               ? AppColors.of(context).sequencerPageBackground
               : AppColors.of(context).sequencerSurfaceRaised,
-          border: Border(
+          border: colors.usesSoftPads ? null : Border(
             top: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
           ),
         ),
@@ -2430,7 +2707,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
               builder: (context, constraints) {
                 final barHeight = constraints.maxHeight;
                 final double innerVerticalMargin = 4;
-                final double innerHorizontalMargin = 6;
+                final double innerHorizontalMargin = colors.usesSoftPads ? 12 : 6;
                 final double innerHeight = (barHeight - innerVerticalMargin * 2)
                     .clamp(0, double.infinity);
 
@@ -2441,8 +2718,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                   ),
                   child: Container(
                     height: innerHeight,
-                    decoration: BoxDecoration(
-                      color: AppColors.of(context).sequencerSurfaceRaised,
+                    decoration: colors.usesSoftPads ? null : BoxDecoration(
+                      color: colors.sequencerSurfaceRaised,
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
                           color: AppColors.of(context).sequencerBorder, width: 0.5),
@@ -2466,7 +2743,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                               curve: Curves.easeInOut,
                               width: chainWidth,
                               child: Padding(
-                                padding: const EdgeInsets.only(left: 10),
+                                padding: EdgeInsets.only(left: colors.usesSoftPads ? 0 : 10),
                                 child: Center(
                                   child: SizedBox(
                                     height: innerHeight - 8,
@@ -2485,17 +2762,15 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                               decoration: BoxDecoration(
                                                 color: AppColors.of(context)
                                                     .sequencerSurfaceBase,
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                                border: Border.all(
+                                                borderRadius: colors.padRadius(4),
+                                                border: colors.usesSoftPads ? null : Border.all(
                                                   color:
                                                       AppColors.of(context).sequencerBorder,
                                                   width: 0.5,
                                                 ),
                                               ),
                                               child: _SequencerTapBlinkChild(
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
+                                                borderRadius: colors.padRadius(4),
                                                 onTap: isRecording
                                                     ? null
                                                     : () {
@@ -2636,8 +2911,10 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                 height: innerHeight - 8,
                                 child: Container(
                                   decoration: BoxDecoration(
-                                    color: AppColors.of(context).isScore ? AppColors.of(context).sequencerPageBackground : AppColors.of(context).sequencerSurfaceBase,
-                                    borderRadius: BorderRadius.circular(4),
+                                    color: colors.usesSoftPads || !colors.isScore
+                                        ? colors.sequencerSurfaceBase
+                                        : colors.sequencerPageBackground,
+                                    borderRadius: colors.padRadius(4),
                                   ),
                                   clipBehavior: Clip.hardEdge,
                                   child: ValueListenableBuilder<bool>(
@@ -2658,7 +2935,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                               return LayoutBuilder(
                                                 builder: (context, box) {
                                                   final double perButtonWidth =
-                                                      box.maxWidth / 3;
+                                                      box.maxWidth / (simpleSequencerUi ? 2 : 3);
                                                   final double perButtonHeight =
                                                       box.maxHeight;
                                                   return Row(
@@ -2704,6 +2981,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                           ),
                                                         ),
                                                       ),
+                                                      if (!simpleSequencerUi)
                                                       SizedBox(
                                                         width: perButtonWidth,
                                                         height: perButtonHeight,
@@ -2805,9 +3083,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                               .transparent,
                                                           child: InkWell(
                                                             enableFeedback:
-                                                                _micRecording
-                                                                        ?.enabled !=
-                                                                    true,
+                                                                _micRecording?.busy != true &&
+                                                                _micRecording?.armed != true,
                                                             onTap: () async {
                                                               if (!appState
                                                                   .canInteractWithTutorialTarget(
@@ -2817,9 +3094,8 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                 return;
                                                               }
                                                               // Mechanical feedback can reach the built-in mic.
-                                                              if (_micRecording
-                                                                      ?.enabled !=
-                                                                  true) {
+                                                              if (_micRecording?.busy != true &&
+                                                                  _micRecording?.armed != true) {
                                                                 HapticFeedback
                                                                     .lightImpact();
                                                               }
@@ -2867,8 +3143,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                   Alignment
                                                                       .center,
                                                               color: isPlaying
-                                                                  ? AppColors.of(context)
-                                                                      .sequencerPrimaryButton
+                                                                  ? colors.usesSoftPads
+                                                                      ? colors.sequencerSelectedPad
+                                                                      : colors.sequencerPrimaryButton
                                                                   : Colors
                                                                       .transparent,
                                                               child:
@@ -2882,7 +3159,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                                                                       : Icons
                                                                           .play_arrow,
                                                                   size: 20,
-                                                                  color: isPlaying
+                                                                  color: colors.usesSoftPads
+                                                                      ? colors.sequencerText
+                                                                      : isPlaying
                                                                       ? Colors
                                                                           .white
                                                                       : AppColors.of(context)
@@ -2922,6 +3201,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
 
   Widget _buildSectionChain(int numSections, PlaybackState playbackState,
       {bool allActive = false}) {
+    final colors = AppColors.of(context);
     return ValueListenableBuilder<int>(
       valueListenable: playbackState.currentSectionNotifier,
       builder: (context, currentSection, child) {
@@ -2976,9 +3256,9 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
                       color: isCurrentSection
                           ? AppColors.of(context)
                               .sequencerLightText // match buttons icon color
-                          : const Color.fromARGB(255, 114, 114,
-                              110), // match inactive section settings button bg
-                      borderRadius: BorderRadius.circular(2),
+                          : colors.usesSoftPads ? colors.sequencerSurfaceRaised
+                          : const Color.fromARGB(255, 114, 114, 110),
+                      borderRadius: BorderRadius.circular(colors.usesSoftPads ? 4 : 2),
                     ),
                   );
                 }),

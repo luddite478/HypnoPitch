@@ -13,7 +13,9 @@ TextStyle _wheelLabelStyle(
   required Color color,
 }) {
   final base = Theme.of(context).textTheme.titleMedium ?? const TextStyle();
+  final colors = AppColors.of(context);
   return base.copyWith(
+    fontFamily: colors.usesSoftPads ? colors.monoFamily : base.fontFamily,
     fontSize: fontSize,
     fontWeight: fontWeight,
     color: color,

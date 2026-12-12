@@ -132,7 +132,12 @@ class SnapshotExporter {
     // Export sections using public getters
     final sections = <Map<String, dynamic>>[];
     for (int i = 0; i < sectionsCount; i++) {
+      final fades = _tableState.sectionFades(i);
+      final volume = _tableState.sectionVolume(i);
       sections.add({
+        if (volume != 100) 'volume_percent': volume,
+        if (fades.fadeIn != 0) 'fade_in_ms': fades.fadeIn,
+        if (fades.fadeOut != 0) 'fade_out_ms': fades.fadeOut,
         'start_step': _tableState.getSectionStartStep(i),
         'num_steps': _tableState.getSectionStepCount(i),
       });

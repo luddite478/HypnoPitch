@@ -93,6 +93,11 @@ static pthread_mutex_t g_stop_fade_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int g_stop_fade_in_progress = 0;
 static uint32_t g_stop_fade_generation = 0;
 
+int playback_stop_fade_is_active(void) {
+    NativeStateLock state_lock(native_state_mutex());
+    return g_stop_fade_in_progress;
+}
+
 // Seqlock helpers
 static inline void state_write_begin() { g_playback_state.version++; }
 static inline void state_write_end()   { g_playback_state.version++; }
@@ -676,6 +681,7 @@ int playback_start(int bpm, int start_step) {
 void playback_stop(void) {
     NativeStateLock state_lock(native_state_mutex());
     if (g_offline_rendering) return;
+    sunvox_preview_stop();
 #if defined(__APPLE__) || defined(__ANDROID__)
     mic_recording_stop();
 #endif
@@ -693,6 +699,7 @@ void playback_stop(void) {
     prnt_debug("⏹️ [PLAYBACK] Stopped sequencer");
     
     state_write_begin();
+    g_playback_state.current_section_loop = 0;
     state_update_prefix();
     state_write_end();
 }
@@ -706,6 +713,10 @@ void playback_cancel_render(void) {
     ++g_render_generation;
 }
 
+int playback_render_cancelled(uint32_t generation) {
+    return generation != g_render_generation;
+}
+
 int playback_render_progress(void) {
     return g_render_progress.load();
 }
@@ -713,6 +724,11 @@ int playback_render_progress(void) {
 namespace {
 constexpr int kRenderRate = 48000;
 constexpr int kRenderBlock = 1024;
+constexpr int kRenderTailFrames = 2 * kRenderRate;
+constexpr int kRenderTailFadeFrames = kRenderRate / 2;
+constexpr int kRenderClockTolerance = 2 * kRenderRate;
+constexpr float kRenderSilence = .0001f;  // -80 dBFS
+thread_local int* g_render_song_end_offset = nullptr;
 
 // The device is drained before use. Consume queued transport and DSP-clean
 // commands without sending the old project's tails to the output file.
@@ -743,6 +759,10 @@ struct OfflineTransport {
 };
 }  // namespace
 
+extern "C" void hypnopitch_song_end(int frame_offset) {
+    if (g_render_song_end_offset) *g_render_song_end_offset = frame_offset;
+}
+
 int64_t playback_render_wav(const char* path, uint32_t generation) {
     OfflineTransport transport;
     int64_t estimated_frames = 0;
@@ -763,11 +783,13 @@ int64_t playback_render_wav(const char* path, uint32_t generation) {
             steps += int64_t(table_get_section_step_count(section)) * repeats;
         }
         estimated_frames = steps * kRenderRate * 15 / g_playback_state.bpm;
-        // PCM16 stereo uses four bytes per frame. Bound the classic WAV size,
+        // Float32 stereo uses eight bytes per frame. Bound the scratch WAV size,
         // including the render clock tolerance and the largest possible tail.
         if (estimated_frames <= 0 ||
-            (estimated_frames + 12 * kRenderRate) * 4 + 4096 > UINT32_MAX) return -4;
+            (estimated_frames + kRenderClockTolerance + kRenderTailFrames + kRenderBlock) * 8 + 4096
+                > UINT32_MAX) return -4;
         stop_fade_cancel_and_restore_unity();
+        sunvox_preview_stop();
         g_offline_rendering = true;
         transport.owns_engine = true;
     }
@@ -776,7 +798,7 @@ int64_t playback_render_wav(const char* path, uint32_t generation) {
         ma_device_stop(&g_audio_device) != MA_SUCCESS) return -1;
 
     ma_encoder encoder{};
-    const auto config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_s16, 2, kRenderRate);
+    const auto config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 2, kRenderRate);
     if (ma_encoder_init_file(path, &config, &encoder) != MA_SUCCESS) return -3;
 
     int64_t result = -1;
@@ -790,39 +812,55 @@ int64_t playback_render_wav(const char* path, uint32_t generation) {
     }
 
     int64_t frames = 0;
-    int64_t tail = 0;
-    int quiet = 0;
-    bool ended = false;
+    int64_t song_end = -1;
+    int64_t tail_end = -1;
+    int64_t audible_end = -1;
     const uint32_t epoch = sv_get_ticks();
     const uint64_t ticks_per_second = sv_get_ticks_per_second();
     float pcm[kRenderBlock * 2];
-    int16_t wav[kRenderBlock * 2];
     while (started) {
         if (generation != g_render_generation) { result = -2; break; }
+        const int count = song_end < 0 ? kRenderBlock : std::min<int64_t>(kRenderBlock, tail_end - frames);
         const uint32_t timestamp = epoch + frames * ticks_per_second / kRenderRate;
-        const int rendered = sv_audio_callback(pcm, kRenderBlock, 0, timestamp);
+        int song_end_offset = -1;
+        g_render_song_end_offset = &song_end_offset;
+        const int rendered = sv_audio_callback(pcm, count, 0, timestamp);
+        g_render_song_end_offset = nullptr;
         if (rendered < 0) break;
-        ma_pcm_f32_to_s16(wav, pcm, kRenderBlock * 2, ma_dither_mode_none);
-        ma_uint64 written = 0;
-        if (ma_encoder_write_pcm_frames(&encoder, wav, kRenderBlock, &written) != MA_SUCCESS ||
-            written != kRenderBlock) { result = -3; break; }
-        frames += kRenderBlock;
-        if (ended) {
-            tail += kRenderBlock;
-            // App delay buses have at most two seconds between echoes.
-            const bool silent = std::all_of(pcm, pcm + kRenderBlock * 2,
-                [](float sample) { return std::abs(sample) < .0001f; });
-            quiet = silent ? quiet + kRenderBlock : 0;
-            if (quiet > 2 * kRenderRate || tail >= 10 * kRenderRate) {
-                result = frames;
-                break;
+        if (song_end < 0 && sv_end_of_song(SUNVOX_SLOT) == 1) {
+            if (song_end_offset < 0 || song_end_offset > count) break;
+            song_end = frames + song_end_offset;
+            if (song_end + kRenderClockTolerance < estimated_frames ||
+                song_end > estimated_frames + kRenderClockTolerance) break;
+            tail_end = song_end + kRenderTailFrames;
+            audible_end = song_end;
+        }
+        if (song_end >= 0) {
+            const int tail_start = std::max<int64_t>(0, song_end - frames);
+            for (int frame = tail_start; frame < count; ++frame) {
+                float* stereo = pcm + frame * 2;
+                const int64_t remaining = tail_end - (frames + frame + 1);
+                // Measure before fading so the automatic fade can reach zero.
+                if (fabsf(stereo[0]) >= kRenderSilence || fabsf(stereo[1]) >= kRenderSilence)
+                    audible_end = frames + frame + 1;
+                if (remaining >= kRenderTailFadeFrames - 1) continue;
+                const float gain = 0.5 - 0.5 * cos(3.14159265358979323846 * remaining /
+                    (kRenderTailFadeFrames - 1));
+                stereo[0] *= gain;
+                stereo[1] *= gain;
             }
-        } else if (sv_end_of_song(SUNVOX_SLOT) == 1) {
-            if (frames + 2 * kRenderRate < estimated_frames) break;
-            ended = true;
-        } else if (frames > estimated_frames + 2 * kRenderRate) {
+        }
+        ma_uint64 written = 0;
+        if (ma_encoder_write_pcm_frames(&encoder, pcm, count, &written) != MA_SUCCESS ||
+            written != count) { result = -3; break; }
+        frames += count;
+        if (song_end >= 0 && frames == tail_end) {
+            // Keep gaps between echoes and any intentional silence in the song.
+            // The finalizer copies only this audible prefix of the scratch WAV.
+            result = audible_end;
             break;
         }
+        if (song_end < 0 && frames > estimated_frames + kRenderClockTolerance) break;
         g_render_progress = int(std::min<int64_t>(99, frames * 100 / estimated_frames));
     }
     ma_encoder_uninit(&encoder);
@@ -994,6 +1032,17 @@ static void switch_to_section_at_start(int section_index) {
 void switch_to_section_immediate(int section_index) { switch_to_section_at_start(section_index); }
 void switch_to_section_seamless_song_mode(int section_index) { switch_to_section_at_start(section_index); }
 void switch_to_section(int section_index) { switch_to_section_at_start(section_index); }
+
+// Called with native control and SunVox render exclusion during section insert.
+void playback_insert_section_loops(int index, int old_count, int source) {
+    auto& counts = g_playback_state.sections_loops_num_storage;
+    const int copied = std::max(MIN_SECTION_LOOPS, counts[source]);
+    state_write_begin();
+    for (int i = old_count; i > index; --i) counts[i] = counts[i - 1];
+    counts[index] = copied;
+    state_update_prefix();
+    state_write_end();
+}
 
 // Set section loops count
 void playback_set_section_loops_num(int section, int loops) {
@@ -1320,7 +1369,9 @@ void playback_set_enhanced_logging(int enabled) {
 static void poll_playback_once(void) {
     NativeStateLock state_lock(native_state_mutex());
     if (g_offline_rendering) return;
-    if (!g_initialized || !sunvox_wrapper_is_initialized() || !g_sequencer_playing) return;
+    if (!g_initialized || !sunvox_wrapper_is_initialized()) return;
+    sunvox_preview_flush_pending_cell();
+    if (!g_sequencer_playing) return;
     if (sunvox_wrapper_section_seek_pending()) return;
     NativeAudioEditLock render;
     if (!render) return;

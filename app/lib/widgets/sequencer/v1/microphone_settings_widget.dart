@@ -50,7 +50,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
               padding: EdgeInsets.all(padding),
           decoration: BoxDecoration(
                 color: AppColors.of(context).sequencerSurfaceBase,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).panelRadius(),
             border: Border.all(
               color: AppColors.of(context).sequencerBorder,
                   width: 1,
@@ -201,7 +201,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
           color: isSelected 
               ? AppColors.of(context).sequencerAccent
               : AppColors.of(context).sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
             color: AppColors.of(context).sequencerBorder,
             width: 0.5,
@@ -265,7 +265,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
       ),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 1,
@@ -311,7 +311,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
       padding: EdgeInsets.symmetric(horizontal: padding * 0.5, vertical: padding * 0.3),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
       ),
       child: SingleChildScrollView(
@@ -336,7 +336,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                     color: isSelected 
                         ? AppColors.of(context).sequencerAccent.withOpacity(0.3)
                         : AppColors.of(context).sequencerSurfacePressed,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: AppColors.of(context).padRadius(4),
                     border: Border.all(
                       color: isSelected 
                           ? AppColors.of(context).sequencerAccent
@@ -398,7 +398,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
           padding: EdgeInsets.symmetric(horizontal: padding * 0.5, vertical: padding * 0.3),
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           child: Row(
@@ -422,7 +422,7 @@ class _MicrophoneSettingsWidgetState extends State<MicrophoneSettingsWidget> {
                             : (hasRecording 
                                 ? AppColors.of(context).sequencerSurfaceBase.withOpacity(0.8)
                                 : AppColors.of(context).sequencerSurfaceBase),
-                        borderRadius: BorderRadius.circular(2),
+                        borderRadius: AppColors.of(context).padRadius(2),
                         border: Border.all(
                           color: hasRecording 
                               ? AppColors.of(context).sequencerAccent.withOpacity(0.5)
@@ -528,7 +528,7 @@ class _MicLabelWithLevelState extends State<_MicLabelWithLevel>
       padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceBase,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
       ),
       child: Stack(

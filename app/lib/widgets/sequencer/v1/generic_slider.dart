@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../utils/app_colors.dart';
 import 'package:flutter/foundation.dart';
 import '../../../state/sequencer/slider_overlay.dart';
@@ -67,7 +68,9 @@ class ValueDisplayThumbShape extends SliderComponentShape {
     
     // Draw the thumb background
     final Paint thumbPaint = Paint()
-      ..color = appearance.sequencerAccent
+      ..color = appearance.usesSoftPads
+          ? appearance.sequencerSelectedPad
+          : appearance.sequencerAccent
       ..style = PaintingStyle.fill;
     
     canvas.drawCircle(center, thumbRadius, thumbPaint);
@@ -78,16 +81,18 @@ class ValueDisplayThumbShape extends SliderComponentShape {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.0;
     
-    canvas.drawCircle(center, thumbRadius, borderPaint);
+    if (!appearance.usesSoftPads) canvas.drawCircle(center, thumbRadius, borderPaint);
     
     // Draw the value text
     final TextPainter textPainter = TextPainter(
       text: TextSpan(
         text: this.value,
         style: TextStyle(
-          color: appearance.isScore ? appearance.sequencerActionIdleText : Colors.white,
-          fontSize: thumbRadius * 0.6,
-          fontWeight: FontWeight.bold,
+          color: appearance.usesSoftPads ? appearance.sequencerText
+              : appearance.isScore ? appearance.sequencerOnAccent : Colors.white,
+          fontFamily: appearance.usesSoftPads ? appearance.monoFamily : null,
+          fontSize: appearance.usesSoftPads ? 11 : thumbRadius * 0.6,
+          fontWeight: appearance.usesSoftPads ? FontWeight.w500 : FontWeight.bold,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -183,15 +188,21 @@ class _GenericSliderState extends State<GenericSlider> {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
-    final thumbRadius = (widget.height * 0.15).clamp(20.0, 40.0); // Much larger thumb
+    final thumbRadius = colors.usesSoftPads
+        ? 14.0
+        : (widget.height * 0.15).clamp(20.0, 40.0);
     final double displayedValue = _transientValue ?? widget.value;
     final currentValueText = _formatValue(displayedValue);
     
     final sliderTheme = SliderTheme.of(context).copyWith(
-      activeTrackColor: colors.sequencerAccent,
+      activeTrackColor: colors.usesSoftPads
+          ? colors.sequencerLightText.withValues(alpha: .5)
+          : colors.sequencerAccent,
       inactiveTrackColor: colors.sequencerBorder,
-      thumbColor: colors.sequencerAccent,
-      trackHeight: (widget.height * 0.04).clamp(2.0, 8.0),
+      thumbColor: colors.usesSoftPads
+          ? colors.sequencerSelectedPad
+          : colors.sequencerAccent,
+      trackHeight: colors.usesSoftPads ? 2 : (widget.height * 0.04).clamp(2.0, 8.0),
       thumbShape: ValueDisplayThumbShape(
         value: currentValueText,
         appearance: colors,
@@ -214,6 +225,7 @@ class _GenericSliderState extends State<GenericSlider> {
         }
       },
       onChangeStart: (newValue) {
+        HapticFeedback.selectionClick();
         setState(() {
           _transientValue = newValue;
         });

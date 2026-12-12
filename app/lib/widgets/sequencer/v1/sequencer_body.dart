@@ -46,11 +46,13 @@ class _SectionPagePhysics extends PageScrollPhysics {
 
 class SequencerBody extends StatefulWidget {
   final VoidCallback? onOpenNavMenu;
+  final ValueChanged<Rect>? onTrackMenu;
   final VoidCallback? onSettings;
 
   const SequencerBody({
     super.key,
     this.onOpenNavMenu,
+    this.onTrackMenu,
     this.onSettings,
   });
 
@@ -230,6 +232,7 @@ class _SequencerBodyState extends State<SequencerBody> {
               child: SoundGridSideControlWidget(
             side: SideControlSide.left,
             onOpenNavMenu: widget.onOpenNavMenu,
+            onTrackMenu: widget.onTrackMenu,
             onSettings: widget.onSettings,
           )),
         ),

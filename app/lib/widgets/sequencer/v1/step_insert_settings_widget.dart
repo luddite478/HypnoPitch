@@ -44,7 +44,7 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
                 color: AppColors.of(context).sequencerSurfaceBase,
-                borderRadius: BorderRadius.circular(2), // Sharp corners
+                borderRadius: AppColors.of(context).panelRadius(),
                 border: Border.all(
                   color: AppColors.of(context).sequencerBorder,
                   width: 1,
@@ -122,7 +122,7 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
           ),
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfaceBase,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           child: Center(
@@ -152,7 +152,7 @@ class _StepInsertSettingsWidgetState extends State<StepInsertSettingsWidget> {
       padding: EdgeInsets.symmetric(horizontal: padding * 0.3, vertical: padding * 0.15),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 1,

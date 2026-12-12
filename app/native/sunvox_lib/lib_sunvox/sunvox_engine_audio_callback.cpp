@@ -83,8 +83,12 @@ extern "C" int hypnopitch_cell_velocity(int pattern, int track, int line, int mo
 // SunVox pitch units; INT_MAX means no host target.
 extern "C" int hypnopitch_cell_pitch(int pattern, int track, int line, int module) __attribute__((weak));
 // Optional host mixer. The sink and its context are borrowed for this call only.
+extern "C" void hypnopitch_section_fade_range(const void* net, int offset, int frames,
+    int pattern, int repeat, int repeats, int line, int lines, double in_line,
+    double line_frames, int rate) __attribute__((weak));
 extern "C" void hypnopitch_song_section_mixer(int next_pattern, void* context,
     void (*set_control)(void*, int module, int controller, int value)) __attribute__((weak));
+extern "C" void hypnopitch_song_end(int frame_offset) __attribute__((weak));
 // ===== END MODIFICATION =====
 
 struct song_mixer_boundary
@@ -2465,6 +2469,21 @@ static bool sunvox_render_piece_of_sound_level2(
 	}
 #endif
 #endif
+        if( size > 0 && ( s->flags & SUNVOX_FLAG_MAIN ) && hypnopitch_section_fade_range )
+        {
+            int pattern = s->playing == 1 ? s->single_pattern_play : -1;
+            if( (unsigned)pattern >= (unsigned)s->pats_num ||
+                (unsigned)pattern >= SUNVOX_MAX_PATTERN_LOOP_TRACKING ||
+                !s->pats[ pattern ] )
+                pattern = -1;
+            hypnopitch_section_fade_range( s->net, ptr, size, pattern,
+                pattern < 0 ? 0 : s->pattern_current_loop[ pattern ],
+                pattern < 0 ? 0 : s->pattern_loop_counts[ pattern ],
+                pattern < 0 ? 0 : s->line_counter - s->pats_info[ pattern ].x,
+                pattern < 0 ? 0 : s->pats[ pattern ]->lines,
+                ( (double)s->speed_counter * one_tick + s->tick_counter ) / 256.0,
+                (double)s->speed * one_tick / 256.0, freq );
+        }
 	ptr += size;
 	int handle_tick = 0;
 	if( s->sync_mode )
@@ -2628,6 +2647,8 @@ static bool sunvox_render_piece_of_sound_level2(
 		    {
 			if( s->stop_at_the_end_of_proj )
 			{
+			    if( ( s->flags & SUNVOX_FLAG_MAIN ) && hypnopitch_song_end )
+				hypnopitch_song_end( s->level1_offset + ptr );
 			    sunvox_note temp_note;
 			    temp_note.note = NOTECMD_STOP;
 			    temp_note.vel = 0;

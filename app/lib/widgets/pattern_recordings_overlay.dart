@@ -630,7 +630,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     }
     final added = await libraryState.addToLibrary(
       localPath: resolved,
-      format: 'mp3',
+      format: resolved.toLowerCase().endsWith('.wav') ? 'wav' : 'mp3',
       duration: checkpoint.audioDuration,
       sizeBytes: sizeBytes,
       customName: _suggestedTakeLibraryName(checkpoint.createdAt),
@@ -1058,7 +1058,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
   ) async {
     if (!shareContext.mounted) return;
     await Share.shareXFiles(
-      [XFile(resolvedPath, mimeType: 'audio/mpeg')],
+      [XFile(resolvedPath, mimeType: resolvedPath.toLowerCase().endsWith('.wav')
+          ? 'audio/wav' : 'audio/mpeg')],
       text: 'Check out my take!',
       sharePositionOrigin: getSharePositionOrigin(shareContext),
     );

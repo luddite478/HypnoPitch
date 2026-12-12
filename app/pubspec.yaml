@@ -1,7 +1,7 @@
 description: HypnoPitch — pattern sequencer and audio app.
 environment:
   sdk: '>=3.4.4 <4.0.0'
-version: 1.1.12+42
+version: 1.1.13+44
 flutter:
   assets:
     - samples/
@@ -79,5 +79,5 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "icons/white_mane1_cut_2.png"
+  image_path: "icons/hypnopitch-step-keys-1024.png"
   remove_alpha_ios: true

@@ -55,6 +55,9 @@ typedef struct {
 typedef struct {
     int start_step;             // Starting step in the table
     int num_steps;              // Number of steps in this section
+    int fade_in_ms;
+    int fade_out_ms;
+    int volume_percent;         // Whole-section gain, 0..100
 } Section;
 
 // Layer structure - per-section fixed number of layers with length (columns count)
@@ -277,6 +280,13 @@ int table_get_section_at_step(int step);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void table_set_section_step_count(int section_index, int steps, int undo_record);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_fades(int section, int fade_in_ms, int fade_out_ms, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_volume(int section, int percent, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+int table_insert_section_copy(int source_index, int target_index, int undo_record);
 
 
 // Section append/delete

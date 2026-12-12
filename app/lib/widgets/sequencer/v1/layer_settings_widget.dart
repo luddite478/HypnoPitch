@@ -137,7 +137,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
                 color: AppColors.of(context).sequencerSurfaceBase,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: AppColors.of(context).panelRadius(),
                 border: Border.all(
                   color: AppColors.of(context).sequencerBorder,
                   width: 1,
@@ -345,7 +345,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: AppColors.of(context).sequencerSurfaceBase,
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: AppColors.of(context).padRadius(2),
               border: Border.all(
                 color: AppColors.of(context).sequencerBorder,
                 width: 1,
@@ -392,8 +392,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     final colors = AppColors.of(context);
     final textStyle = TextStyle(
       color: selected
-          ? AppColors.of(context).sequencerPageBackground
-          : AppColors.of(context).sequencerText,
+          ? (colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground)
+          : colors.sequencerPadText,
       fontSize: fontSize,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.5,
@@ -420,9 +420,10 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             height: colors.isScore ? 28 : height,
             decoration: BoxDecoration(
               color: selected
-                  ? AppColors.of(context).sequencerAccent
+                  ? colors.sequencerSelectedPad
+                  : colors.usesSoftPads ? colors.sequencerInactivePad
                   : colors.isScore ? Colors.transparent : colors.sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(colors.isScore ? 6 : 2),
+              borderRadius: colors.padRadius(colors.isScore ? 6 : 2),
               border: colors.isScore ? null : Border.all(
                 color: AppColors.of(context).sequencerBorder,
                 width: 0.5,
@@ -532,7 +533,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       padding: const EdgeInsets.all(innerPadding),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfacePressed,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: AppColors.of(context).padRadius(4),
         border: Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 0.5,
@@ -560,7 +561,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               decoration: BoxDecoration(
                 color:
                     isSequence ? AppColors.of(context).sequencerAccent : Colors.transparent,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: AppColors.of(context).padRadius(3),
                 boxShadow: isSequence
                     ? [
                         BoxShadow(
@@ -603,7 +604,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                 color: !isSequence
                     ? AppColors.of(context).sequencerAccent
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: AppColors.of(context).padRadius(3),
                 boxShadow: !isSequence
                     ? [
                         BoxShadow(
@@ -668,7 +669,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           color: isSelected
               ? AppColors.of(context).sequencerAccent
               : AppColors.of(context).sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(2),
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
             color: AppColors.of(context).sequencerBorder,
             width: 0.5,
@@ -801,7 +802,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         height: size,
         decoration: BoxDecoration(
           color: AppColors.of(context).sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: AppColors.of(context).padRadius(4),
           boxShadow: [
             BoxShadow(
               color: AppColors.of(context).sequencerShadow,
@@ -839,7 +840,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       ),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(
           color: AppColors.of(context).sequencerBorder,
           width: 1,
@@ -892,7 +893,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                                 constraints: const BoxConstraints(minWidth: 0),
                                 decoration: BoxDecoration(
                                   color: AppColors.of(context).sequencerSurfacePressed,
-                                  borderRadius: BorderRadius.circular(4),
+                                  borderRadius: AppColors.of(context).padRadius(4),
                                 ),
                                 alignment: Alignment.center,
                                 child: FittedBox(
@@ -987,7 +988,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
@@ -1049,7 +1050,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
@@ -1163,7 +1164,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               horizontal: padding * 0.3, vertical: padding * 0.15),
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
               color: AppColors.of(context).sequencerBorder,
               width: 1,
@@ -1263,7 +1264,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                   color: isSelected
                       ? AppColors.of(context).sequencerAccent.withOpacity(0.3)
                       : AppColors.of(context).sequencerSurfacePressed,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: AppColors.of(context).padRadius(4),
                   border: Border.all(
                     color: isSelected
                         ? AppColors.of(context).sequencerAccent
@@ -1332,7 +1333,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           padding: EdgeInsets.symmetric(horizontal: px, vertical: py),
           decoration: BoxDecoration(
             color: AppColors.of(context).sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
               color: AppColors.of(context).sequencerBorder,
               width: 1,
@@ -1454,13 +1455,13 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
         color: AppColors.of(context).sequencerSurfaceBase,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       foregroundDecoration: mutedVisual
           ? BoxDecoration(
               color: Colors.black.withOpacity(0.18),
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: AppColors.of(context).padRadius(2),
             )
           : null,
       child: LayoutBuilder(

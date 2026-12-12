@@ -516,6 +516,16 @@ class SnapshotImporter {
         final numSteps = sectionData['num_steps'] as int;
         debugPrint('  Section $i: $numSteps steps');
         _tableState.setSectionStepCount(i, numSteps, undoRecord: false);
+        final volume = sectionData['volume_percent'];
+        _tableState.setSectionVolume(
+          i, volume is int ? volume : 100, undoRecord: false,
+        );
+        _tableState.setSectionFades(
+          i,
+          sectionData['fade_in_ms'] is int ? sectionData['fade_in_ms'] as int : 0,
+          sectionData['fade_out_ms'] is int ? sectionData['fade_out_ms'] as int : 0,
+          undoRecord: false,
+        );
       }
 
       // Import layers using bulk update - CRITICAL: ensure all sections get their layer data

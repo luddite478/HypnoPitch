@@ -49,6 +49,7 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
+    final colors = AppColors.of(context);
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: EdgeInsets.zero,
@@ -59,25 +60,19 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
             height: math.min((screen.height * 0.8).clamp(400.0, 700.0),
                 constraints.maxHeight),
             decoration: BoxDecoration(
-              color: AppColors.of(context).sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(1),
-              border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
+              color: colors.sequencerSurfaceRaised,
+              borderRadius: colors.panelRadius(10),
             ),
             child: Column(
               children: [
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                          color: AppColors.of(context).sequencerBorder, width: 0.5),
-                    ),
-                  ),
                   child: Row(
                     children: [
                       Icon(Icons.mic,
-                          color: AppColors.of(context).sequencerAccent, size: 20),
+                          color: AppColors.of(context).sequencerAccent,
+                          size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -107,21 +102,24 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
                       Row(
                         children: [
                           Flexible(
-                            child: _sectionLabel(context, 'VOICE ISOLATION', bottomPadding: 0),
+                            child: _sectionLabel(context, 'VOICE ISOLATION',
+                                bottomPadding: 0),
                           ),
                           IconButton(
                             tooltip: 'About voice isolation',
                             iconSize: 16,
                             visualDensity: VisualDensity.compact,
                             icon: Icon(Icons.info_outline,
-                                color: AppColors.of(context).sequencerLightText),
+                                color:
+                                    AppColors.of(context).sequencerLightText),
                             onPressed: () => _showVoiceIsolationInfo(context),
                           ),
                         ],
                       ),
                       for (final entry in modelLabels.entries)
                         if (availableModels.contains(entry.key))
-                          _choice(context,
+                          _choice(
+                            context,
                             label: entry.value,
                             selected: model == entry.key,
                             onTap: canChangeModel
@@ -168,8 +166,7 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
                               ? () => onOutputChanged?.call(true)
                               : null),
                       const SizedBox(height: 12),
-                      Text(
-                          'Bluetooth headphones are not supported currently.',
+                      Text('Bluetooth headphones are not supported currently.',
                           style: TextStyle(
                               color: AppColors.of(context).sequencerLightText,
                               fontSize: 12)),
@@ -210,7 +207,9 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
     );
   }
 
-  Widget _sectionLabel(BuildContext context, String label, {double bottomPadding = 8}) => Padding(
+  Widget _sectionLabel(BuildContext context, String label,
+          {double bottomPadding = 8}) =>
+      Padding(
         padding: EdgeInsets.only(bottom: bottomPadding),
         child: Text(label,
             style: TextStyle(
@@ -221,40 +220,38 @@ class MicrophoneSampleSettingsOverlay extends StatelessWidget {
             )),
       );
 
-  Widget _choice(BuildContext context, {
+  Widget _choice(
+    BuildContext context, {
     required String label,
     required bool selected,
     VoidCallback? onTap,
-  }) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Semantics(
-          selected: selected,
-          child: Material(
-            color: selected
-                ? AppColors.of(context).sequencerSurfacePressed
-                : AppColors.of(context).sequencerSurfaceBase,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(2),
-              side: BorderSide(
-                color: selected
-                    ? AppColors.of(context).sequencerAccent
-                    : AppColors.of(context).sequencerBorder,
-                width: 0.5,
-              ),
-            ),
-            child: ListTile(
-              dense: true,
-              title: Text(label,
-                  style: TextStyle(
-                      color: AppColors.of(context).sequencerText, fontSize: 14)),
-              trailing: selected
-                  ? Icon(Icons.check,
-                      size: 18, color: AppColors.of(context).sequencerLightText)
-                  : null,
-              onTap: onTap,
-            ),
+  }) {
+    final colors = AppColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        selected: selected,
+        child: Material(
+          color: selected
+              ? colors.sequencerSurfacePressed
+              : colors.sequencerInactivePad,
+          shape: RoundedRectangleBorder(
+            borderRadius: colors.padRadius(6),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            dense: true,
+            title: Text(label,
+                style: TextStyle(
+                    color: AppColors.of(context).sequencerText, fontSize: 14)),
+            trailing: selected
+                ? Icon(Icons.check,
+                    size: 18, color: AppColors.of(context).sequencerLightText)
+                : null,
+            onTap: onTap,
           ),
         ),
-      );
+      ),
+    );
+  }
 }

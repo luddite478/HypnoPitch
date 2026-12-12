@@ -1,3 +1,4 @@
+import '../../../config/feature_flags.dart';
 import '../../../utils/musical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -153,6 +154,11 @@ class GridCellDragData {
 }
 
 enum GestureMode { undetermined, scrolling, selecting }
+
+String _commandText(CellCommand command) {
+  if (!simpleSequencerUi) return command.symbol;
+  return command == CellCommand.noteOff ? 'OFF' : 'FADE';
+}
 
 /// Row/cell geometry shared by [_SampleGridWidgetState._buildGridRow] and
 /// [_SampleGridWidgetState._positionToCellIndex]. Uses the grid viewport width
@@ -1199,8 +1205,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
-  /// Multi-select outline: strong bottom and left edges, softer top and right.
-  /// When two selected cells touch, shared edges use a thin seam so the block does not look doubled.
+  /// Cell outline used outside a dragged selection range.
   Border _selectionBorderForCell({
     required int index,
     required int gridCols,
@@ -1329,7 +1334,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         final isScoreEvent = colors.isScore && hasPlacedSampleForDisplay &&
             !isMicStart && !isMicTrail && !showLane;
         Color cellColor;
-        if (command != null && !isPendingMovedSource) {
+        if (!simpleSequencerUi && command != null && !isPendingMovedSource) {
           cellColor = colors.sequencerSurfaceRaised;
         } else if (isMicStart || isMicTrail || showLane) {
           cellColor = Color.alphaBlend(
@@ -1348,11 +1353,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           cellColor = isAlternateRow
               ? AppColors.of(context).sequencerCellEmptyAlternate
               : AppColors.of(context).sequencerCellEmpty;
-        }
-        if (!colors.isScore && isMicColumn && !isMicStart && !isMicTrail) {
-          cellColor = Color.alphaBlend(
-              AppColors.of(context).sequencerMicColumnTint.withValues(alpha: 0.05),
-              cellColor);
         }
 
         return DragTarget<Object>(
@@ -1403,33 +1403,42 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             final colors = AppColors.of(context);
             final bool isDragHovering = candidateData.isNotEmpty;
             final bool isSelected = selectedSet.contains(index);
-            final selectedBorder = _selectionCellIndices.contains(index) &&
+            final isRangeSelection =
+                isInSelectionMode && _selectionCellIndices.length > 1;
+            final hasCellSelection = _selectionCellIndices.contains(index) &&
+                    (!isMicColumn || isInSelectionMode) &&
                     !showLane &&
-                    context.read<EditState>().micLaneSelection == null
-                ? _selectionBorderForCell(
+                    context.read<EditState>().micLaneSelection == null;
+            final selectedBorder = !hasCellSelection ? null
+                : colors.usesSoftPads
+                  ? Border.all(color: colors.sequencerSelectionBorder.withValues(alpha: .85))
+                  : _selectionBorderForCell(
                     index: index,
                     gridCols: gridCols,
                     row: row,
                     col: col,
                     selectedSet: _selectionCellIndices,
-                  )
-                : null;
+                  );
+            final surfaceRadius = isScoreEvent || (colors.usesSoftPads && hasCellSelection && !isRangeSelection)
+                ? BorderRadius.circular(4)
+                : BorderRadius.zero;
 
             Widget buildSurface(Color fill, {LinearGradient? gradient}) => Container(
               key: cellTutorialKey,
               width: double.infinity,
               height: double.infinity,
-              foregroundDecoration: selectedBorder == null
+              foregroundDecoration: selectedBorder == null || isRangeSelection
                   ? null
-                  : BoxDecoration(border: selectedBorder),
+                  : BoxDecoration(border: selectedBorder, borderRadius: surfaceRadius),
               decoration: BoxDecoration(
                 color: isDragHovering
                     ? AppColors.of(context).sequencerAccent.withOpacity(0.8)
-                    : fill,
+                    : colors.usesSoftPads && hasCellSelection &&
+                            !isRangeSelection && !isScoreEvent && command == null
+                        ? colors.sequencerSelectedPad
+                        : fill,
                 gradient: isDragHovering ? null : gradient,
-                borderRadius: isScoreEvent
-                    ? BorderRadius.circular(4)
-                    : BorderRadius.zero,
+                borderRadius: surfaceRadius,
                 border: colors.isScore ? null : selectedBorder != null
                     ? _transparentSelectionBorder(selectedBorder)
                     : isMicColumn || showLane || isMicStart || isMicTrail
@@ -1473,11 +1482,14 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         padding: EdgeInsets.all(actualPadding),
                         child: command != null && !isPendingMovedSource
                             ? (coveredByLane ? null : Center(
-                                child: Text(command.symbol,
-                                  semanticsLabel: command.label,
-                                  style: TextStyle(
-                                    fontFamily: colors.monoFamily,
-                                    color: colors.sequencerText,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(_commandText(command),
+                                    semanticsLabel: command.label,
+                                    style: TextStyle(
+                                      fontFamily: colors.monoFamily,
+                                      color: colors.sequencerText,
+                                    ),
                                   ),
                                 ),
                               ))
@@ -1628,11 +1640,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                   builder: (_) {
                     if (command != null) {
                       return Material(
-                        color: colors.sequencerSurfaceRaised,
+                        color: simpleSequencerUi ? Colors.transparent : colors.sequencerSurfaceRaised,
                         child: SizedBox(
                           width: 76,
                           height: 42,
-                          child: Center(child: Text(command.symbol)),
+                          child: Center(child: Text(_commandText(command))),
                         ),
                       );
                     }
@@ -2136,7 +2148,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           decoration: colors.isScore ? BoxDecoration(color: colors.sequencerCellEmpty) : null,
           foregroundDecoration: colors.isScore && rowIndex % 4 == 0
               ? BoxDecoration(border: Border(top: BorderSide(
-                  color: colors.sequencerBorder, strokeAlign: BorderSide.strokeAlignInside)))
+                  color: colors.usesSoftPads
+                      ? colors.sequencerBorder.withValues(alpha: .4)
+                      : colors.sequencerBorder,
+                  strokeAlign: BorderSide.strokeAlignInside)))
               : null,
           padding: EdgeInsets.symmetric(
             horizontal: 0,
@@ -2256,19 +2271,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           child: TutorialPulseWidget(
             enabled: tutorialStep == TutorialStep.sequencerLayersHint &&
                 !appState.isLayersTabDone,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: colors.padRadius(),
             child: Container(
               width: tabWidth,
-              height: colors.isScore ? 28 : null,
+              height: colors.usesSoftPads ? 32 : colors.isScore ? 28 : null,
               padding: EdgeInsets.symmetric(horizontal: 4, vertical: colors.isScore ? 3 : 6),
-              foregroundDecoration: isActive && layerSettingsSelected
+              foregroundDecoration: !colors.usesSoftPads && isActive && layerSettingsSelected
                   ? _layerTabSelectionOutline()
                   : null,
               decoration: BoxDecoration(
                 color: isActive
-                    ? AppColors.of(context).sequencerAccent
-                    : colors.isScore ? Colors.transparent : colors.sequencerSurfaceBase, // Inactive tabs recessed
-                borderRadius: BorderRadius.circular(2), // Sharp corners
+                    ? colors.sequencerSelectedPad
+                    : colors.usesSoftPads ? colors.sequencerInactivePad
+                    : colors.isScore ? Colors.transparent : colors.sequencerSurfaceBase,
+                borderRadius: colors.padRadius(),
                 border: colors.isScore ? null : Border.all(
                   color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
@@ -2299,8 +2315,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                   sequencerLayerLabelForIndex(gridIndex),
                   style: TextStyle(
                     color: isActive
-                        ? AppColors.of(context).sequencerPageBackground
-                        : AppColors.of(context).sequencerLightText,
+                        ? colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground
+                        : colors.sequencerLightText,
                     fontSize: colors.isScore ? 12 : 14,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 1,
@@ -2528,7 +2544,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final bank = context.read<SampleBankState>();
     final children = <Widget>[];
     final edit = context.read<EditState>();
-    final selectedMicColumn = colors.isScore &&
+    final selectedMicColumn = mic?.microphoneMode == true &&
             !edit.isInSelectionMode &&
             widget.sectionIndexOverride == null
         ? mic?.selectedColumn
@@ -2694,9 +2710,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           ));
         }
       }
-      // Column selection can include empty rows for MIC arming. White
-      // outlines belong only to the actual recordings selected in that column.
-      if ((!colors.isScore || !micSelected) && (selection?.column == index ||
+      // MIC column selection is shown by a tint across the whole column.
+      if (!micSelected && (selection?.column == index ||
           edit.isInSelectionMode ||
           edit.hasSelection)) {
         var piece = 0;
@@ -2746,10 +2761,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             width: metrics.actualCellWidth,
             height: metrics.actualRowHeight,
             child: Center(
-              child: Text(command.symbol,
+              child: Text(_commandText(command),
                 semanticsLabel: command.label,
                 style: TextStyle(
-                  backgroundColor: colors.sequencerSurfaceRaised,
+                  backgroundColor: simpleSequencerUi ? null : colors.sequencerSurfaceRaised,
                   color: colors.sequencerText,
                   fontFamily: colors.monoFamily,
                 ),
@@ -2759,23 +2774,22 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         }
       }
       final height = math.min(viewportH, sectionSteps * metrics.rowBlock - offset);
-      if (colors.isScore && height > 0 && (micSelected || muted || soloed)) {
-        final edge = BorderSide(
-            color: colors.sequencerMicColumnTint.withValues(alpha: 0.65));
+      if (height > 0 && (micSelected || (colors.isScore && (muted || soloed)))) {
         children.add(Positioned(
           left: left,
           top: 0,
           width: metrics.actualCellWidth,
           height: height,
           child: DecoratedBox(
-            key: ValueKey('score-column-$section-$column'),
+            key: ValueKey(colors.isScore
+                ? 'score-column-$section-$column'
+                : 'mic-column-selection-$section-$column'),
             decoration: BoxDecoration(
               color: muted
                   ? Colors.black.withValues(alpha: 0.16)
                   : soloed
                       ? const Color(0xFFF4D35E).withValues(alpha: 0.13)
                       : colors.sequencerMicColumnTint.withValues(alpha: 0.07),
-              border: micSelected ? Border(left: edge, right: edge) : null,
             ),
           ),
         ));
@@ -3015,6 +3029,16 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                               child: _buildCurrentStepOverlay(
                                   tableState, section, currentRow, viewportW),
                             ),
+                          if (isInSelectionMode &&
+                              _selectionCellIndices.length > 1 &&
+                              edit.micLaneSelection == null)
+                            Positioned.fill(
+                              child: _buildCellRangeOutline(
+                                viewportW,
+                                tableState.getVisibleCols().length,
+                                sectionStepCount,
+                              ),
+                            ),
                           // Keep the scroll view mounted as tutorial steps
                           // attach or remove the grid's highlight anchor.
                           if (showTutorialAnchor)
@@ -3203,6 +3227,37 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
   Set<int> _selectionCellIndices = const {};
 
+  Widget _buildCellRangeOutline(double viewportWidth, int cols, int rows) {
+    final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
+      viewportWidth,
+      cols,
+      appearance: AppColors.of(context),
+      cellWidthPercent: cellWidthPercent,
+      cellHeightPercent: cellHeightPercent,
+      cellSpacingPercent: cellSpacingPercent,
+      rowSpacingPercent: rowSpacingPercent,
+      rowNumberColumnWidthPercent: rowNumberColumnWidthPercent,
+    );
+    final selectedCells = _selectionCellIndices;
+    return IgnorePointer(
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: _scrollController,
+          builder: (context, _) => CustomPaint(
+            key: const ValueKey('grid-cell-range-outline'),
+            painter: _CellRangeOutlinePainter(
+              selectedCells: selectedCells,
+              metrics: metrics,
+              cols: cols,
+              rows: rows,
+              scrollOffset: _gridScrollPosition?.pixels ?? 0,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Timer? _rowHoldTimer;
   int? _rowHoldPointer;
   Offset? _rowHoldOrigin;
@@ -3367,7 +3422,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         }
                       : null,
                   child: Center(
-                      child: rowAction
+                      child: rowAction && !colors.isScore
                           ? Icon(
                               action == SectionResizeAction.addRow
                                   ? Icons.add
@@ -3455,6 +3510,90 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               ])));
     });
   }
+}
+
+class _CellRangeOutlinePainter extends CustomPainter {
+  const _CellRangeOutlinePainter({
+    required this.selectedCells,
+    required this.metrics,
+    required this.cols,
+    required this.rows,
+    required this.scrollOffset,
+  });
+
+  final Set<int> selectedCells;
+  final _SoundGridRowLayoutMetrics metrics;
+  final int cols;
+  final int rows;
+  final double scrollOffset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (cols == 0 || metrics.rowBlock <= 0 || metrics.actualCellWidth <= 0) {
+      return;
+    }
+    final border = _selectionOutlineBorder();
+    final strong = Path();
+    final light = Path();
+    // Share coordinates at the middle of each gutter and draw only exposed
+    // edges so a range stays continuous across both row and column spacing.
+    final gridLeft = metrics.firstCellLeft;
+    final gridRight =
+        gridLeft + cols * metrics.cellBlock - metrics.actualCellSpacing;
+    final firstBoundary = gridLeft - metrics.actualCellSpacing / 2;
+    final firstRow = math.max(0, (scrollOffset / metrics.rowBlock).floor() - 1);
+    final endRow = math.min(
+      rows,
+      ((scrollOffset + size.height) / metrics.rowBlock).ceil() + 1,
+    );
+    for (var row = firstRow; row < endRow; row++) {
+      final top = row * metrics.rowBlock - scrollOffset;
+      final bottom = (row + 1) * metrics.rowBlock - scrollOffset;
+      for (var col = 0; col < cols; col++) {
+        final index = row * cols + col;
+        if (!selectedCells.contains(index)) continue;
+        final left =
+            math.max(gridLeft, firstBoundary + col * metrics.cellBlock);
+        final right =
+            math.min(gridRight, firstBoundary + (col + 1) * metrics.cellBlock);
+        if (col == 0 || !selectedCells.contains(index - 1)) {
+          strong.moveTo(left, top);
+          strong.lineTo(left, bottom);
+        }
+        if (row + 1 == rows || !selectedCells.contains(index + cols)) {
+          strong.moveTo(left, bottom);
+          strong.lineTo(right, bottom);
+        }
+        if (row == 0 || !selectedCells.contains(index - cols)) {
+          light.moveTo(left, top);
+          light.lineTo(right, top);
+        }
+        if (col + 1 == cols || !selectedCells.contains(index + 1)) {
+          light.moveTo(right, top);
+          light.lineTo(right, bottom);
+        }
+      }
+    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+    paint
+      ..color = border.top.color
+      ..strokeWidth = border.top.width;
+    canvas.drawPath(light, paint);
+    paint
+      ..color = border.left.color
+      ..strokeWidth = border.left.width;
+    canvas.drawPath(strong, paint);
+  }
+
+  @override
+  bool shouldRepaint(_CellRangeOutlinePainter oldDelegate) =>
+      !setEquals(selectedCells, oldDelegate.selectedCells) ||
+      metrics != oldDelegate.metrics ||
+      cols != oldDelegate.cols ||
+      rows != oldDelegate.rows ||
+      scrollOffset != oldDelegate.scrollOffset;
 }
 
 Border _selectionOutlineBorder({

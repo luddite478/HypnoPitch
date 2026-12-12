@@ -23,18 +23,20 @@ class MicrophoneRecordingStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final color = calibrating
-        ? Colors.amber
+        ? (colors.isScore ? colors.sequencerAccent : Colors.amber)
         : recording
-            ? Colors.redAccent
-            : AppColors.of(context).sequencerLightText;
+            ? (colors.isScore ? colors.sequencerRecordActive : Colors.redAccent)
+            : colors.sequencerLightText;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.of(context).sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
-      ),
+      decoration: colors.softParameterWell ??
+          BoxDecoration(
+            color: colors.sequencerSurfaceRaised,
+            borderRadius: colors.padRadius(),
+            border: Border.all(color: colors.sequencerBorder, width: 0.5),
+          ),
       child: LayoutBuilder(builder: (context, constraints) {
         return Row(
           children: [
@@ -44,7 +46,7 @@ class MicrophoneRecordingStatus extends StatelessWidget {
                     : recording
                         ? Icons.fiber_manual_record
                         : Icons.mic,
-                color: processing ? AppColors.of(context).sequencerAccent : color,
+                color: processing ? colors.sequencerAccent : color,
                 size: 16),
             const SizedBox(width: 8),
             Expanded(
@@ -58,7 +60,7 @@ class MicrophoneRecordingStatus extends StatelessWidget {
                           maxLines: constraints.maxHeight < 36 ? 1 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              color: AppColors.of(context).sequencerText, fontSize: 11)),
+                              color: colors.sequencerText, fontSize: 11)),
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -67,8 +69,8 @@ class MicrophoneRecordingStatus extends StatelessWidget {
                         ? processingProgress?.clamp(0.0, 1.0)
                         : (level * 3).clamp(0.0, 1.0),
                     minHeight: 3,
-                    color: processing ? AppColors.of(context).sequencerAccent : color,
-                    backgroundColor: AppColors.of(context).sequencerSurfacePressed,
+                    color: processing ? colors.sequencerAccent : color,
+                    backgroundColor: colors.sequencerSurfacePressed,
                   ),
                 ],
               ),

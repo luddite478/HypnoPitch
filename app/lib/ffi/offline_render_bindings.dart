@@ -31,4 +31,37 @@ class OfflineRenderBindings {
       }
     });
   }
+
+  static final cancelled = NativeLibrary.instance
+      .lookupFunction<ffi.Int32 Function(ffi.Uint32), int Function(int)>(
+          'playback_render_cancelled');
+
+  static Future<int> finish(
+    String scratch,
+    String wav,
+    String? mp3,
+    int frames,
+    int fadeIn,
+    int fadeOut,
+    int generation,
+  ) {
+    return Isolate.run(() {
+      final finish = NativeLibrary.instance.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>,
+              ffi.Pointer<Utf8>, ffi.Int64, ffi.Int32, ffi.Int32, ffi.Uint32),
+          int Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>,
+              int, int, int, int)>('conversion_finish_render');
+      final input = scratch.toNativeUtf8();
+      final pcm = wav.toNativeUtf8();
+      final compressed = mp3?.toNativeUtf8() ?? ffi.nullptr.cast<Utf8>();
+      try {
+        return finish(
+            input, pcm, compressed, frames, fadeIn, fadeOut, generation);
+      } finally {
+        calloc.free(input);
+        calloc.free(pcm);
+        if (mp3 != null) calloc.free(compressed);
+      }
+    });
+  }
 }

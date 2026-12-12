@@ -70,6 +70,8 @@ void sunvox_wrapper_sync_cell(int step, int col);
 int sunvox_wrapper_section_for_pattern(int pattern);
 void sunvox_wrapper_note_pass_boundary(int pattern, int next_pattern, int next_repeat);
 __attribute__((visibility("default"))) __attribute__((used))
+uint32_t sunvox_wrapper_get_loop_mode_pass(void);
+__attribute__((visibility("default"))) __attribute__((used))
 int sunvox_wrapper_get_subtrack_lap(int section);
 void sunvox_wrapper_reset_subtrack_playback(int section, int col);
 // Section navigation in the current mode. Caller retains render exclusion through
@@ -171,6 +173,7 @@ int sunvox_wrapper_get_pattern_current_loop(int section_index);
 // Play/stop preview for a sample slot or specific cell without altering patterns
 int sunvox_preview_slot(int slot, float pitch, float volume);
 int sunvox_preview_cell(int step, int column, float pitch, float volume, float pan);
+void sunvox_preview_flush_pending_cell(void);
 void sunvox_preview_stop(void);
 void sunvox_preview_stop_cell(int step, int col);
 void sunvox_preview_stop_slot(int slot);

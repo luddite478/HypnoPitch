@@ -353,6 +353,24 @@ contracts and the explicitly deferred bugs:
 - Features such as library/media/video export and tutorials were mapped from
   current source for this handoff, not freshly exercised end to end in this chat.
 
+### Offline render follow-ups
+
+Offline WAV and MP3 now keep up to two seconds after SunVox's exact Song end
+frame, with a smooth fade over the last 500 ms of that window. The export trims
+trailing audio below −80 dBFS, preserving gaps between echoes and silence
+inside the arrangement. With a silent tail, the WAV ends at the Song boundary.
+Share regenerates MP3s from the earlier renderer when requested again.
+
+- [ ] Measure and address live output clipping. The reviewed arrangement reached
+  +6.6 dBTP at the engine output in both the pre-render and current builds. Check
+  the on-device playback routes and preserve the project's intentional distortion.
+- [ ] Write LAME delay and padding metadata and verify decoded MP3 alignment. The
+  reviewed export decoded about 23 ms late relative to its WAV.
+- [ ] Move render scratch files into the app cache and reclaim abandoned work
+  folders after an interrupted render. Only the selected format goes into Takes.
+- [ ] Reclaim rendered audio when its last Take or Library reference is removed.
+  Verify that deleting a Take retains audio still in use.
+
 ## Build, installation and data rules
 
 - Check `app/pubspec.yaml`, native headers and the actual platform configuration

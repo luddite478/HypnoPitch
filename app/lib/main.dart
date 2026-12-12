@@ -6,6 +6,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/main_navigation_screen.dart';
+import 'screens/sequencer_screen.dart';
+import 'config/feature_flags.dart';
+import 'utils/pattern_name_generator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'state/audio_player_state.dart';
 import 'state/library_state.dart';
 import 'state/library_samples_state.dart';
@@ -69,7 +73,7 @@ class App extends StatelessWidget {
       child: MaterialApp(
         title: 'HypnoPitch',
         debugShowCheckedModeBanner: false,
-        theme: charcoalScoreTheme,
+        theme: softPadSequencerUi ? softPadScoreTheme : charcoalScoreTheme,
         themeAnimationDuration: Duration.zero,
         builder: (context, child) => Stack(
           fit: StackFit.expand,
@@ -110,6 +114,8 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> {
   bool _isLoading = true;
+  Map<String, dynamic>? _initialSnapshot;
+  String? _loadError;
   static const bool _clearStorageOnLaunch = bool.fromEnvironment(
     'CLEAR_STORAGE',
     defaultValue: false,
@@ -136,6 +142,32 @@ class _MainPageState extends State<MainPage> {
       appState.initialize(),
     ]);
 
+    if (simpleSequencerUi && mounted) {
+      try {
+        if (!patternsState.hasLoaded) {
+          throw StateError('Could not load the saved track.');
+        }
+        final prefs = await SharedPreferences.getInstance();
+        final lastId = prefs.getString(PatternsState.lastOpenedPatternKey);
+        final patterns = patternsState.patterns;
+        final pattern = patterns.isEmpty
+            ? await patternsState.createPattern(PatternNameGenerator.generate())
+            : patterns.firstWhere((p) => p.id == lastId,
+                orElse: () => patterns.first);
+        if (pattern == null) throw StateError('Could not create the track.');
+        await patternsState.setActivePattern(pattern);
+        if (patternsState.activePattern?.id != pattern.id) {
+          throw StateError('Could not open the track.');
+        }
+        final checkpoints = patternsState.getCheckpoints(pattern.id);
+        if (checkpoints.isNotEmpty) _initialSnapshot = checkpoints.first.snapshot;
+        _loadError = null;
+      } catch (_) {
+        _loadError = 'Could not open the track.';
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
@@ -202,7 +234,21 @@ class _MainPageState extends State<MainPage> {
       );
     }
 
-    return const MainNavigationScreen();
+    if (!simpleSequencerUi) return const MainNavigationScreen();
+    if (_loadError != null) {
+      return Scaffold(
+        body: Center(
+          child: TextButton(
+            onPressed: () {
+              setState(() => _isLoading = true);
+              _initializeApp();
+            },
+            child: Text('$_loadError Try again'),
+          ),
+        ),
+      );
+    }
+    return PatternScreen(initialSnapshot: _initialSnapshot);
   }
 }
 
