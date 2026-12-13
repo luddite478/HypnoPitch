@@ -174,8 +174,10 @@ void table_init(void) {
     g_table_state.sections_count = 1;
     memset(g_table_state.section_ids, 0, sizeof(g_table_state.section_ids));
     g_table_state.section_ids[0] = ++g_next_section_id;
+    memset(g_table_state.sections, 0, sizeof(g_table_state.sections));
     g_table_state.sections[0].start_step = 0;
     g_table_state.sections[0].num_steps = DEFAULT_SECTION_STEPS;  // Default section size
+    for (auto& section : g_table_state.sections) section.volume_percent = 100;
 
     // Initialize layers metadata for all sections with default lengths
     for (int s = 0; s < MAX_SECTIONS; s++) {
@@ -228,7 +230,7 @@ void table_set_cell_ex(int step, int col, int sample_slot, float volume, float p
     if (!cell) return;
     
     // Validate parameters
-    if (sample_slot < -1 || sample_slot >= MAX_SAMPLE_SLOTS) {
+    if (sample_slot < CELL_FADE || sample_slot >= MAX_SAMPLE_SLOTS) {
         prnt_err("❌ [TABLE] Invalid sample_slot: %d", sample_slot);
         return;
     }
@@ -265,8 +267,8 @@ void table_set_cell_ex(int step, int col, int sample_slot, float volume, float p
     }
     // Update cell
     const bool preserve_mic = cell->sample_slot == sample_slot && sample_slot >= 0;
-    cell->play_once = play_once >= 0 ? (play_once != 0) :
-        (preserve_mic ? cell->play_once : 0);
+    cell->play_once = sample_slot >= 0 && (play_once >= 0 ? (play_once != 0) :
+        (preserve_mic ? cell->play_once : 0));
     if (!preserve_mic) {
         cell->mic_start_frame = 0;
         cell->mic_pass_count = 0;
@@ -348,7 +350,7 @@ void table_set_cell_sample_slot(int step, int col, int sample_slot, int undo_rec
     NativeStateLock state_lock(native_state_mutex());
     Cell* cell = table_get_cell(step, col);
     if (!cell) return;
-    if (sample_slot < -1 || sample_slot >= MAX_SAMPLE_SLOTS) {
+    if (sample_slot < CELL_FADE || sample_slot >= MAX_SAMPLE_SLOTS) {
         prnt_err("❌ [TABLE] Invalid sample_slot: %d", sample_slot);
         return;
     }
@@ -906,9 +908,11 @@ int table_resize_section(int section, int action, int policy, uint32_t generatio
                     footprint = std::max(footprint, (int)std::min<uint64_t>(p.steps,
                         (std::min(p.duration, p.base_duration) * p.steps + p.duration - 1) / p.duration));
                 const int occupied_end = std::min(target->sections[s].num_steps, row + footprint);
-                for (int r = row; r < occupied_end; ++r)
-                    if (target->table[target->sections[s].start_step+r][first.col].sample_slot >= 0)
+                for (int r = row; r < occupied_end; ++r) {
+                    const int slot = target->table[target->sections[s].start_step+r][first.col].sample_slot;
+                    if (slot >= 0 || (r == row && slot != CELL_EMPTY))
                         return TABLE_RESIZE_CONFLICT;
+                }
                 Cell& cell = target->table[target->sections[s].start_step+row][first.col];
                 cell = *settings;
                 cell.mic_start_frame = (int)piece.start_frame;
@@ -1035,130 +1039,112 @@ void table_set_section_step_count(int section_index, int steps, int undo_record)
     }
 }
 
-// Append a new section; if copy_from_section >= 0, copy its cells and step count; otherwise use provided steps
-void table_append_section(int steps, int copy_from_section, int undo_record) {
+// Insert at a gap. Existing patterns keep their IDs when the new one is moved into place.
+static bool table_insert_section(int steps, int copy_from_section, int index, int undo_record) {
     NativeStateLock state_lock(native_state_mutex());
-    if (g_table_state.sections_count >= MAX_SECTIONS) {
-        prnt_err("❌ [TABLE] Cannot append section: max sections reached");
-        return;
-    }
-
-    int new_index = g_table_state.sections_count;
-    int new_steps = steps;
-    if (copy_from_section >= 0 && copy_from_section < g_table_state.sections_count) {
-        new_steps = g_table_state.sections[copy_from_section].num_steps;
-    }
-    if (new_steps <= 0 || new_steps > MAX_SEQUENCER_STEPS) {
-        new_steps = DEFAULT_SECTION_STEPS; // fallback
-    }
+    const int old_count = g_table_state.sections_count;
+    if (old_count >= MAX_SECTIONS || index < 0 || index > old_count ||
+        copy_from_section >= old_count) return false;
+    const bool copy = copy_from_section >= 0;
+    const int new_steps = copy ? g_table_state.sections[copy_from_section].num_steps
+        : (steps > 0 && steps <= MAX_SEQUENCER_STEPS ? steps : DEFAULT_SECTION_STEPS);
     int existing_steps = 0;
-    for (int s = 0; s < g_table_state.sections_count; ++s)
-        existing_steps += g_table_state.sections[s].num_steps;
-    if (existing_steps + new_steps > MAX_SEQUENCER_STEPS) {
-        prnt_err("❌ [TABLE] Cannot append section beyond maximum table length");
-        return;
-    }
-    if (!g_mic_section_raw && copy_from_section >= 0 &&
-        copy_from_section < g_table_state.sections_count &&
-        table_section_has_subtracks(copy_from_section)) {
-        std::vector<int> order;
-        for (int s = 0; s < g_table_state.sections_count; ++s) order.push_back(s);
-        order.push_back(copy_from_section);
-        if (!table_resequence_mic_sections(order,
-                [=] { table_append_section(steps, copy_from_section, 0); }, undo_record))
-            prnt_err("❌ [TABLE] Sub-tracks section copy preparation failed; project unchanged");
-        return;
-    }
+    for (int s = 0; s < old_count; ++s) existing_steps += g_table_state.sections[s].num_steps;
+    if (existing_steps + new_steps > MAX_SEQUENCER_STEPS) return false;
 
-    // Calculate start step for new section at the end of current table
-    int start = 0;
-    for (int i = 0; i < g_table_state.sections_count; i++) {
-        start += g_table_state.sections[i].num_steps;
-    }
-
-    // Initialize section metadata (start_step will be recomputed below)
-    g_table_state.sections[new_index].start_step = start;
-    g_table_state.sections[new_index].num_steps = new_steps;
-    g_table_state.section_ids[new_index] = ++g_next_section_id;
-
-    // Initialize layers for new section to default lengths
-    for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
-        g_table_state.layers[new_index][l].len = MAX_COLS_PER_LAYER;
-        g_table_state.section_layer_reverb[new_index][l].send = 0;
-        g_table_state.section_layer_reverb[new_index][l].room = 128;
-        g_table_state.section_layer_reverb[new_index][l].damp = 128;
-        g_table_state.section_layer_eq[new_index][l].low_db = 0;
-        g_table_state.section_layer_eq[new_index][l].mid_db = 0;
-        g_table_state.section_layer_eq[new_index][l].high_db = 0;
-        g_table_state.section_layer_delay[new_index][l] = {1, 25, 0};
-        g_table_state.section_layer_volume[new_index][l] = 128;
-        g_table_state.section_layer_drive[new_index][l] = {0.f, 0.f};
-    }
-
-    // Copy section-layer reverb from template section when requested.
-    if (copy_from_section >= 0 && copy_from_section < g_table_state.sections_count) {
-        for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
-            g_table_state.section_layer_reverb[new_index][l] = g_table_state.section_layer_reverb[copy_from_section][l];
-            g_table_state.section_layer_eq[new_index][l] = g_table_state.section_layer_eq[copy_from_section][l];
-            g_table_state.section_layer_delay[new_index][l] = g_table_state.section_layer_delay[copy_from_section][l];
-            g_table_state.section_layer_volume[new_index][l] = g_table_state.section_layer_volume[copy_from_section][l];
-            g_table_state.section_layer_drive[new_index][l] = g_table_state.section_layer_drive[copy_from_section][l];
+    if (!g_mic_section_raw && copy) {
+        bool needs_resequence = table_section_has_subtracks(copy_from_section);
+        if (index < old_count) {
+            for (int s = index; s < old_count; ++s)
+                needs_resequence |= table_section_has_subtracks(s);
+        }
+        if (needs_resequence) {
+            std::vector<int> order;
+            for (int s = 0; s < old_count; ++s) order.push_back(s);
+            order.insert(order.begin() + index, copy_from_section);
+            return table_resequence_mic_sections(order, [=] {
+                table_insert_section(steps, copy_from_section, index, 0);
+            }, undo_record);
         }
     }
 
-    // Copy cells if requested
-    if (copy_from_section >= 0 && copy_from_section < g_table_state.sections_count) {
-        int src_start = g_table_state.sections[copy_from_section].start_step;
-        for (int step = 0; step < new_steps; step++) {
-            for (int col = 0; col < MAX_SEQUENCER_COLS; col++) {
-                g_table_state.table[start + step][col] = g_table_state.table[src_start + step][col];
-            }
-        }
-    } else {
-        // Clear new section cells
-        for (int step = 0; step < new_steps; step++) {
-            for (int col = 0; col < MAX_SEQUENCER_COLS; col++) {
-                table_set_cell_defaults(&g_table_state.table[start + step][col]);
-            }
-        }
-    }
+    const auto* playback = playback_get_state_ptr();
+    const bool was_playing = playback && playback->is_playing;
+    const int bpm = playback ? playback->bpm : 120;
+    if (was_playing) playback_stop();
 
+    const int start = index < old_count ? g_table_state.sections[index].start_step : existing_steps;
+    const int source_start = copy ? g_table_state.sections[copy_from_section].start_step : 0;
+    const int render_lock = sunvox_wrapper_lock_state();
     state_write_begin();
-
+    if (index < old_count) {
+        memmove(g_table_state.table + start + new_steps, g_table_state.table + start,
+            (existing_steps - start) * sizeof(g_table_state.table[0]));
+        for (int s = old_count; s > index; --s) {
+            g_table_state.sections[s] = g_table_state.sections[s - 1];
+            g_table_state.section_ids[s] = g_table_state.section_ids[s - 1];
+            for (int l = 0; l < MAX_LAYERS_PER_SECTION; ++l) {
+                g_table_state.layers[s][l] = g_table_state.layers[s - 1][l];
+                g_table_state.section_layer_reverb[s][l] = g_table_state.section_layer_reverb[s - 1][l];
+                g_table_state.section_layer_eq[s][l] = g_table_state.section_layer_eq[s - 1][l];
+                g_table_state.section_layer_delay[s][l] = g_table_state.section_layer_delay[s - 1][l];
+                g_table_state.section_layer_volume[s][l] = g_table_state.section_layer_volume[s - 1][l];
+                g_table_state.section_layer_drive[s][l] = g_table_state.section_layer_drive[s - 1][l];
+            }
+        }
+    }
+    const int source = copy_from_section + (copy && copy_from_section >= index ? 1 : 0);
+    g_table_state.sections[index] = copy ? g_table_state.sections[source]
+        : Section{start, new_steps, 0, 0, 100};
+    g_table_state.section_ids[index] = ++g_next_section_id;
+    for (int l = 0; l < MAX_LAYERS_PER_SECTION; ++l) {
+        g_table_state.layers[index][l] = copy ? g_table_state.layers[source][l] : Layer{MAX_COLS_PER_LAYER};
+        g_table_state.section_layer_reverb[index][l] = copy
+            ? g_table_state.section_layer_reverb[source][l] : SectionLayerReverb{0, 128, 128};
+        g_table_state.section_layer_eq[index][l] = copy ? g_table_state.section_layer_eq[source][l] : SectionLayerEq{};
+        g_table_state.section_layer_delay[index][l] = copy
+            ? g_table_state.section_layer_delay[source][l] : DelaySettings{1, 25, 0};
+        g_table_state.section_layer_volume[index][l] = copy ? g_table_state.section_layer_volume[source][l] : 128;
+        g_table_state.section_layer_drive[index][l] = copy ? g_table_state.section_layer_drive[source][l] : BusDriveSettings{};
+    }
+    if (copy) {
+        const int moved_source_start = source_start + (copy_from_section >= index ? new_steps : 0);
+        memcpy(g_table_state.table + start, g_table_state.table + moved_source_start,
+            new_steps * sizeof(g_table_state.table[0]));
+    } else {
+        for (int step = start; step < start + new_steps; ++step)
+            for (auto& cell : g_table_state.table[step]) table_set_cell_defaults(&cell);
+    }
     g_table_state.sections_count++;
-    // Recompute all section start_step values to eliminate gaps
     table_recompute_section_starts();
-
     state_write_end();
     table_mark_content_changed();
 
-    prnt("🆕 [TABLE] Appended section %d (steps=%d, start=%d)", new_index, new_steps, start);
-    
-    // Check if playback is active before we modify anything
-    const PlaybackState* pb_state = playback_get_state_ptr();
-    int was_playing = pb_state ? pb_state->is_playing : 0;
-    int bpm = pb_state ? pb_state->bpm : 120;
-    
-    // Stop playback first to prevent audio artifacts during section creation
-    if (was_playing) {
-        playback_stop();
+    if (copy) playback_insert_section_loops(index, old_count, copy_from_section);
+    // The temporary last pattern is moved into the gap and filled with the new section.
+    const int pattern_steps = g_table_state.sections[old_count].num_steps;
+    sunvox_wrapper_create_section_pattern(old_count, pattern_steps);
+    if (index < old_count) {
+        sunvox_wrapper_reorder_section(old_count, index);
+        sunvox_wrapper_create_section_pattern(index, new_steps);
     }
-    
-    // Create SunVox pattern for this section (won't restart playback since we stopped it)
-    sunvox_wrapper_create_section_pattern(new_index, new_steps);
-    
-    // Switch to the new section (this will set up timeline and position)
-    switch_to_section(new_index);
-    
-    // Manually restart playback if it was active before
-    if (was_playing) {
-        int section_start_step = table_get_section_start_step(new_index);
-        playback_start(bpm, section_start_step);
-    }
+    sunvox_wrapper_unlock_state(render_lock);
 
-    if (undo_record) {
-        UndoRedoManager_record();
-    }
+    switch_to_section(index);
+    if (was_playing) playback_start(bpm, table_get_section_start_step(index));
+    if (undo_record) UndoRedoManager_record();
+    return true;
+}
+
+void table_append_section(int steps, int copy_from_section, int undo_record) {
+    NativeStateLock lock(native_state_mutex());
+    // Preserve the implicit empty-section fallback used by project import.
+    if (copy_from_section >= g_table_state.sections_count) copy_from_section = -1;
+    table_insert_section(steps, copy_from_section, g_table_state.sections_count, undo_record);
+}
+
+int table_insert_section_copy(int source_index, int target_index, int undo_record) {
+    return source_index >= 0 && table_insert_section(0, source_index, target_index, undo_record);
 }
 
 // Delete a section by index; shifts subsequent sections up and compacts start_step
@@ -1325,6 +1311,9 @@ int table_paste_section(int source_index, int target_index, int undo_record) {
     const int source_start = g_table_state.sections[source_index].start_step;
     const int source_steps = g_table_state.sections[source_index].num_steps;
     const int target_steps = g_table_state.sections[target_index].num_steps;
+    const int fade_in_ms = g_table_state.sections[source_index].fade_in_ms;
+    const int fade_out_ms = g_table_state.sections[source_index].fade_out_ms;
+    const int volume_percent = g_table_state.sections[source_index].volume_percent;
     int total_steps = 0;
     for (int s = 0; s < g_table_state.sections_count; ++s)
         total_steps += g_table_state.sections[s].num_steps;
@@ -1350,6 +1339,9 @@ int table_paste_section(int source_index, int target_index, int undo_record) {
         state_write_begin();
         memcpy(&g_table_state.table[destination][0], source_cells.data(),
             source_cells.size() * sizeof(Cell));
+        g_table_state.sections[target_index].fade_in_ms = fade_in_ms;
+        g_table_state.sections[target_index].fade_out_ms = fade_out_ms;
+        g_table_state.sections[target_index].volume_percent = volume_percent;
         table_mark_content_changed();
         state_write_end();
         sunvox_wrapper_sync_section(target_index);
@@ -1837,6 +1829,34 @@ void table_set_section_layer_drive(int section, int layer, float gain_db, float 
     if (section < 0 || section >= g_table_state.sections_count || layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
     state_write_begin();
     g_table_state.section_layer_drive[section][layer] = {bus_gain_db(gain_db), bus_distortion(distortion)};
+    state_write_end();
+    table_mark_content_changed();
+    if (undo_record) UndoRedoManager_record();
+}
+
+void table_set_section_fades(int section, int fade_in_ms, int fade_out_ms, int undo_record) {
+    NativeStateLock lock(native_state_mutex());
+    if (section < 0 || section >= g_table_state.sections_count) return;
+    auto& entry = g_table_state.sections[section];
+    fade_in_ms = std::max(0, std::min(10000, fade_in_ms));
+    fade_out_ms = std::max(0, std::min(10000, fade_out_ms));
+    if (entry.fade_in_ms == fade_in_ms && entry.fade_out_ms == fade_out_ms) return;
+    state_write_begin();
+    entry.fade_in_ms = fade_in_ms;
+    entry.fade_out_ms = fade_out_ms;
+    state_write_end();
+    table_mark_content_changed();
+    if (undo_record) UndoRedoManager_record();
+}
+
+void table_set_section_volume(int section, int percent, int undo_record) {
+    NativeStateLock lock(native_state_mutex());
+    if (section < 0 || section >= g_table_state.sections_count) return;
+    auto& entry = g_table_state.sections[section];
+    percent = std::max(0, std::min(100, percent));
+    if (entry.volume_percent == percent) return;
+    state_write_begin();
+    entry.volume_percent = percent;
     state_write_end();
     table_mark_content_changed();
     if (undo_record) UndoRedoManager_record();

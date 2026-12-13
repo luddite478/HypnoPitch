@@ -269,6 +269,13 @@ static void copied_piece_resize(const char* first, const char* second) {
     const Cell copy=*table_get_cell(8,2);
     assert(copy.mic_pass_count==1 && copy.mic_section_frames==96000);
     assert(copy.settings.volume==.9f && copy.settings.pan==.6f);
+    const int undo_before = UndoRedoManager_get_state_ptr()->count;
+    assert(table_insert_section_copy(1, 0, 1) == 1);
+    assert(table_get_sections_count() == 4);
+    const Cell inserted = *table_get_cell(0, 2);
+    assert(inserted.mic_pass_count == 1 && inserted.mic_section_frames == 96000);
+    assert(inserted.settings.volume == .9f);
+    assert(UndoRedoManager_get_state_ptr()->count == undo_before + 1);
 }
 static void conflicts_and_resources(const char* first, const char* second) {
     Song engine(first,second,true,true,false,false,{8,8,8,8});

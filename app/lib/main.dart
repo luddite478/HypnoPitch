@@ -6,6 +6,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/main_navigation_screen.dart';
+import 'screens/sequencer_screen.dart';
+import 'config/feature_flags.dart';
+import 'utils/pattern_name_generator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'state/audio_player_state.dart';
 import 'state/library_state.dart';
 import 'state/library_samples_state.dart';
@@ -15,6 +19,8 @@ import 'state/sequencer/playback.dart';
 import 'state/sequencer/sample_bank.dart';
 import 'state/sequencer_version_state.dart';
 import 'state/app_state.dart';
+import 'state/app_theme_state.dart';
+import 'utils/app_colors.dart';
 import 'services/local_pattern_service.dart';
 import 'services/local_library_service.dart';
 import 'services/cache/working_state_cache_service.dart';
@@ -67,9 +73,31 @@ class App extends StatelessWidget {
       child: MaterialApp(
         title: 'HypnoPitch',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-          useMaterial3: true,
+        theme: softPadSequencerUi ? softPadScoreTheme : charcoalScoreTheme,
+        themeAnimationDuration: Duration.zero,
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            child!,
+            if (AppColors.of(context).isScore)
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 1,
+                child: IgnorePointer(
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: SystemUiOverlayStyle(
+                      statusBarColor: Colors.transparent,
+                      statusBarBrightness: Brightness.dark,
+                      statusBarIconBrightness: Brightness.light,
+                    ),
+                    sized: false,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+          ],
         ),
         home: const MainPage(),
       ),
@@ -86,6 +114,8 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> {
   bool _isLoading = true;
+  Map<String, dynamic>? _initialSnapshot;
+  String? _loadError;
   static const bool _clearStorageOnLaunch = bool.fromEnvironment(
     'CLEAR_STORAGE',
     defaultValue: false,
@@ -112,6 +142,32 @@ class _MainPageState extends State<MainPage> {
       appState.initialize(),
     ]);
 
+    if (simpleSequencerUi && mounted) {
+      try {
+        if (!patternsState.hasLoaded) {
+          throw StateError('Could not load the saved track.');
+        }
+        final prefs = await SharedPreferences.getInstance();
+        final lastId = prefs.getString(PatternsState.lastOpenedPatternKey);
+        final patterns = patternsState.patterns;
+        final pattern = patterns.isEmpty
+            ? await patternsState.createPattern(PatternNameGenerator.generate())
+            : patterns.firstWhere((p) => p.id == lastId,
+                orElse: () => patterns.first);
+        if (pattern == null) throw StateError('Could not create the track.');
+        await patternsState.setActivePattern(pattern);
+        if (patternsState.activePattern?.id != pattern.id) {
+          throw StateError('Could not open the track.');
+        }
+        final checkpoints = patternsState.getCheckpoints(pattern.id);
+        if (checkpoints.isNotEmpty) _initialSnapshot = checkpoints.first.snapshot;
+        _loadError = null;
+      } catch (_) {
+        _loadError = 'Could not open the track.';
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
@@ -147,7 +203,9 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.of(context).isScore
+            ? AppColors.of(context).sequencerPageBackground
+            : Colors.white,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(24.0),
@@ -158,9 +216,13 @@ class _MainPageState extends State<MainPage> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(2),
                   child: LinearProgressIndicator(
-                    backgroundColor: Colors.grey[200],
-                    valueColor:
-                        const AlwaysStoppedAnimation<Color>(Color(0xFF333333)),
+                    backgroundColor: AppColors.of(context).isScore
+                        ? AppColors.of(context).sequencerBorder
+                        : Colors.grey[200],
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                        AppColors.of(context).isScore
+                            ? AppColors.of(context).sequencerAccent
+                            : const Color(0xFF333333)),
                     minHeight: 3,
                   ),
                 ),
@@ -172,7 +234,21 @@ class _MainPageState extends State<MainPage> {
       );
     }
 
-    return const MainNavigationScreen();
+    if (!simpleSequencerUi) return const MainNavigationScreen();
+    if (_loadError != null) {
+      return Scaffold(
+        body: Center(
+          child: TextButton(
+            onPressed: () {
+              setState(() => _isLoading = true);
+              _initializeApp();
+            },
+            child: Text('$_loadError Try again'),
+          ),
+        ),
+      );
+    }
+    return PatternScreen(initialSnapshot: _initialSnapshot);
   }
 }
 

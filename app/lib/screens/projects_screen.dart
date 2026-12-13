@@ -68,7 +68,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   // TILE BACKGROUND COLOR
   // ----------------------------------------------------------------------------
   // Controls the background color of the entire project tile
-  static const Color _tileBackgroundColor = AppColors.sequencerSurfaceRaised;
+  Color get _tileBackgroundColor => AppColors.of(context).sequencerSurfaceRaised;
   static const double _tileBorderRadius =
       1.0; // Rounded corners to match sequencer
   static const double _tileElevation = 2.0;
@@ -77,13 +77,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   // OVERLAY CONTROLS (Metadata only - participants removed)
   // ----------------------------------------------------------------------------
   // Background overlay color (color of the overlay backgrounds)
-  static const Color _overlayBackgroundColor = AppColors.sequencerSurfaceBase;
+  Color get _overlayBackgroundColor => AppColors.of(context).sequencerSurfaceBase;
 
   // Background overlay opacity (0.0 = fully transparent, 1.0 = fully opaque)
   static const double _overlayBackgroundOpacity = 0.95;
 
   // Text color (color of the text on overlays)
-  static const Color _overlayTextColor = AppColors.sequencerText;
+  Color get _overlayTextColor => AppColors.of(context).sequencerText;
 
   // Text opacity (0.0 = fully transparent, 1.0 = fully opaque)
   static const double _overlayTextOpacity = 1.0;
@@ -113,9 +113,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   static const double _footerHorizontalPadding = 12.0;
   static const double _footerLabelFontSize = 10.0;
   static const double _footerDateFontSize = 10.0;
-  static const Color _footerBackgroundColor = AppColors.sequencerSurfaceBase;
+  Color get _footerBackgroundColor => AppColors.of(context).sequencerSurfaceBase;
   static const double _footerBackgroundOpacity = 0.8;
-  static const Color _footerTextColor = AppColors.sequencerLightText;
+  Color get _footerTextColor => AppColors.of(context).sequencerLightText;
   static const double _footerTextOpacity = 1.0;
   static const double _footerLabelOpacity = 0.7;
 
@@ -298,16 +298,16 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
           ),
           child: ValueListenableBuilder<int>(
             valueListenable: _timestampTick,
             builder: (context, tick, child) => Text(
               _formatHistoryDate(date),
-              style: const TextStyle(
-                color: AppColors.sequencerText,
+              style: TextStyle(
+                color: AppColors.of(context).sequencerText,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -393,9 +393,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final appState = context.watch<AppState>();
     return Scaffold(
-      backgroundColor: AppColors.sequencerPageBackground,
+      backgroundColor: AppColors.of(context).sequencerPageBackground,
       body: Stack(
         children: [
           SafeArea(
@@ -413,7 +414,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       return Expanded(
                         child: Center(
                           child: CircularProgressIndicator(
-                              color: AppColors.sequencerAccent),
+                              color: AppColors.of(context).sequencerAccent),
                         ),
                       );
                     }
@@ -425,13 +426,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Icon(Icons.error_outline,
-                                      color: AppColors.sequencerLightText,
+                                      color: AppColors.of(context).sequencerLightText,
                                       size: 48),
                                   const SizedBox(height: 12),
                                   Text(
                                     _error!,
                                     style: TextStyle(
-                                      color: AppColors.sequencerText,
+                                      color: AppColors.of(context).sequencerText,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -442,12 +443,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                                     },
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor:
-                                          AppColors.sequencerAccent,
+                                          AppColors.of(context).sequencerAccent,
                                     ),
                                     child: Text(
                                       'RETRY',
                                       style: TextStyle(
-                                        color: AppColors.sequencerText,
+                                        color: colors.isScore ? colors.sequencerActionIdleText : colors.sequencerText,
                                         fontWeight: FontWeight.bold,
                                         letterSpacing: 1.0,
                                       ),
@@ -466,10 +467,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           if (_isOpeningProject)
             Positioned.fill(
               child: Container(
-                color: AppColors.sequencerPageBackground.withOpacity(0.8),
+                color: AppColors.of(context).sequencerPageBackground.withOpacity(0.8),
                 child: Center(
                   child: CircularProgressIndicator(
-                      color: AppColors.sequencerAccent),
+                      color: AppColors.of(context).sequencerAccent),
                 ),
               ),
             ),
@@ -479,20 +480,20 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             bottom: _fabBottomOffset,
             child: TutorialPulseWidget(
               enabled: appState.showProjectsCreatePatternFabHighlight,
-              borderRadius: BorderRadius.circular(_fabCornerRadius),
+              borderRadius: BorderRadius.circular(colors.isScore ? 6 : _fabCornerRadius),
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(_fabCornerRadius),
+                  borderRadius: BorderRadius.circular(colors.isScore ? 6 : _fabCornerRadius),
                   border: Border.all(
-                    color: _fabBorderColor,
+                    color: colors.isScore ? colors.sequencerBorder : _fabBorderColor,
                     width: _fabBorderWidth,
                   ),
-                  boxShadow: _fabBoxShadows,
+                  boxShadow: colors.isScore ? null : _fabBoxShadows,
                 ),
                 child: Material(
-                color: _fabBackgroundColor,
+                color: colors.isScore ? colors.sequencerSurfaceBase : _fabBackgroundColor,
                 elevation: 0,
-                borderRadius: BorderRadius.circular(_fabCornerRadius),
+                borderRadius: BorderRadius.circular(colors.isScore ? 6 : _fabCornerRadius),
                 child: InkWell(
                   onTap: () async {
                     if (_isOpeningProject) return;
@@ -560,7 +561,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       }
                     }
                   },
-                  borderRadius: BorderRadius.circular(_fabCornerRadius),
+                  borderRadius: BorderRadius.circular(colors.isScore ? 6 : _fabCornerRadius),
                   child: Container(
                     width: _fabSize,
                     height: _fabSize,
@@ -627,7 +628,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   painter: _ProjectsTutorialArrowPainter(
                     start: arrowStart,
                     end: arrowEnd,
-                    color: AppColors.tutorialArrowColor,
+                    color: AppColors.of(context).tutorialArrowColor,
                   ),
                 ),
               ),
@@ -640,15 +641,15 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.tutorialTextOverlayColor,
+                      color: AppColors.of(context).tutorialTextOverlayColor,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                          color: AppColors.sequencerBorder, width: 0.8),
+                          color: AppColors.of(context).sequencerBorder, width: 0.8),
                     ),
                     child: Text(
                       'Navigate to library now.',
                       style: TextStyle(
-                        color: AppColors.sequencerText,
+                        color: AppColors.of(context).sequencerText,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -725,7 +726,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             ),
           ],
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
@@ -1003,17 +1004,17 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     try {
       final source = snapshotData['source'] as Map<String, dynamic>?;
       if (source == null) {
-        return List.generate(userSlots, (i) => AppColors.sequencerCellEmpty);
+        return List.generate(userSlots, (i) => AppColors.of(context).sequencerCellEmpty);
       }
 
       final sampleBankData = source['sample_bank'] as Map<String, dynamic>?;
       if (sampleBankData == null) {
-        return List.generate(userSlots, (i) => AppColors.sequencerCellEmpty);
+        return List.generate(userSlots, (i) => AppColors.of(context).sequencerCellEmpty);
       }
 
       final samples = sampleBankData['samples'] as List<dynamic>?;
       if (samples == null) {
-        return List.generate(userSlots, (i) => AppColors.sequencerCellEmpty);
+        return List.generate(userSlots, (i) => AppColors.of(context).sequencerCellEmpty);
       }
 
       // Process user slots only (preview slot is excluded from card colors).
@@ -1041,20 +1042,20 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           if (i < AppColors.sampleBankPalette.length) {
             colors.add(AppColors.sampleBankPalette[i]);
           } else {
-            colors.add(AppColors.sequencerCellEmpty);
+            colors.add(AppColors.of(context).sequencerCellEmpty);
           }
         } else {
-          colors.add(AppColors.sequencerCellEmpty);
+          colors.add(AppColors.of(context).sequencerCellEmpty);
         }
       }
 
       // Fill remaining slots
       while (colors.length < userSlots) {
-        colors.add(AppColors.sequencerCellEmpty);
+        colors.add(AppColors.of(context).sequencerCellEmpty);
       }
     } catch (e) {
       debugPrint('❌ [PROJECTS] Error parsing sample bank colors: $e');
-      return List.generate(userSlots, (i) => AppColors.sequencerCellEmpty);
+      return List.generate(userSlots, (i) => AppColors.of(context).sequencerCellEmpty);
     }
 
     return colors;
@@ -1198,11 +1199,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Delete Pattern',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -1210,7 +1211,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           content: Text(
             'Are you sure you want to delete this pattern? This will delete all checkpoints.',
             style: TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
@@ -1221,7 +1222,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               child: Text(
                 'Cancel',
                 style: TextStyle(
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),

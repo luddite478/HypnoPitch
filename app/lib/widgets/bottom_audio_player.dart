@@ -59,9 +59,9 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
 
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             border: Border(
-              top: BorderSide(color: AppColors.sequencerBorder, width: 1),
+              top: BorderSide(color: AppColors.of(context).sequencerBorder, width: 1),
             ),
           ),
           child: SafeArea(
@@ -76,7 +76,7 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                       Text(
                         _formatDuration(displayPosition),
                         style: TextStyle(
-                          color: AppColors.sequencerLightText,
+                          color: AppColors.of(context).sequencerLightText,
                           fontSize: 10,
                           fontWeight: FontWeight.w500,
                         ),
@@ -109,7 +109,7 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                             : Container(
                                 height: 2,
                                 decoration: BoxDecoration(
-                                  color: AppColors.sequencerBorder
+                                  color: AppColors.of(context).sequencerBorder
                                       .withOpacity(0.5),
                                   borderRadius: BorderRadius.circular(1),
                                 ),
@@ -121,7 +121,7 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                             ? _formatDuration(duration)
                             : '--:--',
                         style: TextStyle(
-                          color: AppColors.sequencerLightText,
+                          color: AppColors.of(context).sequencerLightText,
                           fontSize: 10,
                           fontWeight: FontWeight.w500,
                         ),
@@ -136,8 +136,8 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                         icon: Icon(
                           Icons.shuffle,
                           color: shuffleEnabled
-                              ? AppColors.sequencerAccent
-                              : AppColors.sequencerLightText,
+                              ? AppColors.of(context).sequencerAccent
+                              : AppColors.of(context).sequencerLightText,
                           size: 20,
                         ),
                         onPressed: () => audioPlayer.toggleShuffle(),
@@ -146,7 +146,7 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                       IconButton(
                         icon: Icon(
                           Icons.skip_previous,
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           size: 28,
                         ),
                         onPressed: () => audioPlayer.playPrevious(),
@@ -164,12 +164,12 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: AppColors.sequencerAccent,
+                            color: AppColors.of(context).sequencerAccent,
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             isPlaying ? Icons.pause : Icons.play_arrow,
-                            color: AppColors.sequencerPageBackground,
+                            color: AppColors.of(context).sequencerPageBackground,
                             size: 24,
                           ),
                         ),
@@ -177,7 +177,7 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                       IconButton(
                         icon: Icon(
                           Icons.skip_next,
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           size: 28,
                         ),
                         onPressed: () => audioPlayer.playNext(),
@@ -187,8 +187,8 @@ class _BottomAudioPlayerState extends State<BottomAudioPlayer> {
                         icon: Icon(
                           _getLoopIcon(loopMode),
                           color: loopMode != LoopMode.off
-                              ? AppColors.sequencerAccent
-                              : AppColors.sequencerLightText,
+                              ? AppColors.of(context).sequencerAccent
+                              : AppColors.of(context).sequencerLightText,
                           size: 20,
                         ),
                         onPressed: () => audioPlayer.toggleLoopMode(),
@@ -237,10 +237,10 @@ class _SeekSlider extends StatelessWidget {
         trackHeight: 2,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
-        activeTrackColor: AppColors.sequencerAccent,
-        inactiveTrackColor: AppColors.sequencerBorder.withOpacity(0.5),
-        thumbColor: AppColors.sequencerText,
-        overlayColor: AppColors.sequencerAccent.withOpacity(0.2),
+        activeTrackColor: AppColors.of(context).sequencerAccent,
+        inactiveTrackColor: AppColors.of(context).sequencerBorder.withOpacity(0.5),
+        thumbColor: AppColors.of(context).sequencerText,
+        overlayColor: AppColors.of(context).sequencerAccent.withOpacity(0.2),
       ),
       child: Slider(
         value: value,

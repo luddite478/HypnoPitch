@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'tutorial_prefs_service.dart';
+import '../config/feature_flags.dart';
 
 enum TutorialStep {
   none,
@@ -1440,7 +1441,9 @@ class TutorialService extends ChangeNotifier {
         _setActiveStep(TutorialStep.sequencerRecordingHint);
         break;
       case TutorialStep.sequencerLayersHint:
-        _setActiveStep(TutorialStep.sequencerTakesHint);
+        _setActiveStep(simpleSequencerUi
+            ? TutorialStep.sequencerSelectModeHint
+            : TutorialStep.sequencerTakesHint);
         break;
       case TutorialStep.sequencerSectionsSwipeHint:
         _setActiveStep(TutorialStep.sequencerLayersHint);
@@ -1506,6 +1509,25 @@ class TutorialService extends ChangeNotifier {
     TutorialStep step, {
     bool enterJumpPasteWithJumpAtTwo = false,
   }) {
+    if (simpleSequencerUi) {
+      switch (step) {
+        case TutorialStep.sequencerRecordingHint:
+        case TutorialStep.sequencerTakesHint:
+          step = TutorialStep.sequencerLayersHint;
+          break;
+        case TutorialStep.sequencerSongRecordingHint:
+        case TutorialStep.sequencerSecondTakeAddHint:
+        case TutorialStep.sequencerSecondTakeCloseHint:
+        case TutorialStep.sequencerBackToPatternHint:
+        case TutorialStep.sequencerProjectsLibraryHint:
+        case TutorialStep.sequencerLibraryLatestRecordingHint:
+          step = TutorialStep.none;
+          unawaited(_persistTutorialFullyCompleted());
+          break;
+        default:
+          break;
+      }
+    }
     _cellParamsAdvanceTimer?.cancel();
     _jumpValueTwoAdvanceTimer?.cancel();
     _jumpValueTwoAdvanceTimer = null;

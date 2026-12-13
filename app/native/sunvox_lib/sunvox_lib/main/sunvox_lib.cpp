@@ -1799,14 +1799,7 @@ SUNVOX_EXPORT int sv_set_module_ctl_value_now( int slot, int mod_num, int ctl_nu
     if( !mod ) return -1;
     psynth_ctl* ctl = psynth_get_ctl( mod, ctl_num, s->net );
     if( !ctl ) return -1;
-    if( scaled == 1 && ctl->type == 0 )
-        val = ctl->min + val * ( ctl->max - ctl->min ) / 0x8000;
-    else if( scaled == 2 ) val -= ctl->show_offset;
-    if( val < ctl->min ) val = ctl->min;
-    if( val > ctl->max ) val = ctl->max;
-    if( ctl->type == 0 && ctl->max != ctl->min )
-        val = ( val - ctl->min ) * 0x8000 / ( ctl->max - ctl->min );
-    psynth_handle_ctl_event( mod_num, ctl_num, val, s->net );
+    psynth_handle_ctl_event( mod_num, ctl_num, psynth_encode_ctl_value( ctl, val, scaled ), s->net );
     return 0;
 }
 #ifdef OS_ANDROID

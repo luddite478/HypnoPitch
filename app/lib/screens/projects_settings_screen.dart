@@ -11,14 +11,15 @@ class ProjectsSettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final appState = context.watch<AppState>();
     final showRunTutorial = appState.showRunTutorialButtonOnProjectsSettings;
 
     return Scaffold(
-      backgroundColor: AppColors.sequencerPageBackground,
+      backgroundColor: AppColors.of(context).sequencerPageBackground,
       appBar: AppBar(
-        backgroundColor: AppColors.sequencerSurfaceBase,
-        foregroundColor: AppColors.sequencerText,
+        backgroundColor: AppColors.of(context).sequencerSurfaceBase,
+        foregroundColor: AppColors.of(context).sequencerText,
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
@@ -34,8 +35,8 @@ class ProjectsSettingsScreen extends StatelessWidget {
               OutlinedButton(
                 onPressed: () => _openPrivacyPolicy(context),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.sequencerText,
-                  side: const BorderSide(color: Colors.white),
+                  foregroundColor: AppColors.of(context).sequencerText,
+                  side: BorderSide(color: colors.isScore ? colors.sequencerLightText : Colors.white),
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: const RoundedRectangleBorder(),
                 ),
@@ -49,8 +50,8 @@ class ProjectsSettingsScreen extends StatelessWidget {
                     Navigator.of(context).pop();
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.sequencerAccent,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppColors.of(context).sequencerAccent,
+                    foregroundColor: colors.isScore ? colors.sequencerActionIdleText : Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: const RoundedRectangleBorder(),
                   ),

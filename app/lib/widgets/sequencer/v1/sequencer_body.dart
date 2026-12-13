@@ -18,13 +18,41 @@ enum SequencerBodyMode {
   sampleBrowser,
 }
 
+// Report the snap destination when the finger lifts so audio can start
+// while the page is still settling. This pager uses full-width pages.
+class _SectionPagePhysics extends PageScrollPhysics {
+  const _SectionPagePhysics(this.onSnap, {super.parent});
+
+  final ValueChanged<int> onSnap;
+
+  @override
+  _SectionPagePhysics applyTo(ScrollPhysics? ancestor) =>
+      _SectionPagePhysics(onSnap, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    final simulation = super.createBallisticSimulation(position, velocity);
+    if (simulation is ScrollSpringSimulation && position is PageMetrics) {
+      final page = position.page;
+      if (page != null) {
+        final threshold = toleranceFor(position).velocity;
+        onSnap((page + (velocity.abs() > threshold ? velocity.sign * .5 : 0))
+            .round());
+      }
+    }
+    return simulation;
+  }
+}
+
 class SequencerBody extends StatefulWidget {
   final VoidCallback? onOpenNavMenu;
+  final ValueChanged<Rect>? onTrackMenu;
   final VoidCallback? onSettings;
 
   const SequencerBody({
     super.key,
     this.onOpenNavMenu,
+    this.onTrackMenu,
     this.onSettings,
   });
 
@@ -45,6 +73,8 @@ class _SequencerBodyState extends State<SequencerBody> {
   bool _pageUpdateScheduled = false;
   bool _pageSyncRequested = false;
   bool _jumpingToSelectedSection = false;
+  bool _userDragging = false;
+  int? _swipeSelection;
 
   late final TableState _tableState;
   late final SectionSettingsState _sectionSettingsState;
@@ -71,18 +101,55 @@ class _SequencerBodyState extends State<SequencerBody> {
 
   void _onTableChangedForPageSync() {
     final table = _tableState;
-    if (table.sectionsCount == _prevSectionsCount &&
+    final countChanged = table.sectionsCount != _prevSectionsCount;
+    if (!countChanged &&
         table.uiSelectedSection == _prevUiSelectedSection) {
       return;
     }
     _prevSectionsCount = table.sectionsCount;
     _prevUiSelectedSection = table.uiSelectedSection;
+    if (!countChanged && table.uiSelectedSection == _swipeSelection) return;
     _requestPageSync();
   }
 
   void _requestPageSync() {
     _pageSyncRequested = true;
     _schedulePageUpdate();
+  }
+
+  void _onSwipeSnap(int section) {
+    if (!_userDragging) return;
+    _userDragging = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_pageController.hasClients ||
+          _userDragging ||
+          _pageSyncRequested) {
+        return;
+      }
+      _selectSwipedSection(section);
+    });
+  }
+
+  void _selectSwipedSection(int section) {
+    if (section < 0 ||
+        section >= _tableState.sectionsCount ||
+        section == _tableState.uiSelectedSection) {
+      return;
+    }
+    if (context.read<MicRecordingState?>()?.lockEditor == true ||
+        context.read<EditState>().isInSelectionMode) {
+      if (!_pageController.position.isScrollingNotifier.value) {
+        _showSelectedSection(_pageController.page);
+      }
+      return;
+    }
+    _swipeSelection = section;
+    try {
+      context.read<PlaybackState>().selectSection(section);
+    } finally {
+      _swipeSelection = null;
+    }
   }
 
   void _schedulePageUpdate() {
@@ -105,18 +172,7 @@ class _SequencerBodyState extends State<SequencerBody> {
         return;
       }
 
-      final section = page?.round();
-      if (section == null ||
-          section >= _tableState.sectionsCount ||
-          section == _tableState.uiSelectedSection) {
-        return;
-      }
-      if (context.read<MicRecordingState?>()?.lockEditor == true ||
-          context.read<EditState>().isInSelectionMode) {
-        _showSelectedSection(page);
-        return;
-      }
-      context.read<PlaybackState>().selectSection(section);
+      if (page != null) _selectSwipedSection(page.round());
     });
   }
 
@@ -145,6 +201,14 @@ class _SequencerBodyState extends State<SequencerBody> {
     super.dispose();
   }
 
+  double _railWidth(BuildContext context) {
+    final colors = AppColors.of(context);
+    return colors.isScore
+        ? colors.scoreRailWidth
+        : MediaQuery.sizeOf(context).width *
+            (SequencerBody.sideControlWidthPercent / 100);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -163,12 +227,12 @@ class _SequencerBodyState extends State<SequencerBody> {
           left: 0,
           top: 0,
           bottom: 0,
-          width: MediaQuery.of(context).size.width *
-              (SequencerBody.sideControlWidthPercent / 100.0),
+          width: _railWidth(context),
           child: MicrophoneEditorLock(
               child: SoundGridSideControlWidget(
             side: SideControlSide.left,
             onOpenNavMenu: widget.onOpenNavMenu,
+            onTrackMenu: widget.onTrackMenu,
             onSettings: widget.onSettings,
           )),
         ),
@@ -187,17 +251,25 @@ class _SequencerBodyState extends State<SequencerBody> {
         final micLocked = context.select<MicRecordingState?, bool>(
             (mic) => mic?.lockEditor ?? false);
         final screenWidth = MediaQuery.of(context).size.width;
-        final leftControlWidth =
-            screenWidth * (SequencerBody.sideControlWidthPercent / 100.0);
+        final colors = AppColors.of(context);
+        final leftControlWidth = _railWidth(context) +
+            (colors.isScore ? colors.scoreRailGap : 0);
         final itemWidth = screenWidth -
             leftControlWidth; // Sound grid + gutter takes remaining space
 
         // Create a PageView that shows current section + allows preview of adjacent sections
-        return NotificationListener<ScrollEndNotification>(
+        return NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            if (notification.depth == 0 &&
-                notification.metrics.axis == Axis.horizontal &&
-                !_jumpingToSelectedSection) {
+            if (notification.depth != 0 ||
+                notification.metrics.axis != Axis.horizontal ||
+                _jumpingToSelectedSection) {
+              return false;
+            }
+            if (notification is ScrollUpdateNotification &&
+                notification.dragDetails != null) {
+              _userDragging = true;
+            } else if (notification is ScrollEndNotification) {
+              _userDragging = false;
               _schedulePageUpdate();
             }
             return false;
@@ -205,9 +277,10 @@ class _SequencerBodyState extends State<SequencerBody> {
           child: Consumer<EditState>(
             builder: (context, editState, _) => PageView.builder(
               controller: _pageController,
+              pageSnapping: false,
               physics: micLocked || editState.isInSelectionMode
                   ? const NeverScrollableScrollPhysics()
-                  : const PageScrollPhysics(),
+                  : _SectionPagePhysics(_onSwipeSnap),
               itemCount:
                   tableState.sectionsCount + 1, // +1 for section creation
               itemBuilder: (context, index) {
@@ -238,25 +311,26 @@ class _SequencerBodyState extends State<SequencerBody> {
                               ), // Show creation overlay as last item
                       ),
 
-                      // Right gutter
-                      Expanded(
-                        flex: (SequencerBody.rightGutterWidthPercent *
-                                100 /
-                                (SequencerBody.soundGridWidthPercent +
-                                    SequencerBody.rightGutterWidthPercent))
-                            .round(),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.sequencerPageBackground,
-                            border: Border(
-                              right: BorderSide(
-                                color: AppColors.sequencerBorder,
-                                width: 0.5,
+                      // Score uses the same inset at both edges of its note lanes.
+                      if (!colors.isScore || index == tableState.sectionsCount)
+                        Expanded(
+                          flex: (SequencerBody.rightGutterWidthPercent *
+                                  100 /
+                                  (SequencerBody.soundGridWidthPercent +
+                                      SequencerBody.rightGutterWidthPercent))
+                              .round(),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: AppColors.of(context).sequencerPageBackground,
+                              border: Border(
+                                right: BorderSide(
+                                  color: AppColors.of(context).sequencerBorder,
+                                  width: 0.5,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 );

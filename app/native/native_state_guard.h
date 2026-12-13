@@ -12,6 +12,16 @@ inline std::recursive_mutex& native_state_mutex() {
 using NativeStateLock = std::lock_guard<std::recursive_mutex>;
 using NativeStateTryLock = std::unique_lock<std::recursive_mutex>;
 
+// Control-side only. Acquire native ownership first if both locks are needed.
+class SunVoxRenderLock {
+    const int locked = sunvox_wrapper_lock_state();
+public:
+    SunVoxRenderLock() = default;
+    SunVoxRenderLock(const SunVoxRenderLock&) = delete;
+    SunVoxRenderLock& operator=(const SunVoxRenderLock&) = delete;
+    ~SunVoxRenderLock() { sunvox_wrapper_unlock_state(locked); }
+};
+
 class NativeAudioEditLock {
     NativeStateTryLock state_lock;
     int render_lock = -1;

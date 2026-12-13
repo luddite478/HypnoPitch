@@ -16,10 +16,10 @@ class SimplifiedSampleBank extends StatelessWidget {
       builder: (context, sampleBank, child) {
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
+            color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(4),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
           ),
@@ -31,7 +31,7 @@ class SimplifiedSampleBank extends StatelessWidget {
                   // TODO: Implement scrolling if needed
                 },
                 icon: const Icon(Icons.chevron_left),
-                color: AppColors.sequencerText,
+                color: AppColors.of(context).sequencerText,
               ),
               
               // Sample slots (show first 8 for simplicity)
@@ -50,7 +50,7 @@ class SimplifiedSampleBank extends StatelessWidget {
                   // TODO: Implement scrolling if needed
                 },
                 icon: const Icon(Icons.chevron_right),
-                color: AppColors.sequencerText,
+                color: AppColors.of(context).sequencerText,
               ),
             ],
           ),
@@ -80,15 +80,15 @@ class SimplifiedSampleBank extends StatelessWidget {
         width: 48,
         height: 48,
         decoration: BoxDecoration(
-          color: _getSlotColor(isLoaded, isActive, slot),
+          color: _getSlotColor(context, isLoaded, isActive, slot),
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
-            color: isActive ? AppColors.sequencerAccent : AppColors.sequencerBorder,
+            color: isActive ? AppColors.of(context).sequencerAccent : AppColors.of(context).sequencerBorder,
             width: isActive ? 2 : 1,
           ),
           boxShadow: isActive ? [
             BoxShadow(
-              color: AppColors.sequencerAccent.withOpacity(0.3),
+              color: AppColors.of(context).sequencerAccent.withOpacity(0.3),
               blurRadius: 4,
               offset: const Offset(0, 0),
             ),
@@ -101,7 +101,7 @@ class SimplifiedSampleBank extends StatelessWidget {
               Text(
                 '${slot + 1}',
                 style: TextStyle(
-                  color: _getSlotTextColor(isLoaded, isActive),
+                  color: _getSlotTextColor(context, isLoaded, isActive),
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
                 ),
@@ -111,7 +111,7 @@ class SimplifiedSampleBank extends StatelessWidget {
                   width: 4,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.sequencerAccent,
+                    color: AppColors.of(context).sequencerAccent,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -122,27 +122,27 @@ class SimplifiedSampleBank extends StatelessWidget {
     );
   }
 
-  Color _getSlotColor(bool isLoaded, bool isActive, int slot) {
+  Color _getSlotColor(BuildContext context, bool isLoaded, bool isActive, int slot) {
     if (isLoaded) {
       // Use a simple color based on slot index
       final colors = [
-        AppColors.sequencerAccent,
-        AppColors.sequencerSecondaryButton,
-        AppColors.sequencerSurfaceRaised,
+        AppColors.of(context).sequencerAccent,
+        AppColors.of(context).sequencerSecondaryButton,
+        AppColors.of(context).sequencerSurfaceRaised,
       ];
       return colors[slot % colors.length];
     } else {
-      return AppColors.sequencerSurfacePressed;
+      return AppColors.of(context).sequencerSurfacePressed;
     }
   }
 
-  Color _getSlotTextColor(bool isLoaded, bool isActive) {
+  Color _getSlotTextColor(BuildContext context, bool isLoaded, bool isActive) {
     if (isActive) {
-      return AppColors.sequencerPageBackground;
+      return AppColors.of(context).sequencerPageBackground;
     } else if (isLoaded) {
-      return AppColors.sequencerText;
+      return AppColors.of(context).sequencerText;
     } else {
-      return AppColors.sequencerLightText;
+      return AppColors.of(context).sequencerLightText;
     }
   }
 

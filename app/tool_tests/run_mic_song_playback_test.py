@@ -10,9 +10,9 @@ import hashlib
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--build-dir", type=Path)
 parser.add_argument("--case", choices=["all", "manual", "song", "loop", "startup", "state",
-    "capacity", "concurrent", "mixed", "tails", "mixer", "graph", "controls", "released",
-    "stopped", "fade", "restart"], default="all")
-parser.add_argument("--test", choices=["mic_song_playback_test", "section_navigation_stress_test", "section_resize_native_test"],
+    "capacity", "concurrent", "mixed", "tails", "mixer", "song-mixer", "graph", "controls", "released",
+    "stopped", "fade", "restart", "cell-commands"], default="all")
+parser.add_argument("--test", choices=["mic_song_playback_test", "section_navigation_stress_test", "section_resize_native_test", "offline_render_test"],
                     default="mic_song_playback_test")
 parser.add_argument("--sanitize", choices=["none", "address", "thread"], default="none")
 args = parser.parse_args()
@@ -20,6 +20,8 @@ if platform.system() != "Darwin":
     parser.error("this host build currently requires macOS/Xcode")
 if args.test == "mic_song_playback_test" and args.case not in ("all", "manual"):
     parser.error("the mic playback test supports only all/manual cases")
+if args.test == "offline_render_test" and args.case != "all":
+    parser.error("the offline render test supports only the all case")
 if args.test == "section_navigation_stress_test" and args.case == "manual":
     parser.error("use all or a named stress case")
 app = Path(__file__).resolve().parents[1]
@@ -68,6 +70,12 @@ command = ["clang++", "-std=c++17", "-O1", "-g", "-DNATIVE_LOG_LEVEL=0"] + instr
 if args.test == "section_resize_native_test":
     command.insert(command.index("-x", command.index(str(app / "native/sample_bank.mm"))),
                    str(app / "native/undo_redo.mm"))
+if args.test == "offline_render_test":
+    encoder = build / "offline_miniaudio.o"
+    subprocess.run(["clang++", "-std=c++17", "-O1", *instrument, "-DMA_NO_DEVICE_IO",
+                    "-DMA_NO_RESOURCE_MANAGER", "-DMA_NO_ENGINE", "-x", "objective-c++",
+                    "-c", str(app / "native/miniaudio_impl.mm"), "-o", str(encoder)], check=True)
+    command.insert(command.index(str(build / "sunvox.a")), str(encoder))
 subprocess.run(command, check=True)
 print(f"Build artifacts: {build}", flush=True)
 subprocess.run([str(binary)] + ([] if args.case == "all" else [args.case]), check=True)

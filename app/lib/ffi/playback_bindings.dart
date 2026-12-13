@@ -51,6 +51,9 @@ final class PlaybackRegion extends ffi.Struct {
 
 /// FFI bindings for native playback functions
 class PlaybackBindings {
+  late final loopModePass = NativeLibrary.instance
+      .lookupFunction<ffi.Uint32 Function(), int Function()>(
+          'sunvox_wrapper_get_loop_mode_pass');
   late final cellSourceFrame = NativeLibrary.instance.lookupFunction<
       ffi.Int32 Function(ffi.Int32, ffi.Int32),
       int Function(int, int)>('sunvox_wrapper_cell_source_frame');

@@ -83,15 +83,15 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
             return Container(
               padding: EdgeInsets.zero,
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
+                color: AppColors.of(context).sequencerSurfaceBase,
                 borderRadius: BorderRadius.circular(2),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 2,
                     offset: const Offset(0, 1),
                   ),
@@ -183,7 +183,7 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
           color: isSelected
-              ? AppColors.sequencerSelectionBorder
+              ? AppColors.of(context).sequencerSelectionBorder
               : _getButtonColor(isSelected, isActive, hasFile, bank, sampleBankState),
           width: isSelected ? 2 : 0.5,
         ),
@@ -217,7 +217,7 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
               decoration: BoxDecoration(
                 color: _getButtonColorForBank(bank, sampleBankState).withOpacity(0.9),
                 borderRadius: BorderRadius.circular(borderRadius),
-                border: Border.all(color: AppColors.sequencerAccent, width: 2),
+                border: Border.all(color: AppColors.of(context).sequencerAccent, width: 2),
               ),
               child: Center(
                 child: Column(
@@ -227,7 +227,7 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
                     Text(
                       '${bank + 1}',
                       style: TextStyle(
-                        color: AppColors.sequencerText,
+                        color: AppColors.of(context).sequencerText,
                         fontWeight: FontWeight.w600,
                         fontSize: slotLabelFontSize,
                         letterSpacing: 0.5,
@@ -242,10 +242,10 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
               width: buttonWidth,
               margin: EdgeInsets.only(left: leftMargin, right: rightMargin),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfacePressed,
+                color: AppColors.of(context).sequencerSurfacePressed,
                 borderRadius: BorderRadius.circular(borderRadius),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
               ),
@@ -257,7 +257,7 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
                     Text(
                       '${bank + 1}',
                       style: TextStyle(
-                        color: AppColors.sequencerLightText,
+                        color: AppColors.of(context).sequencerLightText,
                         fontWeight: FontWeight.w600,
                         fontSize: slotLabelFontSize,
                         letterSpacing: 0.5,
@@ -296,14 +296,14 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
     if (hasFile) {
       return _getButtonColorForBank(bank, sampleBankState);
     } else {
-      return AppColors.sequencerSurfacePressed;
+      return AppColors.of(context).sequencerSurfacePressed;
     }
   }
 
   Color _getButtonColorForBank(int bank, SampleBankState sampleBankState) {
     final colors = sampleBankState.uiBankColors;
     final originalColor = bank < colors.length ? colors[bank] : colors[0];
-    return Color.lerp(originalColor, AppColors.sequencerCellFilled, 0.3) ?? AppColors.sequencerCellFilled;
+    return Color.lerp(originalColor, AppColors.of(context).sequencerCellFilled, 0.3) ?? AppColors.of(context).sequencerCellFilled;
   }
 
   List<BoxShadow>? _getBoxShadow(bool isSelected, bool isActive) {
@@ -312,12 +312,12 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
     } else {
       return [
         BoxShadow(
-          color: AppColors.sequencerShadow,
+          color: AppColors.of(context).sequencerShadow,
           blurRadius: 2,
           offset: const Offset(0, 1),
         ),
         BoxShadow(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).sequencerSurfaceRaised,
           blurRadius: 1,
           offset: const Offset(0, -0.5),
         ),
@@ -326,7 +326,7 @@ class _SampleBanksWidgetState extends State<SampleBanksWidget> {
   }
 
   Color _getTextColor(bool isSelected, bool isActive, bool hasFile) {
-    return AppColors.sequencerText;
+    return AppColors.of(context).sequencerText;
   }
 }
 
@@ -358,20 +358,20 @@ class _ArrowTile extends StatelessWidget {
       height: height,
       margin: EdgeInsets.only(left: marginLeft, right: marginRight),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfacePressed,
+        color: AppColors.of(context).sequencerSurfacePressed,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -386,7 +386,7 @@ class _ArrowTile extends StatelessWidget {
             child: Icon(
               icon,
               size: height * 0.5,
-              color: enabled ? AppColors.sequencerText : AppColors.sequencerLightText,
+              color: enabled ? AppColors.of(context).sequencerText : AppColors.of(context).sequencerLightText,
             ),
           ),
         ),

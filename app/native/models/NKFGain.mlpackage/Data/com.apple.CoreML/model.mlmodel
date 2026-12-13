@@ -1,0 +1,2205 @@
+ 
+
+feature_real*	
+Å	†Ä
+
+feature_imag*	
+Å	†Ä
+
+state_rr*	
+Å†Ä
+
+state_ir*	
+Å†Ä
+
+state_ri*	
+Å†Ä
+
+state_ii*	
+Å†ÄR
+	gain_real*	
+Å†ÄR
+	gain_imag*	
+Å†ÄR
+next_rr*	
+Å†ÄR
+next_ir*	
+Å†ÄR
+next_ri*	
+Å†ÄR
+next_ii*	
+Å†Ä¢î
+3NKF-AEC gain network, 5302 parameters; BSD-3-Clause:Tencent NKF-AEC; HypnoPitch real-valued Core ML conversion¢3
+#com.github.apple.coremltools.sourcetorch==2.7.0¢:
++com.github.apple.coremltools.source_dialectTorchScript¢-
+$com.github.apple.coremltools.version8.3.0≤ å⁄ä
+main–ä
+#
+feature_real
+
+Å
+	
+#
+feature_imag
+
+Å
+	
+
+state_rr
+
+Å
+
+
+state_ir
+
+Å
+
+
+state_ri
+
+Å
+
+
+state_ii
+
+Å
+CoreML7ıà
+CoreML7Ëà	gain_real	gain_imagnext_rrnext_irnext_rinext_ii§
+const,
+complex_gru_gru_i_bias_hh_l0
+
+
+6*2
+name*
+"
+ "
+complex_gru_gru_i_bias_hh_l0*9
+val2
+
+
+6*"
+@model_path/weights/weight.bin@µ
+const4
+complex_gru_gru_i_weight_hh_l0
+
+6
+*4
+name,
+$
+"" 
+complex_gru_gru_i_weight_hh_l0*@
+val9
+
+6
+*#
+@model_path/weights/weight.binÄ•
+const,
+complex_gru_gru_i_bias_ih_l0
+
+
+6*2
+name*
+"
+ "
+complex_gru_gru_i_bias_ih_l0*:
+val3
+
+
+6*#
+@model_path/weights/weight.binÄ"µ
+const4
+complex_gru_gru_i_weight_ih_l0
+
+6
+*4
+name,
+$
+"" 
+complex_gru_gru_i_weight_ih_l0*@
+val9
+
+6
+*#
+@model_path/weights/weight.bin¿$•
+const,
+complex_gru_gru_r_bias_hh_l0
+
+
+6*2
+name*
+"
+ "
+complex_gru_gru_r_bias_hh_l0*:
+val3
+
+
+6*#
+@model_path/weights/weight.bin¿Cµ
+const4
+complex_gru_gru_r_weight_hh_l0
+
+6
+*4
+name,
+$
+"" 
+complex_gru_gru_r_weight_hh_l0*@
+val9
+
+6
+*#
+@model_path/weights/weight.binÄF•
+const,
+complex_gru_gru_r_bias_ih_l0
+
+
+6*2
+name*
+"
+ "
+complex_gru_gru_r_bias_ih_l0*:
+val3
+
+
+6*#
+@model_path/weights/weight.binÄeµ
+const4
+complex_gru_gru_r_weight_ih_l0
+
+6
+*4
+name,
+$
+"" 
+complex_gru_gru_r_weight_ih_l0*@
+val9
+
+6
+*#
+@model_path/weights/weight.bin¿gû
+const(
+fc_in_0_linear_real_bias
+
+
+*.
+name&
+
+"
+fc_in_0_linear_real_bias*;
+val4
+
+
+*$
+@model_path/weights/weight.bin¿ÜÆ
+const0
+fc_in_0_linear_real_weight
+
+
+	*0
+name(
+ 
+"
+fc_in_0_linear_real_weight*A
+val:
+
+
+	*$
+@model_path/weights/weight.binÄàû
+const(
+fc_in_0_linear_imag_bias
+
+
+*.
+name&
+
+"
+fc_in_0_linear_imag_bias*;
+val4
+
+
+*$
+@model_path/weights/weight.binÄéÆ
+const0
+fc_in_0_linear_imag_weight
+
+
+	*0
+name(
+ 
+"
+fc_in_0_linear_imag_weight*A
+val:
+
+
+	*$
+@model_path/weights/weight.bin¿è†
+const)
+fc_out_0_linear_real_bias
+
+
+*/
+name'
+
+"
+fc_out_0_linear_real_bias*;
+val4
+
+
+*$
+@model_path/weights/weight.bin¿ï∞
+const1
+fc_out_0_linear_real_weight
+
+
+*1
+name)
+!
+"
+fc_out_0_linear_real_weight*A
+val:
+
+
+*$
+@model_path/weights/weight.binÄó†
+const)
+fc_out_0_linear_imag_bias
+
+
+*/
+name'
+
+"
+fc_out_0_linear_imag_bias*;
+val4
+
+
+*$
+@model_path/weights/weight.binÄ¢∞
+const1
+fc_out_0_linear_imag_weight
+
+
+*1
+name)
+!
+"
+fc_out_0_linear_imag_weight*A
+val:
+
+
+*$
+@model_path/weights/weight.bin¿£í
+const)
+fc_out_2_linear_real_bias
+
+
+*/
+name'
+
+"
+fc_out_2_linear_real_bias*-
+val&
+
+
+
+
+
+∂≠ú:û¸;®Í∫$≤Ê9∞
+const1
+fc_out_2_linear_real_weight
+
+
+*1
+name)
+!
+"
+fc_out_2_linear_real_weight*A
+val:
+
+
+*$
+@model_path/weights/weight.bin¿Æí
+const)
+fc_out_2_linear_imag_bias
+
+
+*/
+name'
+
+"
+fc_out_2_linear_imag_bias*-
+val&
+
+
+
+
+
+S⁄F8Â#ü;‹Äe:zuú;∞
+const1
+fc_out_2_linear_imag_weight
+
+
+*1
+name)
+!
+"
+fc_out_2_linear_imag_weight*A
+val:
+
+
+*$
+@model_path/weights/weight.bin¿±Ø
+linear(
+weight
+
+fc_in_0_linear_real_weight$
+bias
+
+fc_in_0_linear_real_bias
+x
+
+feature_real
+input_1
+
+Å
+*
+name
+
+"
+
+linear_0y
+const$
+expand_dims_0_axes_0
+
+
+**
+name"
+
+"
+expand_dims_0_axes_0*
+val
+
+
+
+
+í
+expand_dims 
+axes
+
+expand_dims_0_axes_0
+x
+	
+input_1*
+expand_dims_0
+
+Å
+
+*#
+name
+
+"
+expand_dims_0b
+const
+prelu_0_alpha_1
+*%
+name
+
+"
+prelu_0_alpha_1*
+val
+
+
+
+
+¡ìpæá
+
+leaky_relu
+alpha
+
+prelu_0_alpha_1
+x
+
+expand_dims_0$
+prelu_0
+
+Å
+
+*
+name
+
+"	
+prelu_0e
+const
+
+x_1_axes_0
+
+
+* 
+name
+
+"
+
+x_1_axes_0*
+val
+
+
+
+
+j
+squeeze
+axes
+
+
+x_1_axes_0
+x
+	
+prelu_0
+x_1
+
+Å
+*
+name
+	
+"
+x_1Ø
+linear(
+weight
+
+fc_in_0_linear_imag_weight$
+bias
+
+fc_in_0_linear_imag_bias
+x
+
+feature_imag
+input_3
+
+Å
+*
+name
+
+"
+
+linear_1y
+const$
+expand_dims_1_axes_0
+
+
+**
+name"
+
+"
+expand_dims_1_axes_0*
+val
+
+
+
+
+í
+expand_dims 
+axes
+
+expand_dims_1_axes_0
+x
+	
+input_3*
+expand_dims_1
+
+Å
+
+*#
+name
+
+"
+expand_dims_1b
+const
+prelu_1_alpha_1
+*%
+name
+
+"
+prelu_1_alpha_1*
+val
+
+
+
+
+¡ìpæá
+
+leaky_relu
+alpha
+
+prelu_1_alpha_1
+x
+
+expand_dims_1$
+prelu_1
+
+Å
+
+*
+name
+
+"	
+prelu_1a
+const
+x_axes_0
+
+
+*
+name
+
+"
+
+x_axes_0*
+val
+
+
+
+
+d
+squeeze
+axes
+
+
+x_axes_0
+x
+	
+prelu_1
+x
+
+Å
+*
+name
+
+"
+x≠
+linear,
+weight"
+ 
+complex_gru_gru_r_weight_ih_l0(
+bias 
+
+complex_gru_gru_r_bias_ih_l0
+x
+
+x_1
+var_63
+
+Å
+6*
+name
+
+"
+
+linear_2z
+const$
+var_64_split_sizes_0
+
+
+*)
+name!
+
+"
+op_64_split_sizes_0* 
+val
+
+
+	
+
+Z
+const
+var_64_axis_0
+*"
+name
+
+"
+op_64_axis_0*
+val
+
+
+‹
+split
+axis
+
+var_64_axis_0'
+split_sizes
+
+var_64_split_sizes_0
+x
+
+
+var_63
+var_64_0
+
+Å
+
+var_64_1
+
+Å
+
+var_64_2
+
+Å
+*
+name
+
+	"
+op_64≤
+linear,
+weight"
+ 
+complex_gru_gru_r_weight_hh_l0(
+bias 
+
+complex_gru_gru_r_bias_hh_l0
+x
+
+
+state_rr
+var_67
+
+Å
+6*
+name
+
+"
+
+linear_3z
+const$
+var_68_split_sizes_0
+
+
+*)
+name!
+
+"
+op_68_split_sizes_0* 
+val
+
+
+	
+
+Z
+const
+var_68_axis_0
+*"
+name
+
+"
+op_68_axis_0*
+val
+
+
+‹
+split
+axis
+
+var_68_axis_0'
+split_sizes
+
+var_68_split_sizes_0
+x
+
+
+var_67
+var_68_0
+
+Å
+
+var_68_1
+
+Å
+
+var_68_2
+
+Å
+*
+name
+
+	"
+op_68g
+add
+y
+
+
+var_68_0
+x
+
+
+var_64_0
+var_72
+
+Å
+*
+name
+
+	"
+op_72Y
+sigmoid
+x
+
+
+var_72
+reset_1
+
+Å
+*
+name
+
+"	
+reset_1g
+add
+y
+
+
+var_68_1
+x
+
+
+var_64_1
+var_75
+
+Å
+*
+name
+
+	"
+op_75[
+sigmoid
+x
+
+
+var_75
+update_1
+
+Å
+*
+name
+
+"
+
+update_1f
+mul
+y
+
+
+var_68_2
+x
+	
+reset_1
+var_77
+
+Å
+*
+name
+
+	"
+op_77e
+add
+y
+
+
+var_77
+x
+
+
+var_64_2
+var_79
+
+Å
+*
+name
+
+	"
+op_79R
+tanh
+x
+
+
+var_79
+new_1
+
+Å
+*
+name
+
+	"
+new_1a
+const
+var_81_promoted
+*$
+name
+
+"
+op_81_promoted*
+val
+
+
+
+
+  Ä?n
+sub
+y
+
+
+update_1
+x
+
+var_81_promoted
+var_83
+
+Å
+*
+name
+
+	"
+op_83b
+mul
+y	
+
+new_1
+x
+
+
+var_83
+var_84
+
+Å
+*
+name
+
+	"
+op_84g
+mul
+y
+
+
+state_rr
+x
+
+
+update_1
+var_85
+
+Å
+*
+name
+
+	"
+op_85a
+add
+y
+
+
+var_85
+x
+
+
+var_84
+next_rr
+
+Å
+*
+name
+
+"
+rr´
+linear,
+weight"
+ 
+complex_gru_gru_r_weight_ih_l0(
+bias 
+
+complex_gru_gru_r_bias_ih_l0
+
+x
+
+x
+var_88
+
+Å
+6*
+name
+
+"
+
+linear_4z
+const$
+var_89_split_sizes_0
+
+
+*)
+name!
+
+"
+op_89_split_sizes_0* 
+val
+
+
+	
+
+Z
+const
+var_89_axis_0
+*"
+name
+
+"
+op_89_axis_0*
+val
+
+
+‹
+split
+axis
+
+var_89_axis_0'
+split_sizes
+
+var_89_split_sizes_0
+x
+
+
+var_88
+var_89_0
+
+Å
+
+var_89_1
+
+Å
+
+var_89_2
+
+Å
+*
+name
+
+	"
+op_89≤
+linear,
+weight"
+ 
+complex_gru_gru_r_weight_hh_l0(
+bias 
+
+complex_gru_gru_r_bias_hh_l0
+x
+
+
+state_ir
+var_92
+
+Å
+6*
+name
+
+"
+
+linear_5z
+const$
+var_93_split_sizes_0
+
+
+*)
+name!
+
+"
+op_93_split_sizes_0* 
+val
+
+
+	
+
+Z
+const
+var_93_axis_0
+*"
+name
+
+"
+op_93_axis_0*
+val
+
+
+‹
+split
+axis
+
+var_93_axis_0'
+split_sizes
+
+var_93_split_sizes_0
+x
+
+
+var_92
+var_93_0
+
+Å
+
+var_93_1
+
+Å
+
+var_93_2
+
+Å
+*
+name
+
+	"
+op_93g
+add
+y
+
+
+var_93_0
+x
+
+
+var_89_0
+var_97
+
+Å
+*
+name
+
+	"
+op_97Y
+sigmoid
+x
+
+
+var_97
+reset_3
+
+Å
+*
+name
+
+"	
+reset_3i
+add
+y
+
+
+var_93_1
+x
+
+
+var_89_1
+var_100
+
+Å
+*
+name
+
+
+"
+op_100\
+sigmoid
+x
+	
+var_100
+update_3
+
+Å
+*
+name
+
+"
+
+update_3h
+mul
+y
+
+
+var_93_2
+x
+	
+reset_3
+var_102
+
+Å
+*
+name
+
+
+"
+op_102h
+add
+y
+	
+var_102
+x
+
+
+var_89_2
+var_104
+
+Å
+*
+name
+
+
+"
+op_104S
+tanh
+x
+	
+var_104
+new_3
+
+Å
+*
+name
+
+	"
+new_3c
+const
+var_106_promoted
+*%
+name
+
+"
+op_106_promoted*
+val
+
+
+
+
+  Ä?q
+sub
+y
+
+
+update_3
+x
+
+var_106_promoted
+var_108
+
+Å
+*
+name
+
+
+"
+op_108e
+mul
+y	
+
+new_3
+x
+	
+var_108
+var_109
+
+Å
+*
+name
+
+
+"
+op_109i
+mul
+y
+
+
+state_ir
+x
+
+
+update_3
+var_110
+
+Å
+*
+name
+
+
+"
+op_110c
+add
+y
+	
+var_110
+x
+	
+var_109
+next_ir
+
+Å
+*
+name
+
+"
+irÆ
+linear,
+weight"
+ 
+complex_gru_gru_i_weight_ih_l0(
+bias 
+
+complex_gru_gru_i_bias_ih_l0
+x
+
+x_1
+var_113
+
+Å
+6*
+name
+
+"
+
+linear_6|
+const%
+var_114_split_sizes_0
+
+
+**
+name"
+
+"
+op_114_split_sizes_0* 
+val
+
+
+	
+
+\
+const
+var_114_axis_0
+*#
+name
+
+"
+op_114_axis_0*
+val
+
+
+„
+split
+axis
+
+var_114_axis_0(
+split_sizes
+
+var_114_split_sizes_0
+x
+	
+var_113 
+	var_114_0
+
+Å
+ 
+	var_114_1
+
+Å
+ 
+	var_114_2
+
+Å
+*
+name
+
+
+"
+op_114≥
+linear,
+weight"
+ 
+complex_gru_gru_i_weight_hh_l0(
+bias 
+
+complex_gru_gru_i_bias_hh_l0
+x
+
+
+state_ri
+var_117
+
+Å
+6*
+name
+
+"
+
+linear_7|
+const%
+var_118_split_sizes_0
+
+
+**
+name"
+
+"
+op_118_split_sizes_0* 
+val
+
+
+	
+
+\
+const
+var_118_axis_0
+*#
+name
+
+"
+op_118_axis_0*
+val
+
+
+„
+split
+axis
+
+var_118_axis_0(
+split_sizes
+
+var_118_split_sizes_0
+x
+	
+var_117 
+	var_118_0
+
+Å
+ 
+	var_118_1
+
+Å
+ 
+	var_118_2
+
+Å
+*
+name
+
+
+"
+op_118k
+add
+y
+
+	var_118_0
+x
+
+	var_114_0
+var_122
+
+Å
+*
+name
+
+
+"
+op_122Z
+sigmoid
+x
+	
+var_122
+reset_5
+
+Å
+*
+name
+
+"	
+reset_5k
+add
+y
+
+	var_118_1
+x
+
+	var_114_1
+var_125
+
+Å
+*
+name
+
+
+"
+op_125\
+sigmoid
+x
+	
+var_125
+update_5
+
+Å
+*
+name
+
+"
+
+update_5i
+mul
+y
+
+	var_118_2
+x
+	
+reset_5
+var_127
+
+Å
+*
+name
+
+
+"
+op_127i
+add
+y
+	
+var_127
+x
+
+	var_114_2
+var_129
+
+Å
+*
+name
+
+
+"
+op_129S
+tanh
+x
+	
+var_129
+new_5
+
+Å
+*
+name
+
+	"
+new_5c
+const
+var_131_promoted
+*%
+name
+
+"
+op_131_promoted*
+val
+
+
+
+
+  Ä?q
+sub
+y
+
+
+update_5
+x
+
+var_131_promoted
+var_133
+
+Å
+*
+name
+
+
+"
+op_133e
+mul
+y	
+
+new_5
+x
+	
+var_133
+var_134
+
+Å
+*
+name
+
+
+"
+op_134i
+mul
+y
+
+
+state_ri
+x
+
+
+update_5
+var_135
+
+Å
+*
+name
+
+
+"
+op_135c
+add
+y
+	
+var_135
+x
+	
+var_134
+next_ri
+
+Å
+*
+name
+
+"
+ri¨
+linear,
+weight"
+ 
+complex_gru_gru_i_weight_ih_l0(
+bias 
+
+complex_gru_gru_i_bias_ih_l0
+
+x
+
+x
+var_138
+
+Å
+6*
+name
+
+"
+
+linear_8|
+const%
+var_139_split_sizes_0
+
+
+**
+name"
+
+"
+op_139_split_sizes_0* 
+val
+
+
+	
+
+\
+const
+var_139_axis_0
+*#
+name
+
+"
+op_139_axis_0*
+val
+
+
+„
+split
+axis
+
+var_139_axis_0(
+split_sizes
+
+var_139_split_sizes_0
+x
+	
+var_138 
+	var_139_0
+
+Å
+ 
+	var_139_1
+
+Å
+ 
+	var_139_2
+
+Å
+*
+name
+
+
+"
+op_139≥
+linear,
+weight"
+ 
+complex_gru_gru_i_weight_hh_l0(
+bias 
+
+complex_gru_gru_i_bias_hh_l0
+x
+
+
+state_ii
+var_142
+
+Å
+6*
+name
+
+"
+
+linear_9|
+const%
+var_143_split_sizes_0
+
+
+**
+name"
+
+"
+op_143_split_sizes_0* 
+val
+
+
+	
+
+\
+const
+var_143_axis_0
+*#
+name
+
+"
+op_143_axis_0*
+val
+
+
+„
+split
+axis
+
+var_143_axis_0(
+split_sizes
+
+var_143_split_sizes_0
+x
+	
+var_142 
+	var_143_0
+
+Å
+ 
+	var_143_1
+
+Å
+ 
+	var_143_2
+
+Å
+*
+name
+
+
+"
+op_143k
+add
+y
+
+	var_143_0
+x
+
+	var_139_0
+var_147
+
+Å
+*
+name
+
+
+"
+op_147V
+sigmoid
+x
+	
+var_147
+reset
+
+Å
+*
+name
+
+	"
+resetk
+add
+y
+
+	var_143_1
+x
+
+	var_139_1
+var_150
+
+Å
+*
+name
+
+
+"
+op_150X
+sigmoid
+x
+	
+var_150
+update
+
+Å
+*
+name
+
+
+"
+updateg
+mul
+y
+
+	var_143_2
+x	
+
+reset
+var_152
+
+Å
+*
+name
+
+
+"
+op_152i
+add
+y
+	
+var_152
+x
+
+	var_139_2
+var_154
+
+Å
+*
+name
+
+
+"
+op_154O
+tanh
+x
+	
+var_154
+new
+
+Å
+*
+name
+	
+"
+newc
+const
+var_156_promoted
+*%
+name
+
+"
+op_156_promoted*
+val
+
+
+
+
+  Ä?o
+sub
+y
+
+
+update
+x
+
+var_156_promoted
+var_158
+
+Å
+*
+name
+
+
+"
+op_158c
+mul
+y
+
+new
+x
+	
+var_158
+var_159
+
+Å
+*
+name
+
+
+"
+op_159g
+mul
+y
+
+
+state_ii
+x
+
+
+update
+var_160
+
+Å
+*
+name
+
+
+"
+op_160c
+add
+y
+	
+var_160
+x
+	
+var_159
+next_ii
+
+Å
+*
+name
+
+"
+iih
+sub
+y
+	
+next_ii
+x
+	
+next_rr
+input_5
+
+Å
+*
+name
+
+"	
+input_5≠
+linear)
+weight
+
+fc_out_0_linear_real_weight%
+bias
+
+fc_out_0_linear_real_bias
+x
+	
+input_5
+input_7
+
+Å
+*
+name
+
+"
+	linear_10y
+const$
+expand_dims_2_axes_0
+
+
+**
+name"
+
+"
+expand_dims_2_axes_0*
+val
+
+
+
+
+í
+expand_dims 
+axes
+
+expand_dims_2_axes_0
+x
+	
+input_7*
+expand_dims_2
+
+Å
+
+*#
+name
+
+"
+expand_dims_2b
+const
+prelu_2_alpha_1
+*%
+name
+
+"
+prelu_2_alpha_1*
+val
+
+
+
+
+Ïà;á
+
+leaky_relu
+alpha
+
+prelu_2_alpha_1
+x
+
+expand_dims_2$
+prelu_2
+
+Å
+
+*
+name
+
+"	
+prelu_2o
+const
+input_13_axes_0
+
+
+*%
+name
+
+"
+input_13_axes_0*
+val
+
+
+
+
+y
+squeeze
+axes
+
+input_13_axes_0
+x
+	
+prelu_2
+input_13
+
+Å
+*
+name
+
+"
+
+input_13h
+add
+y
+	
+next_ir
+x
+	
+next_ri
+input_9
+
+Å
+*
+name
+
+"	
+input_9Æ
+linear)
+weight
+
+fc_out_0_linear_imag_weight%
+bias
+
+fc_out_0_linear_imag_bias
+x
+	
+input_9
+input_11
+
+Å
+*
+name
+
+"
+	linear_11y
+const$
+expand_dims_3_axes_0
+
+
+**
+name"
+
+"
+expand_dims_3_axes_0*
+val
+
+
+
+
+ì
+expand_dims 
+axes
+
+expand_dims_3_axes_0
+x
+
+
+input_11*
+expand_dims_3
+
+Å
+
+*#
+name
+
+"
+expand_dims_3b
+const
+prelu_3_alpha_1
+*%
+name
+
+"
+prelu_3_alpha_1*
+val
+
+
+
+
+Ïà;á
+
+leaky_relu
+alpha
+
+prelu_3_alpha_1
+x
+
+expand_dims_3$
+prelu_3
+
+Å
+
+*
+name
+
+"	
+prelu_3i
+const
+input_axes_0
+
+
+*"
+name
+
+"
+input_axes_0*
+val
+
+
+
+
+p
+squeeze
+axes
+
+input_axes_0
+x
+	
+prelu_3
+input
+
+Å
+*
+name
+
+	"
+input∞
+linear)
+weight
+
+fc_out_2_linear_real_weight%
+bias
+
+fc_out_2_linear_real_bias
+x
+
+
+input_13 
+	gain_real
+
+Å
+*
+name
+
+"
+	linear_12≠
+linear)
+weight
+
+fc_out_2_linear_imag_weight%
+bias
+
+fc_out_2_linear_imag_bias
+x	
+
+input 
+	gain_imag
+
+Å
+*
+name
+
+"
+	linear_13"Á
+	buildInfoŸ"
+
+
+∆"√
+8
+!
+
+"
+coremltools-version
+
+	"
+8.3.0
+@
+)
+!
+"
+coremltools-component-torch
+
+	"
+2.7.0
+E
+(
+ 
+"
+coremltools-source-dialect
+
+"
+TorchScript

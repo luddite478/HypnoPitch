@@ -114,7 +114,7 @@ class SoundSettingsWidget extends StatefulWidget {
     return const SoundSettingsWidget(
       type: SettingsType.master,
       title: 'Master Settings',
-      headerButtons: ['VOL', 'DIST', 'BPM', 'EQ', 'RVB', 'DLY'],
+      headerButtons: ['BPM', 'VOL', 'DIST', 'EQ', 'RVB', 'DLY'],
       closeAction: _noop,
       noDataMessage: 'Master controls not available',
       noDataIcon: Icons.settings,
@@ -237,24 +237,25 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             final int? currentIndex = hdi.index;
             final allSimilarCells = hdi.allSimilarCells;
 
+            final colors = AppColors.of(context);
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
-                borderRadius: BorderRadius.circular(2), // Sharp corners
-                border: Border.all(
-                  color: AppColors.sequencerBorder,
+                color: colors.usesSoftPads ? colors.sequencerPageBackground : colors.sequencerSurfaceBase,
+                borderRadius: colors.panelRadius(),
+                border: colors.usesSoftPads ? null : Border.all(
+                  color: colors.sequencerBorder,
                   width: 1,
                 ),
-                boxShadow: [
+                boxShadow: colors.usesSoftPads ? null : [
                   // Protruding effect
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -463,7 +464,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             _aggregateSelectedCellsBySample(tableState, allSimilarCells.cells);
         final squareSize = (tileHeight * 0.4).clamp(5.0, 12.0);
         final chipStyle = TextStyle(
-          color: AppColors.sequencerLightText,
+          color: AppColors.of(context).sequencerLightText,
           fontSize: labelFontSize,
           fontWeight: FontWeight.w600,
         );
@@ -473,10 +474,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         return Container(
           height: tileHeight,
           padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0),
-          decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
+          decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+            color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: AppColors.sequencerBorder, width: 1),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           alignment: Alignment.centerLeft,
           child: Row(
@@ -493,12 +494,12 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                       height: squareSize,
                       decoration: BoxDecoration(
                         color: e.value.sampleSlot == null
-                            ? AppColors.sequencerCellEmpty
+                            ? AppColors.of(context).sequencerCellEmpty
                             : (e.value.sampleSlot! <
                                     sampleBankState.uiBankColors.length
                                 ? sampleBankState
                                     .uiBankColors[e.value.sampleSlot!]
-                                : AppColors.sequencerAccent),
+                                : AppColors.of(context).sequencerAccent),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -540,10 +541,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         child: Container(
           height: tileHeight,
           padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 3.0),
-          decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
+          decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+            color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(2),
-            border: Border.all(color: AppColors.sequencerBorder, width: 1),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.max,
@@ -568,7 +569,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: labelFontSize,
                     fontWeight: FontWeight.w500,
                   ),
@@ -608,10 +609,10 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       child: Container(
         height: tileHeight,
         padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-        decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
+        decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+          color: AppColors.of(context).sequencerSurfaceBase,
           borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: AppColors.sequencerBorder, width: 1),
+          border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         ),
         alignment: Alignment.center,
         child: Text(
@@ -621,7 +622,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
           style: TextStyle(
-            color: AppColors.sequencerLightText,
+            color: AppColors.of(context).sequencerLightText,
             fontSize: labelFontSize,
             fontWeight: FontWeight.w500,
           ),
@@ -641,6 +642,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       int? currentIndex,
       _AllSimilarCells? allSimilarCells,
       MicRecordingState? mic) {
+    final colors = AppColors.of(context);
     final appState = context.watch<AppState>();
     final cellInfo = _resolveCellSelectionInfo(tableState, currentIndex);
     final canUseMic = mic != null &&
@@ -688,8 +690,11 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     vertical: math.min(6.0, headerHeight * 0.1),
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.sequencerControlGroup,
-                    borderRadius: BorderRadius.circular(6),
+                    color: colors.usesSoftPads ? colors.sequencerPageBackground : colors.sequencerControlGroup,
+                    borderRadius: colors.padRadius(6),
+                    border: colors.usesSoftPads
+                        ? Border.all(color: colors.sequencerBorder.withValues(alpha: .55))
+                        : null,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -713,11 +718,11 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                                         setState(
                                             () => _selectedControl = 'VOL');
                                       },
-                                inactiveColor: AppColors.sequencerMajorControl,
+                                inactiveColor: AppColors.of(context).sequencerMajorControl,
                                 inactiveTextColor:
-                                    AppColors.sequencerMajorControlText,
+                                    AppColors.of(context).sequencerMajorControlText,
                                 inactiveBorderColor:
-                                    AppColors.sequencerMajorControlBorder)
+                                    AppColors.of(context).sequencerMajorControlBorder)
                             : _buildCellSampleSelectorButton(
                                 headerHeight: headerHeight,
                                 fontSize: labelFontSize,
@@ -744,13 +749,13 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                                       unawaited(mic.selectMicrophoneMode());
                                     }
                                   },
-                            activeColor: AppColors.sequencerActionIdle,
-                            activeTextColor: AppColors.sequencerActionIdleText,
-                            inactiveColor: AppColors.sequencerMajorControl,
+                            activeColor: AppColors.of(context).sequencerActionIdle,
+                            activeTextColor: AppColors.of(context).sequencerActionIdleText,
+                            inactiveColor: AppColors.of(context).sequencerMajorControl,
                             inactiveTextColor:
-                                AppColors.sequencerMajorControlText,
+                                AppColors.of(context).sequencerMajorControlText,
                             inactiveBorderColor:
-                                AppColors.sequencerMajorControlBorder,
+                                AppColors.of(context).sequencerMajorControlBorder,
                           ),
                         ),
                       ],
@@ -779,11 +784,11 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                               unawaited(mic.selectMicrophoneMode());
                             }
                           },
-                    activeColor: AppColors.sequencerActionIdle,
-                    activeTextColor: AppColors.sequencerActionIdleText,
-                    inactiveColor: AppColors.sequencerMajorControl,
-                    inactiveTextColor: AppColors.sequencerMajorControlText,
-                    inactiveBorderColor: AppColors.sequencerMajorControlBorder,
+                    activeColor: AppColors.of(context).sequencerActionIdle,
+                    activeTextColor: AppColors.of(context).sequencerActionIdleText,
+                    inactiveColor: AppColors.of(context).sequencerMajorControl,
+                    inactiveTextColor: AppColors.of(context).sequencerMajorControlText,
+                    inactiveBorderColor: AppColors.of(context).sequencerMajorControlBorder,
                   ),
                 ),
               ),
@@ -807,8 +812,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                               mic.toggleArmed();
                             },
                       activeColor: mic.recording
-                          ? AppColors.sequencerRecordActive
-                          : AppColors.sequencerRecordArmed,
+                          ? AppColors.of(context).sequencerRecordActive
+                          : AppColors.of(context).sequencerRecordArmed,
                     ),
                   ),
                 ),
@@ -838,7 +843,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                   key: tutorialButtonKey,
                   width: micMode && buttonName != 'SETTINGS' ? 64 : 80,
                   child: _buildSettingsButton(
-                      buttonName,
+                      widget.type == SettingsType.cell && buttonName == 'PITCH'
+                          ? 'KEY' : buttonName,
                       _selectedControl == buttonName,
                       headerHeight * 0.7,
                       labelFontSize,
@@ -877,15 +883,15 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                   child: Container(
                     height: headerHeight * 0.7,
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfacePressed,
+                      color: AppColors.of(context).sequencerSurfacePressed,
                       borderRadius: BorderRadius.circular(2),
                       border: Border.all(
-                        color: AppColors.sequencerBorder,
+                        color: AppColors.of(context).sequencerBorder,
                         width: 0.5,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.sequencerShadow,
+                          color: AppColors.of(context).sequencerShadow,
                           blurRadius: 1,
                           offset: const Offset(0, 0.5),
                         ),
@@ -894,7 +900,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     child: Center(
                       child: Icon(
                         Icons.close,
-                        color: AppColors.sequencerLightText,
+                        color: AppColors.of(context).sequencerLightText,
                         size: (headerHeight * 0.35).clamp(12.0, 18.0),
                       ),
                     ),
@@ -933,37 +939,58 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   Widget _buildMicrophoneModes(MicRecordingState mic, PlaybackState playback) {
     final enabled = (!mic.busy || mic.recording) && !playback.songMode;
     final selected = playback.songMode ? 2 : mic.loopMode;
+    const loopHint = 'Tap ↻ for Overwrite or Overdub';
     return LayoutBuilder(builder: (context, constraints) {
       final width =
           math.min(100.0, math.max(0.0, (constraints.maxWidth - 16) / 3));
-      final height = math.min(32.0, constraints.maxHeight);
+      final showHint = playback.songMode && constraints.maxHeight >= 30;
+      final height =
+          math.min(32.0, constraints.maxHeight - (showHint ? 15 : 0));
       return Align(
           alignment: Alignment.center,
-          child: Row(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final mode in const {
-                2: 'Sub-tracks',
-                0: 'Overwrite',
-                1: 'Overdub'
-              }.entries) ...[
-                if (mode.key != 2) const SizedBox(width: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final mode in const {
+                    2: 'Sub-tracks',
+                    0: 'Overwrite',
+                    1: 'Overdub'
+                  }.entries) ...[
+                    if (mode.key != 2) const SizedBox(width: 8),
+                    SizedBox(
+                        width: width,
+                        child: Tooltip(
+                          message: playback.songMode
+                              ? 'Song records Sub-tracks. $loopHint.'
+                              : 'New recordings use the selected mode.',
+                          child: _buildSettingsButton(
+                              mode.value,
+                              selected == mode.key,
+                              height,
+                              12,
+                              false,
+                              enabled ? () => mic.setLoopMode(mode.key) : null,
+                              fitLabel: true),
+                        )),
+                  ],
+                ],
+              ),
+              if (showHint)
                 SizedBox(
-                    width: width,
-                    child: Tooltip(
-                      message: playback.songMode
-                          ? 'Song recording uses Sub-tracks. Switch to Loop mode for Overwrite or Overdub.'
-                          : 'New recordings use the selected mode.',
-                      child: _buildSettingsButton(
-                          mode.value,
-                          selected == mode.key,
-                          height,
-                          12,
-                          false,
-                          enabled ? () => mic.setLoopMode(mode.key) : null,
-                          fitLabel: true),
-                    )),
-              ],
+                  height: 15,
+                  child: Text(
+                    loopHint,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppColors.of(context).sequencerLightText,
+                    ),
+                  ),
+                ),
             ],
           ));
     });
@@ -1099,21 +1126,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         horizontal: padding * 0.5,
         vertical: padding * 0.3,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1143,21 +1170,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         horizontal: padding * 0.5,
         vertical: padding * 0.3,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1223,11 +1250,11 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(4),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -1236,7 +1263,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         child: Center(
           child: Icon(
             icon,
-            color: AppColors.sequencerAccent,
+            color: AppColors.of(context).sequencerAccent,
             size: size * 0.70,
           ),
         ),
@@ -1251,21 +1278,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         horizontal: padding * 0.5,
         vertical: padding * 0.3,
       ),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1306,7 +1333,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                                 height: labelBoxHeight,
                                 constraints: const BoxConstraints(minWidth: 0),
                                 decoration: BoxDecoration(
-                                  color: AppColors.sequencerSurfacePressed,
+                                  color: AppColors.of(context).sequencerSurfacePressed,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 alignment: Alignment.center,
@@ -1320,7 +1347,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: AppColors.sequencerAccent,
+                                        color: AppColors.of(context).sequencerAccent,
                                         fontSize: labelBoxHeight * 0.42,
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.5,
@@ -1346,7 +1373,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
               // 40% band column / 60% wheel (flex 2:3) with a vertical rule.
               Container(
                 width: 1,
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
               ),
               Expanded(
                 flex: 3,
@@ -1384,21 +1411,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: padding * 0.5, vertical: padding * 0.3),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1470,22 +1497,22 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: padding * 0.3, vertical: padding * 0.05),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2), // Sharp corners
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           // Protruding effect
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1540,21 +1567,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: padding * 0.3, vertical: padding * 0.05),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1637,21 +1664,21 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: padding * 0.3, vertical: padding * 0.05),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1666,11 +1693,11 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   Widget _buildNoDataMessage(double height, double fontSize) {
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
       ),
@@ -1680,7 +1707,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           children: [
             Icon(
               widget.noDataIcon,
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               size: fontSize * 3,
             ),
             SizedBox(height: height * 0.05),
@@ -1688,7 +1715,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
               widget.noDataMessage,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: AppColors.sequencerLightText,
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: fontSize * 1.2,
                 fontWeight: FontWeight.w500,
                 letterSpacing: 0.3,
@@ -1708,46 +1735,48 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       Color? inactiveColor,
       Color? inactiveTextColor,
       Color? inactiveBorderColor}) {
+    final colors = AppColors.of(context);
+    final radius = colors.padRadius();
     final text = Text(label,
         style: TextStyle(
           color: isSelected
               ? activeTextColor ??
                   (activeColor == null
-                      ? AppColors.sequencerPageBackground
+                      ? colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground
                       : Colors.white)
-              : inactiveTextColor ?? AppColors.sequencerText,
+              : inactiveTextColor ?? colors.sequencerPadText,
           fontSize: fontSize,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.5,
+          fontWeight: colors.usesSoftPads ? FontWeight.w500 : FontWeight.w600,
+          letterSpacing: colors.usesSoftPads ? .3 : .5,
         ));
     final button = Container(
       height: height,
       decoration: BoxDecoration(
         color: isSelected
-            ? activeColor ?? AppColors.sequencerAccent
-            : inactiveColor ?? AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(
+            ? activeColor ?? colors.sequencerSelectedPad
+            : inactiveColor ?? colors.sequencerInactivePad,
+        borderRadius: radius,
+        border: colors.usesSoftPads ? null : Border.all(
           color: !isSelected && inactiveBorderColor != null
               ? inactiveBorderColor
-              : AppColors.sequencerBorder,
+              : AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
-        boxShadow: [
+        boxShadow: colors.usesSoftPads ? null : [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 1.5,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 0.5,
             offset: const Offset(0, -0.5),
           ),
         ],
       ),
       child: Center(
-        child: fitLabel
+        child: fitLabel || AppColors.of(context).isScore
             ? Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: FittedBox(fit: BoxFit.scaleDown, child: text))
@@ -1770,7 +1799,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           opacity: onTap == null && !isSelected ? 0.5 : 1,
           child: TutorialPulseWidget(
             enabled: pulseHighlight,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: radius,
             child: button,
           ),
         ),
@@ -1806,6 +1835,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
     _CellSelectionInfo? cellInfo,
     _AllSimilarCells? allSimilarCells,
   }) {
+    final colors = AppColors.of(context);
     final appState = context.watch<AppState>();
     final bool mixedBatchNoCommonSample =
         allSimilarCells != null && allSimilarCells.sampleSlot == null;
@@ -1813,7 +1843,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         ? -1
         : (allSimilarCells?.sampleSlot ?? cellInfo?.cellData.sampleSlot ?? -1);
     final bool hasSample = slot >= 0;
-    String label = 'SELECT SAMPLE';
+    String label = cellInfo?.cellData.command?.label ?? 'SELECT SAMPLE';
     if (hasSample) {
       var slotName = sampleBankState.getSlotName(slot);
       if (slotName != null &&
@@ -1897,20 +1927,20 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         height: headerHeight * 0.7,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: AppColors.sequencerActionIdle,
-          borderRadius: BorderRadius.circular(2),
-          border: Border.all(
-            color: AppColors.sequencerActionIdleBorder,
+          color: colors.sequencerActionIdle,
+          borderRadius: colors.padRadius(),
+          border: colors.usesSoftPads ? null : Border.all(
+            color: AppColors.of(context).sequencerActionIdleBorder,
             width: 0.5,
           ),
-          boxShadow: [
+          boxShadow: colors.usesSoftPads ? null : [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
@@ -1922,7 +1952,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: AppColors.sequencerActionIdleText,
+              color: AppColors.of(context).sequencerActionIdleText,
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -1968,7 +1998,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       final ptr = tableState.getCellPointer(c.step, c.col);
       if (ptr.address == 0) continue;
       final cd = CellData.fromPointer(ptr);
-      if (cd.isNotEmpty && cd.sampleSlot != -1) return true;
+      if (cd.sampleSlot >= 0) return true;
     }
     return false;
   }
@@ -2035,7 +2065,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
         final sliderOverlay = context.read<SliderOverlayState>();
         final sampleBank = context.read<SampleBankState>();
         final canEditVolume =
-            batchVolumeEditable || (cell.isNotEmpty && cell.sampleSlot != -1);
+            batchVolumeEditable || (cell.sampleSlot >= 0);
         final isRecording =
             context.read<EditState>().micLaneSelection != null ||
                 (cell.sampleSlot >= 0 &&
@@ -2124,7 +2154,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
           return SemitoneWheelWidget(
             semitones: semitones,
             onSemitonesChanged: (newSemitones) {
-              if (cell.isNotEmpty && cell.sampleSlot != -1) {
+              if (cell.sampleSlot >= 0) {
                 appState.markCellPitchAdjusted(newSemitones);
                 final ratio =
                     PitchConversion.semitonesToPitchRatio(newSemitones);
@@ -2231,7 +2261,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
       builder: (context, cell, _) {
         final playback = context.read<PlaybackState>();
         final canEditPan =
-            batchPanEditable || (cell.isNotEmpty && cell.sampleSlot != -1);
+            batchPanEditable || (cell.sampleSlot >= 0);
         final double pan01 = (cell.pan < 0.0) ? 0.5 : cell.pan.clamp(0.0, 1.0);
         final int panSteps = ((pan01 - 0.5) * 200).round().clamp(-100, 100);
         return PanWheelWidget(
@@ -2345,9 +2375,9 @@ class _CellSampleBrowserDialog extends StatelessWidget {
           width: dialogWidth,
           height: maxHeight,
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(1.0),
-            border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+            color: AppColors.of(context).sequencerSurfaceRaised,
+            borderRadius: AppColors.of(context).panelRadius(1),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2358,13 +2388,13 @@ class _CellSampleBrowserDialog extends StatelessWidget {
                 decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
-                        color: AppColors.sequencerBorder, width: 0.5),
+                        color: AppColors.of(context).sequencerBorder, width: 0.5),
                   ),
                 ),
                 child: Row(
                   children: [
                     Icon(Icons.library_music,
-                        color: AppColors.sequencerAccent, size: 20),
+                        color: AppColors.of(context).sequencerAccent, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -2372,7 +2402,7 @@ class _CellSampleBrowserDialog extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.5,
@@ -2381,7 +2411,7 @@ class _CellSampleBrowserDialog extends StatelessWidget {
                     ),
                     IconButton(
                       icon: Icon(Icons.close,
-                          color: AppColors.sequencerLightText, size: 20),
+                          color: AppColors.of(context).sequencerLightText, size: 20),
                       onPressed: () {
                         sampleBrowser.hide();
                         Navigator.of(context).pop();

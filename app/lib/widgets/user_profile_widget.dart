@@ -142,19 +142,19 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
         Expanded(
           child: _isLoading
               ? Center(
-                  child: CircularProgressIndicator(color: AppColors.menuLightText),
+                  child: CircularProgressIndicator(color: AppColors.of(context).menuLightText),
                 )
               : _error != null
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.error_outline, color: AppColors.menuLightText, size: 48),
+                          Icon(Icons.error_outline, color: AppColors.of(context).menuLightText, size: 48),
                           const SizedBox(height: 12),
                           Text(
                             _error!,
                             style: TextStyle(
-                              color: AppColors.menuLightText,
+                              color: AppColors.of(context).menuLightText,
                               fontWeight: FontWeight.w500,
                             ),
                             textAlign: TextAlign.center,
@@ -163,12 +163,12 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
                           ElevatedButton(
                             onPressed: _loadUserProfile,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.menuButtonBackground,
+                              backgroundColor: AppColors.of(context).menuButtonBackground,
                             ),
                             child: Text(
                               'RETRY',
                               style: TextStyle(
-                                color: AppColors.menuText,
+                                color: AppColors.of(context).menuText,
                                 fontWeight: FontWeight.bold,
                                 letterSpacing: 1.0,
                               ),
@@ -194,10 +194,10 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
   Widget _buildTabBar() {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.menuEntryBackground,
+        color: AppColors.of(context).menuEntryBackground,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.menuBorder,
+            color: AppColors.of(context).menuBorder,
             width: 1,
           ),
         ),
@@ -208,8 +208,8 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
           Tab(text: 'PLAYLIST'),
           Tab(text: 'SAMPLES'),
         ],
-        labelColor: AppColors.menuText,
-        unselectedLabelColor: AppColors.menuLightText,
+        labelColor: AppColors.of(context).menuText,
+        unselectedLabelColor: AppColors.of(context).menuLightText,
         labelStyle: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
@@ -220,7 +220,7 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
           fontWeight: FontWeight.w500,
           letterSpacing: 1.5,
         ),
-        indicatorColor: AppColors.menuText,
+        indicatorColor: AppColors.of(context).menuText,
         indicatorWeight: 2,
       ),
     );
@@ -235,12 +235,12 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.playlist_play_outlined, color: AppColors.menuLightText, size: 48),
+            Icon(Icons.playlist_play_outlined, color: AppColors.of(context).menuLightText, size: 48),
             const SizedBox(height: 12),
             Text(
               'No tracks in playlist',
               style: TextStyle(
-                color: AppColors.menuLightText,
+                color: AppColors.of(context).menuLightText,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -263,11 +263,11 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
               margin: const EdgeInsets.only(bottom: 2),
               decoration: BoxDecoration(
                 color: isPlaying 
-                    ? AppColors.menuOnlineIndicator.withOpacity(0.1)
-                    : AppColors.menuEntryBackground,
+                    ? AppColors.of(context).menuOnlineIndicator.withOpacity(0.1)
+                    : AppColors.of(context).menuEntryBackground,
                 border: Border(
                   bottom: BorderSide(
-                    color: AppColors.menuBorder,
+                    color: AppColors.of(context).menuBorder,
                     width: 0.5,
                   ),
                 ),
@@ -283,7 +283,7 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
                         // Static note icon (no circle background)
                         Icon(
                           Icons.music_note,
-                          color: AppColors.menuText,
+                          color: AppColors.of(context).menuText,
                           size: 22,
                         ),
                         const SizedBox(width: 10),
@@ -297,7 +297,7 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
                               Text(
                                 item.name,
                                 style: TextStyle(
-                                  color: AppColors.menuText,
+                                  color: AppColors.of(context).menuText,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -308,7 +308,7 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
                                 Text(
                                   _formatDuration(item.duration!),
                                   style: TextStyle(
-                                    color: AppColors.menuLightText,
+                                    color: AppColors.of(context).menuLightText,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -359,12 +359,12 @@ class _UserProfileWidgetState extends State<UserProfileWidget> with TickerProvid
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.library_music_outlined, color: AppColors.menuLightText, size: 48),
+          Icon(Icons.library_music_outlined, color: AppColors.of(context).menuLightText, size: 48),
           const SizedBox(height: 12),
           Text(
             'Coming soon',
             style: TextStyle(
-              color: AppColors.menuLightText,
+              color: AppColors.of(context).menuLightText,
               fontWeight: FontWeight.w500,
             ),
           ),

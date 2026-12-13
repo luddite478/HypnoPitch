@@ -43,6 +43,9 @@ struct MODULE_DATA
     PS_CTYPE	ctl_gain;
     PS_CTYPE	ctl_bipolar_dc;
 };
+extern "C" const float* hypnopitch_section_fade_gains(const void* net,
+    int module, int offset, int frames) __attribute__((weak));
+
 #define FORMULA_DESC "out=width(inverse(abs(pan(in*vol)+dc)))"
 PS_RETTYPE MODULE_HANDLER( 
     PSYNTH_MODULE_HANDLER_PARAMETERS
@@ -282,6 +285,14 @@ PS_RETTYPE MODULE_HANDLER(
 			out2[ i ] = v3 + v2;
 		    }
 		}
+                if( hypnopitch_section_fade_gains )
+                {
+                    const float* gains = hypnopitch_section_fade_gains( pnet, mod_num, offset, frames );
+                    if( gains )
+                        for( int c = 0; c < MODULE_OUTPUTS; c++ )
+                            for( int i = 0; i < frames; i++ )
+                                outputs[ c ][ offset + i ] *= gains[ i ];
+                }
 	    }
 	    retval = 1;
 	    break;

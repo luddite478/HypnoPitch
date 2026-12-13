@@ -71,8 +71,18 @@ struct MicOverdub {
             pitch = std::pow(2.f, std::round(12.f * std::log2(pitch)) / 12.f);
             const double advance = (double)decoder.outputSampleRate * pitch / rate;
             int next = 1;
-            while (next < steps && column[start + (row - start + next) % steps].sample_slot < 0) ++next;
-            const uint32_t span = (uint32_t)llround((double)next * frames / steps);
+            int command = CELL_EMPTY;
+            for (; next < steps; ++next) {
+                const int slot = column[start + (row - start + next) % steps].sample_slot;
+                if (slot == CELL_EMPTY) continue;
+                if (slot < 0) command = slot;
+                break;
+            }
+            const uint32_t command_frame = (uint32_t)llround((double)next * frames / steps);
+            const uint32_t release_frames = command == CELL_FADE
+                ? (uint32_t)llround((double)(next + 1) * frames / steps) - command_frame
+                : command == CELL_NOTE_OFF ? rate / 1000 : 0;
+            const uint32_t span = command_frame + release_frames;
             const uint32_t n = (uint32_t)std::min<double>(span, std::ceil((length - offset) / advance));
             const uint32_t needed = (uint32_t)std::min<ma_uint64>(length - offset,
                 (ma_uint64)std::ceil(n * advance) + 2);
@@ -99,8 +109,13 @@ struct MicOverdub {
             const uint32_t begin = (uint32_t)llround((double)(row - start) * frames / steps);
             for (uint32_t i = 0; i < n; ++i) {
                 if ((i & 4095) == 0 && cancelled()) return false;
-                // Match the short release when a later cell retriggers this track.
-                const float release = n == span && i + 35 >= n ? (n - 1 - i) / 35.f : 1.f;
+                // Command envelopes start on their row. Ordinary retriggers
+                // retain the backing mix's existing short transition.
+                float release = 1.f;
+                if (release_frames && i >= command_frame)
+                    release = (span - 1 - i) / (float)release_frames;
+                else if (command == CELL_EMPTY && n == span && i + 35 >= n)
+                    release = (n - 1 - i) / 35.f;
                 const size_t at = (size_t)((begin + i) % frames) * 2;
                 output[at] += rendered_left[i] * left * release;
                 output[at + 1] += rendered_right[i] * right * release;

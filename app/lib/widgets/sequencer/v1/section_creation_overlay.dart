@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../utils/app_colors.dart';
 import '../../../state/app_state.dart';
@@ -14,20 +15,20 @@ class SectionCreationOverlay extends StatelessWidget {
       builder: (context, tableState, appState, child) {
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
-            borderRadius: BorderRadius.circular(2),
+            color: AppColors.of(context).sequencerSurfaceBase,
+            borderRadius: AppColors.of(context).panelRadius(),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 3,
                 offset: const Offset(0, 2),
               ),
               BoxShadow(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 blurRadius: 1,
                 offset: const Offset(0, -1),
               ),
@@ -54,7 +55,7 @@ class SectionCreationOverlay extends StatelessWidget {
                 Text(
                   'Copy from:',
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -95,15 +96,18 @@ class SectionCreationOverlay extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     Widget child = GestureDetector(
-      onTap: onPressed,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onPressed();
+      },
       child: Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
           vertical: MediaQuery.of(context).size.height * 0.02,
         ),
         decoration: BoxDecoration(
-          color: AppColors.sequencerAccent,
-          borderRadius: BorderRadius.circular(2),
+          color: AppColors.of(context).sequencerAccent,
+          borderRadius: AppColors.of(context).padRadius(2),
         ),
         child: Center(
           child: Text(
@@ -129,7 +133,10 @@ class SectionCreationOverlay extends StatelessWidget {
     required VoidCallback onPressed,
   }) {
     return GestureDetector(
-      onTap: onPressed,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onPressed();
+      },
       child: Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
@@ -137,17 +144,17 @@ class SectionCreationOverlay extends StatelessWidget {
           horizontal: MediaQuery.of(context).size.width * 0.03,
         ),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfacePressed,
-          borderRadius: BorderRadius.circular(2),
+          color: AppColors.of(context).sequencerSurfacePressed,
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
         child: Text(
           '${sectionIndex + 1}',
           style: TextStyle(
-            color: AppColors.sequencerLightText,
+            color: AppColors.of(context).sequencerLightText,
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -155,4 +162,4 @@ class SectionCreationOverlay extends StatelessWidget {
       ),
     );
   }
-} 
+}

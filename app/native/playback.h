@@ -33,6 +33,7 @@ typedef struct {
     int song_mode;
 } MicPlaybackState;
 MicPlaybackState playback_get_mic_state(void);
+int playback_stop_fade_is_active(void);
 
 // RAM preloading configuration
 #define PRELOAD_HEAD_SIZE_SEC 1.5f                     // Load 1.5s head (or full sample if shorter)
@@ -146,6 +147,20 @@ int playback_start(int bpm, int start_step);
 __attribute__((visibility("default"))) __attribute__((used))
 int playback_resume_audio_device(void);
 
+// The caller suspends editor operations and waits for this worker to return.
+// Success returns the number of stereo frames written. Negative values are errors.
+__attribute__((visibility("default"))) __attribute__((used))
+int64_t playback_render_wav(const char* path, uint32_t generation);
+__attribute__((visibility("default"))) __attribute__((used))
+uint32_t playback_render_generation(void);
+__attribute__((visibility("default"))) __attribute__((used))
+void playback_cancel_render(void);
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_render_cancelled(uint32_t generation);
+__attribute__((visibility("default"))) __attribute__((used))
+int playback_render_progress(void);
+
+
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_stop(void);
 
@@ -167,6 +182,7 @@ void playback_set_section_layer_drive(int section, int layer, float gain_db, flo
 // Section loops management
 __attribute__((visibility("default"))) __attribute__((used))
 void playback_set_section_loops_num(int section, int loops);
+void playback_insert_section_loops(int index, int old_count, int source);
 
 // Section switching helper (stops and restarts playback at section start if needed)
 __attribute__((visibility("default"))) __attribute__((used))

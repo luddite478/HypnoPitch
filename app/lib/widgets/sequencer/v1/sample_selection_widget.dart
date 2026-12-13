@@ -9,6 +9,7 @@ import '../../../utils/log.dart';
 import '../../../state/sequencer/sample_browser.dart';
 import '../../../state/sequencer/sample_bank.dart';
 import '../../../state/sequencer/table.dart';
+import '../../../ffi/table_bindings.dart';
 import '../../../state/sequencer/edit.dart';
 import '../../../state/app_state.dart';
 import '../../pattern_recordings_overlay.dart';
@@ -105,10 +106,10 @@ Future<void> _selectSampleForCurrentTarget(
             child: Container(
               width: dialogWidth,
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceRaised,
-                borderRadius: BorderRadius.circular(1.0),
+                color: AppColors.of(context).sequencerSurfaceRaised,
+                borderRadius: AppColors.of(context).panelRadius(1),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
               ),
@@ -119,23 +120,23 @@ Future<void> _selectSampleForCurrentTarget(
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 12),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(
                         bottom: BorderSide(
-                          color: AppColors.sequencerBorder,
+                          color: AppColors.of(context).sequencerBorder,
                           width: 0.5,
                         ),
                       ),
                     ),
                     child: Row(
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Sample limit reached',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.sequencerText,
+                              color: AppColors.of(context).sequencerText,
                             ),
                             overflow: TextOverflow.ellipsis,
                             maxLines: 1,
@@ -143,7 +144,7 @@ Future<void> _selectSampleForCurrentTarget(
                         ),
                         IconButton(
                           icon:
-                              Icon(Icons.close, color: AppColors.sequencerText),
+                              Icon(Icons.close, color: AppColors.of(context).sequencerText),
                           onPressed: () => Navigator.of(dialogContext).pop(),
                           iconSize: 18,
                           padding: const EdgeInsets.all(6),
@@ -164,7 +165,7 @@ Future<void> _selectSampleForCurrentTarget(
                       'one from the bank to add a new sound.',
                       style: TextStyle(
                         fontSize: 16,
-                        color: AppColors.sequencerLightText,
+                        color: AppColors.of(context).sequencerLightText,
                       ),
                     ),
                   ),
@@ -359,7 +360,7 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
         if (didPop) _stopPreview();
       },
       child: ColoredBox(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -415,6 +416,69 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
                           },
                         ),
             ),
+            if (browser.targetStep != null && browser.targetCol != null)
+              _buildCommandFooter(browser),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommandFooter(SampleBrowserState browser) {
+    final colors = AppColors.of(context);
+
+    void insert(CellCommand command) {
+      final step = browser.targetStep;
+      final col = browser.targetCol;
+      if (_assigning || step == null || col == null) return;
+      _stopPreview();
+      final table = context.read<TableState>();
+      final edit = context.read<EditState>();
+      final selection = edit.getSelectedAbsoluteCells();
+      if (edit.isInSelectionMode &&
+          edit.micLaneSelection == null && selection.length > 1) {
+        table.runCellBatchEdit(() {
+          for (final cell in selection) {
+            table.setCellCommand(cell.step, cell.col, command);
+          }
+        });
+      } else {
+        table.setCellCommand(step, col, command);
+      }
+      browser.hide();
+      Navigator.of(context).pop();
+    }
+
+    return SizedBox(
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.sequencerBorder, width: .5)),
+        ),
+        child: Row(
+          children: [
+            for (final command in CellCommand.values) ...[
+              if (command != CellCommand.values.first)
+                VerticalDivider(width: 1, thickness: .5, color: colors.sequencerBorder),
+              Expanded(
+                child: TextButton(
+                  onPressed: _assigning ? null : () => insert(command),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(
+                        text: '${command.symbol}  ',
+                        style: TextStyle(
+                          fontFamily: colors.monoFamily,
+                          color: colors.sequencerLightText,
+                        ),
+                      ),
+                      TextSpan(text: command.label),
+                    ]),
+                    style: TextStyle(color: colors.sequencerText, fontSize: 11),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -425,9 +489,9 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
     final hasPath = browser.currentPath.isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          bottom: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
       child: Row(
@@ -440,7 +504,7 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
                 browser.navigateBack();
               },
               icon: const Icon(Icons.arrow_back, size: 18),
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 40, minHeight: 36),
             ),
@@ -449,8 +513,8 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
               hasPath
                   ? 'samples/${browser.currentPath.join('/')}/'
                   : 'samples/',
-              style: const TextStyle(
-                color: AppColors.sequencerLightText,
+              style: TextStyle(
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: 11,
                 letterSpacing: 0.3,
               ),
@@ -469,10 +533,10 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
     required VoidCallback? onNext,
   }) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
-          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          bottom: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
       child: Column(
@@ -495,13 +559,13 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
             ),
           ),
           if (_previewFailed)
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(8, 0, 8, 6),
               child: Text(
                 'Unable to preview sample',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: AppColors.sequencerText, fontSize: 12),
+                style: TextStyle(color: AppColors.of(context).sequencerText, fontSize: 12),
               ),
             ),
         ],
@@ -516,8 +580,8 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
         onPressed: action,
         icon: Icon(icon),
         iconSize: 22,
-        color: AppColors.sequencerText,
-        disabledColor: AppColors.sequencerText.withValues(alpha: 0.35),
+        color: AppColors.of(context).sequencerText,
+        disabledColor: AppColors.of(context).sequencerText.withValues(alpha: 0.35),
         padding: EdgeInsets.zero,
       ),
     );
@@ -530,14 +594,14 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.folder_open,
-                color: AppColors.sequencerLightText, size: 24),
+            Icon(Icons.folder_open,
+                color: AppColors.of(context).sequencerLightText, size: 24),
             const SizedBox(height: 8),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.sequencerLightText,
+              style: TextStyle(
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: 12,
               ),
             ),
@@ -585,14 +649,14 @@ class _SampleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final background = selected
-        ? Color.alphaBlend(AppColors.sequencerAccent.withValues(alpha: 0.28),
-            AppColors.sequencerSurfaceBase)
-        : AppColors.sequencerSurfaceBase;
+        ? Color.alphaBlend(AppColors.of(context).sequencerAccent.withValues(alpha: 0.28),
+            AppColors.of(context).sequencerSurfaceBase)
+        : AppColors.of(context).sequencerSurfaceBase;
     return Material(
       color: background,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(1),
-        side: const BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+        side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
@@ -611,10 +675,10 @@ class _SampleRow extends StatelessWidget {
                         name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                         ),
                       ),
                     ),
@@ -625,15 +689,15 @@ class _SampleRow extends StatelessWidget {
             SizedBox(
               width: (constraints.maxWidth / 2).clamp(0.0, 72.0),
               child: DecoratedBox(
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     left: BorderSide(
-                        color: AppColors.sequencerBorder, width: 0.5),
+                        color: AppColors.of(context).sequencerBorder, width: 0.5),
                   ),
                 ),
                 child: InkWell(
                   onTap: onSelect,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6),
                     child: Center(
                       child: FittedBox(
@@ -644,7 +708,7 @@ class _SampleRow extends StatelessWidget {
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.5,
-                            color: AppColors.sequencerAccent,
+                            color: AppColors.of(context).sequencerAccent,
                           ),
                         ),
                       ),
@@ -673,11 +737,11 @@ class _FolderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const icon = Icon(Icons.folder, color: AppColors.sequencerAccent);
+    final icon = Icon(Icons.folder, color: AppColors.of(context).sequencerAccent);
     final label = Text(
       item.name,
-      style: const TextStyle(
-        color: AppColors.sequencerText,
+      style: TextStyle(
+        color: AppColors.of(context).sequencerText,
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -687,10 +751,10 @@ class _FolderTile extends StatelessWidget {
     );
 
     return Material(
-      color: AppColors.sequencerSurfaceRaised,
+      color: AppColors.of(context).sequencerSurfaceRaised,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: const BorderSide(color: AppColors.sequencerBorder),
+        borderRadius: AppColors.of(context).padRadius(4),
+        side: BorderSide(color: AppColors.of(context).sequencerBorder),
       ),
       child: InkWell(
         onTap: onTap,
@@ -707,7 +771,7 @@ class _FolderTile extends StatelessWidget {
               : Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Flexible(child: FittedBox(child: icon)),
+                    Flexible(child: FittedBox(child: icon)),
                     Flexible(child: label),
                   ],
                 ),

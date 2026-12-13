@@ -30,12 +30,11 @@ ma_result ma_device_start(ma_device*) {
 void sunvox_wrapper_set_bpm(int) { ++bpm_updates; }
 void sunvox_wrapper_set_region(int, int) { ++region_updates; }
 void sunvox_wrapper_set_master_drive(float, float) {}
-void sunvox_wrapper_apply_section_layer_drive(int) {}
-void sunvox_wrapper_apply_section_layer_reverb(int) {}
-void sunvox_wrapper_apply_section_layer_eq(int) {}
-void sunvox_wrapper_apply_section_layer_volume(int) {}
+int sunvox_wrapper_lock_state() { return 0; }
+void sunvox_wrapper_unlock_state(int) {}
+int sunvox_wrapper_mixer_section(int section) { return section; }
+void sunvox_wrapper_apply_section_mixer(int) {}
 void sunvox_wrapper_set_master_delay(DelaySettings) {}
-void sunvox_wrapper_apply_section_layer_delay(int) {}
 }
 
 int main() {

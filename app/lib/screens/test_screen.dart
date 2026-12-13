@@ -79,17 +79,17 @@ class _TestScreenState extends State<TestScreen> {
       height: _itemHeight,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.blue[100 + (index * 100) % 500],
+        color: (Theme.of(context).brightness == Brightness.dark ? Theme.of(context).colorScheme.surfaceContainerHigh : Colors.blue[100 + (index * 100) % 500]),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.blue[300]!, width: 1),
+        border: Border.all(color: (Theme.of(context).brightness == Brightness.dark ? Theme.of(context).colorScheme.outline : Colors.blue[300]!), width: 1),
       ),
       child: Center(
         child: Text(
           'Item ${index + 1}',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: Colors.black87,
+            color: (Theme.of(context).brightness == Brightness.dark ? Theme.of(context).colorScheme.onSurface : Colors.black87),
           ),
         ),
       ),
@@ -99,10 +99,10 @@ class _TestScreenState extends State<TestScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF1F2937),
+      backgroundColor: (Theme.of(context).brightness == Brightness.dark ? Theme.of(context).scaffoldBackgroundColor : const Color(0xFF1F2937)),
       appBar: AppBar(
         title: const Text('Growing Element with Scroll'),
-        backgroundColor: const Color(0xFF111827),
+        backgroundColor: (Theme.of(context).brightness == Brightness.dark ? Theme.of(context).colorScheme.surface : const Color(0xFF111827)),
         foregroundColor: Colors.white,
       ),
       body: Column(

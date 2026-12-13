@@ -123,6 +123,9 @@ struct gen_channel
     float host_gain_target;
     float host_gain_step;
     uint32_t host_gain_remaining;
+    uint32_t release_remaining;
+    float release_gain;
+    float release_step;
     int 	vel; 
     SMPPTR	ptr_h;
     int		ptr_l;
@@ -1448,6 +1451,26 @@ int sampler_load( const char* filename, sfs_file f, int mod_num, psynth_net* net
 #endif
     return rv;
 }
+bool sampler_has_column_voice(psynth_module* mod, int track)
+{
+    // Staged sample loading may own this individual module outside the slot
+    // lock. A module busy loading has no eligible playing column voice.
+    if (smutex_trylock(&mod->mutex) != 0) return false;
+    const MODULE_DATA* data = (const MODULE_DATA*)mod->data_ptr;
+    bool found = false;
+    if (data && !data->no_active_channels)
+    {
+        for (int c = 0; c < data->ctl_channels && !found; ++c)
+        {
+            const gen_channel& voice = data->channels[c];
+            found = (voice.flags & GEN_CHANNEL_FLAG_PLAYING) &&
+                voice.host_pattern >= 0 && voice.host_track == track;
+        }
+    }
+    smutex_unlock(&mod->mutex);
+    return found;
+}
+
 int sampler_has_active_voices( psynth_net* net, int mod_num )
 {
     psynth_module* mod = psynth_get_module( mod_num, net );
@@ -3142,6 +3165,25 @@ PS_RETTYPE MODULE_HANDLER(
 			        if( sampler_anticlick_out( chan, data->anticlick_len, render_bufs2, MODULE_OUTPUTS, rendered, pnet ) )
 				    sample_finished = true;
 			    }
+                            if (chan->release_remaining)
+                            {
+                                for (int i = 0; i < rendered; ++i)
+                                {
+                                    if (chan->release_remaining)
+                                    {
+                                        chan->release_gain -= chan->release_step;
+                                        if (!--chan->release_remaining) chan->release_gain = 0.f;
+                                    }
+                                    for (int p = 0; p < MODULE_OUTPUTS; ++p)
+                                        render_bufs2[p][i] = (PS_STYPE)(render_bufs2[p][i] * chan->release_gain);
+                                }
+                                if (!chan->release_remaining)
+                                {
+                                    chan->flags &= ~(GEN_CHANNEL_FLAG_PLAYING | GEN_CHANNEL_FLAG_SUSTAIN);
+                                    chan->id = ~0u;
+                                    sample_finished = true;
+                                }
+                            }
                             sampler_apply_host_gate(chan, render_bufs2, MODULE_OUTPUTS,
                                 rendered, pnet->sampling_freq);
                         }
@@ -3323,6 +3365,8 @@ PS_RETTYPE MODULE_HANDLER(
                     ch->host_line = host->pat_state[state_index].track_origin_line[track_index];
                 }
                 ch->host_gain = ch->host_gain_target = sampler_host_gate_target(ch);
+                ch->release_gain = 1.f;
+                ch->release_remaining = 0;
                 ch->host_gain_step = 0;
                 ch->host_gain_remaining = 0;
 		ch->ptr_h = smp->start_pos;
@@ -3397,6 +3441,18 @@ PS_RETTYPE MODULE_HANDLER(
 		}
 	    }
 	    break;
+    case PS_CMD_HOST_COLUMN_RELEASE:
+        for (int c = 0; c < data->ctl_channels; ++c)
+        {
+            gen_channel& voice = data->channels[c];
+            if (!(voice.flags & GEN_CHANNEL_FLAG_PLAYING) ||
+                voice.host_pattern < 0 || voice.host_track != (int)event->id) continue;
+            voice.release_remaining = event->sample_offset.sample_offset;
+            if (!voice.release_remaining) voice.release_remaining = 1;
+            voice.release_step = voice.release_gain / voice.release_remaining;
+        }
+        retval = 1;
+        break;
 	case PS_CMD_NOTE_OFF:
 	    {
 		if( data->no_active_channels ) break;

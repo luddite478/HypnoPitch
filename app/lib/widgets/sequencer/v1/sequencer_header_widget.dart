@@ -21,20 +21,20 @@ class SequencerHeaderWidget extends StatelessWidget implements PreferredSizeWidg
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: AppColors.menuBorder,
+            color: AppColors.of(context).menuBorder,
             width: 1,
           ),
         ),
       ),
       child: AppBar(
-        backgroundColor: AppColors.sequencerSurfaceBase,
-        foregroundColor: AppColors.sequencerText,
+        backgroundColor: AppColors.of(context).sequencerSurfaceBase,
+        foregroundColor: AppColors.of(context).sequencerText,
         elevation: 0,
         leading: onBack != null 
             ? IconButton(
                 icon: Icon(
                   Icons.arrow_back, 
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                 ),
                 onPressed: onBack,
                 iconSize: 20,
@@ -52,7 +52,7 @@ class SequencerHeaderWidget extends StatelessWidget implements PreferredSizeWidg
       IconButton(
         icon: Icon(
           Icons.settings,
-          color: AppColors.sequencerAccent,
+          color: AppColors.of(context).sequencerAccent,
         ),
         onPressed: () => _navigateToSequencerSettings(context),
         iconSize: 18,

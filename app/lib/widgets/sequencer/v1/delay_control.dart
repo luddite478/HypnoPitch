@@ -77,10 +77,10 @@ class _DelayControlState extends State<DelayControl> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+      decoration: AppColors.of(context).softParameterWell ?? BoxDecoration(
+        color: AppColors.of(context).sequencerSurfaceRaised,
         borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder),
+        border: Border.all(color: AppColors.of(context).sequencerBorder),
       ),
       child: LayoutBuilder(builder: (context, bounds) {
         final selectorWidth = (bounds.maxWidth - 1) * 2 / 5;
@@ -101,11 +101,11 @@ class _DelayControlState extends State<DelayControl> {
                   onTap: () => _cycle(delta),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfaceRaised,
+                      color: AppColors.of(context).sequencerSurfaceRaised,
                       borderRadius: BorderRadius.circular(4),
-                      boxShadow: const [
+                      boxShadow: [
                         BoxShadow(
-                          color: AppColors.sequencerShadow,
+                          color: AppColors.of(context).sequencerShadow,
                           blurRadius: 2,
                           offset: Offset(0, 1),
                         ),
@@ -114,7 +114,7 @@ class _DelayControlState extends State<DelayControl> {
                     child: Center(
                       child: Icon(icon,
                           size: buttonSize * 0.70,
-                          color: AppColors.sequencerAccent),
+                          color: AppColors.of(context).sequencerAccent),
                     ),
                   ),
                 ),
@@ -133,7 +133,7 @@ class _DelayControlState extends State<DelayControl> {
                     height: buttonSize,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfacePressed,
+                      color: AppColors.of(context).sequencerSurfacePressed,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -141,7 +141,7 @@ class _DelayControlState extends State<DelayControl> {
                       fit: BoxFit.scaleDown,
                       child: Text(_labels[_field],
                           style: TextStyle(
-                              color: AppColors.sequencerAccent,
+                              color: AppColors.of(context).sequencerAccent,
                               fontSize: buttonSize * 0.42,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.5)),
@@ -153,7 +153,7 @@ class _DelayControlState extends State<DelayControl> {
               ]),
             ),
           ),
-          Container(width: 1, color: AppColors.sequencerBorder),
+          Container(width: 1, color: AppColors.of(context).sequencerBorder),
           Expanded(
             flex: 3,
             child: ClipRect(

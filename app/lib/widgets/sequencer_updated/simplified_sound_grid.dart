@@ -36,10 +36,10 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
           (context, tableState, sampleBank, playback, sampleBrowser, child) {
         return Container(
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceBase,
+            color: AppColors.of(context).sequencerSurfaceBase,
             borderRadius: BorderRadius.circular(4),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
           ),
@@ -70,10 +70,10 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -99,13 +99,13 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: isActive
-                          ? AppColors.sequencerAccent
-                          : AppColors.sequencerSurfacePressed,
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerSurfacePressed,
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
                         color: isActive
-                            ? AppColors.sequencerAccent
-                            : AppColors.sequencerBorder,
+                            ? AppColors.of(context).sequencerAccent
+                            : AppColors.of(context).sequencerBorder,
                         width: 1,
                       ),
                     ),
@@ -113,8 +113,8 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                       '${index + 1}',
                       style: TextStyle(
                         color: isActive
-                            ? AppColors.sequencerPageBackground
-                            : AppColors.sequencerText,
+                            ? AppColors.of(context).sequencerPageBackground
+                            : AppColors.of(context).sequencerText,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -162,11 +162,11 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: BoxDecoration(
         color:
-            isCurrentStep ? AppColors.sequencerAccent.withOpacity(0.1) : null,
+            isCurrentStep ? AppColors.of(context).sequencerAccent.withOpacity(0.1) : null,
         borderRadius: BorderRadius.circular(2),
         border: isCurrentStep
             ? Border.all(
-                color: AppColors.sequencerAccent,
+                color: AppColors.of(context).sequencerAccent,
                 width: 2,
               )
             : null,
@@ -182,8 +182,8 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: isCurrentStep
-                      ? AppColors.sequencerAccent
-                      : AppColors.sequencerText,
+                      ? AppColors.of(context).sequencerAccent
+                      : AppColors.of(context).sequencerText,
                 ),
               ),
             ),
@@ -211,6 +211,7 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
       valueListenable: tableState.getCellNotifier(step, col),
       builder: (context, cellData, child) {
         final isEmpty = cellData.isEmpty;
+        final command = cellData.command;
         final sampleSlot = cellData.sampleSlot;
 
         return GestureDetector(
@@ -219,15 +220,19 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
           child: Container(
             margin: const EdgeInsets.all(2),
             decoration: BoxDecoration(
-              color: _getCellColor(isEmpty, sampleSlot, sampleBank),
+              color: command == null
+                  ? _getCellColor(isEmpty, sampleSlot, sampleBank)
+                  : AppColors.of(context).sequencerSurfaceRaised,
               borderRadius: BorderRadius.circular(2),
               border: Border.all(
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
                 width: 1,
               ),
             ),
             child: Center(
-              child: _getCellContent(isEmpty, sampleSlot, sampleBank, cellData),
+              child: command == null
+                  ? _getCellContent(isEmpty, sampleSlot, sampleBank, cellData)
+                  : Text(command.symbol, semanticsLabel: command.label),
             ),
           ),
         );
@@ -267,12 +272,12 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
   Color _getCellColor(
       bool isEmpty, int sampleSlot, SampleBankState sampleBank) {
     if (isEmpty) {
-      return AppColors.sequencerSurfacePressed;
+      return AppColors.of(context).sequencerSurfacePressed;
     } else {
       // Use the same color logic as sample bank
       final colors = [
-        AppColors.sequencerAccent,
-        AppColors.sequencerSecondaryButton,
+        AppColors.of(context).sequencerAccent,
+        AppColors.of(context).sequencerSecondaryButton,
         Colors.blue,
         Colors.green,
         Colors.orange,
@@ -303,10 +308,10 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
       height: 50,
       padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           top: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -352,7 +357,7 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
   Widget _buildSampleBrowser(BuildContext context, TableState tableState,
       SampleBankState sampleBank, SampleBrowserState sampleBrowser) {
     return Container(
-      color: AppColors.sequencerSurfaceBase,
+      color: AppColors.of(context).sequencerSurfaceBase,
       child: Column(
         children: [
           // Header with cell info and close button
@@ -360,10 +365,10 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 12.0),
             decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               border: Border(
                 bottom: BorderSide(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
               ),
@@ -372,14 +377,14 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
               children: [
                 Icon(
                   Icons.music_note,
-                  color: AppColors.sequencerAccent,
+                  color: AppColors.of(context).sequencerAccent,
                   size: 16,
                 ),
                 const SizedBox(width: 8),
                 Text(
                   'Select sample for cell [${sampleBrowser.targetStep! + 1}, ${sampleBrowser.targetCol! + 1}]',
                   style: TextStyle(
-                    color: AppColors.sequencerText,
+                    color: AppColors.of(context).sequencerText,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -390,16 +395,16 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                   child: Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfacePressed,
+                      color: AppColors.of(context).sequencerSurfacePressed,
                       borderRadius: BorderRadius.circular(2),
                       border: Border.all(
-                        color: AppColors.sequencerBorder,
+                        color: AppColors.of(context).sequencerBorder,
                         width: 1,
                       ),
                     ),
                     child: Icon(
                       Icons.close,
-                      color: AppColors.sequencerAccent,
+                      color: AppColors.of(context).sequencerAccent,
                       size: 14,
                     ),
                   ),
@@ -436,10 +441,10 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.sequencerSurfaceRaised,
+                      color: AppColors.of(context).sequencerSurfaceRaised,
                       borderRadius: BorderRadius.circular(2),
                       border: Border.all(
-                        color: AppColors.sequencerBorder,
+                        color: AppColors.of(context).sequencerBorder,
                         width: 1,
                       ),
                     ),
@@ -448,14 +453,14 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                       children: [
                         Icon(
                           Icons.arrow_back,
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           size: 14,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           'BACK',
                           style: TextStyle(
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                             fontSize: 10,
                             fontWeight: FontWeight.w600,
                           ),
@@ -472,7 +477,7 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                       ? 'samples/'
                       : 'samples/${sampleBrowser.currentPath.join('/')}/',
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: 11,
                     fontWeight: FontWeight.w400,
                   ),
@@ -492,14 +497,14 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                       children: [
                         Icon(
                           Icons.folder_open,
-                          color: AppColors.sequencerLightText,
+                          color: AppColors.of(context).sequencerLightText,
                           size: 32,
                         ),
                         const SizedBox(height: 8),
                         Text(
                           'Loading samples...',
                           style: TextStyle(
-                            color: AppColors.sequencerLightText,
+                            color: AppColors.of(context).sequencerLightText,
                             fontSize: 14,
                           ),
                         ),
@@ -523,13 +528,13 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                         child: Container(
                           decoration: BoxDecoration(
                             color: item.isFolder
-                                ? AppColors.sequencerSurfaceRaised
-                                : AppColors.sequencerAccent.withOpacity(0.3),
+                                ? AppColors.of(context).sequencerSurfaceRaised
+                                : AppColors.of(context).sequencerAccent.withOpacity(0.3),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
                               color: item.isFolder
-                                  ? AppColors.sequencerBorder
-                                  : AppColors.sequencerAccent,
+                                  ? AppColors.of(context).sequencerBorder
+                                  : AppColors.of(context).sequencerAccent,
                               width: 1,
                             ),
                           ),
@@ -539,8 +544,8 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                               Icon(
                                 item.isFolder ? Icons.folder : Icons.music_note,
                                 color: item.isFolder
-                                    ? AppColors.sequencerAccent
-                                    : AppColors.sequencerText,
+                                    ? AppColors.of(context).sequencerAccent
+                                    : AppColors.of(context).sequencerText,
                                 size: 24,
                               ),
                               const SizedBox(height: 4),
@@ -550,7 +555,7 @@ class _SimplifiedSoundGridState extends State<SimplifiedSoundGrid> {
                                 child: Text(
                                   item.name,
                                   style: TextStyle(
-                                    color: AppColors.sequencerText,
+                                    color: AppColors.of(context).sequencerText,
                                     fontSize: 10,
                                     fontWeight: FontWeight.w500,
                                   ),

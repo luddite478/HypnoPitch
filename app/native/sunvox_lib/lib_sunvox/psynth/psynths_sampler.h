@@ -9,6 +9,7 @@ int sampler_load( const char* filename, sfs_file f, int mod_num, psynth_net* net
 
 int sampler_par( psynth_net* net, int mod_num, int smp_num, int par_num, int par_val, int set );
 // Host resource preparation; caller excludes rendering and sample replacement.
+bool sampler_has_column_voice( psynth_module* mod, int track );
 int sampler_has_active_voices( psynth_net* net, int mod_num );
 int sampler_voice_position( psynth_net* net, int mod_num, int pattern, int track, int line );
 /*

@@ -74,7 +74,7 @@ class SectionsChainSquares extends StatelessWidget {
                     : null;
                 return _buildSquare(context, loops, layers, s, steps: steps);
               } else {
-                return _buildConnector(c, s);
+                return _buildConnector(context, c, s);
               }
             }),
           ),
@@ -108,7 +108,7 @@ class SectionsChainSquares extends StatelessWidget {
                   color: const Color(0xFF7A8288).withOpacity((1.0 - i * stackShadeDelta).clamp(0.5, 1.0)),
                   borderRadius: BorderRadius.circular(squareBorderRadiusPx),
                   border: Border.all(
-                    color: AppColors.sequencerBorder,
+                    color: AppColors.of(context).sequencerBorder,
                     width: squareBorderWidthPx,
                   ),
                 ),
@@ -155,13 +155,13 @@ class SectionsChainSquares extends StatelessWidget {
     );
   }
 
-  Widget _buildConnector(double c, double s) {
+  Widget _buildConnector(BuildContext context, double c, double s) {
     return Container(
       width: c,
       height: (s * connectorHeightPercentOfSquare).clamp(2.0, 6.0),
       margin: EdgeInsets.symmetric(horizontal: s * connectorHorizontalMarginPercent),
       decoration: BoxDecoration(
-        color: AppColors.sequencerLightText,
+        color: AppColors.of(context).sequencerLightText,
         borderRadius: BorderRadius.circular((s * 0.08).clamp(1.0, 3.0)),
       ),
     );

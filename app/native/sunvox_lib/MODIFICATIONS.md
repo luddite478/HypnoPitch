@@ -12,6 +12,89 @@ capture and processing-model changes belong in the application documentation.
 Older dated sections describe their own implementation stage, not guarantees
 about every later modification.
 
+## Offline render tail boundary (December 12, 2026)
+
+- `sunvox_engine_audio_callback.cpp` calls the optional weak
+  `hypnopitch_song_end` observer at the main engine's natural Song stop. It
+  reports a frame offset relative to the host audio callback. The app's
+  offline worker receives it through thread-local state under slot render
+  exclusion. The hook does no allocation, locking, or I/O.
+- The boundary lets the app limit the exported tail to two seconds and apply
+  its final half-second fade after the last musical step. Rebuild the linked
+  iOS device and simulator libraries and both Android ABIs.
+- The macOS render test verifies a silent tail, a short echo, and a long echo
+  that fades to zero at the two-second cap. The section navigation suite passed.
+  The iOS release app and Android native libraries linked the rebuilt engine.
+
+## Section fade envelope (December 11, 2026)
+
+- The main engine's audio callback reports each contiguous tick range to
+  `hypnopitch_section_fade_range`. Offsets are relative to the current PSynth
+  render chunk. The callback passes the actual pattern, repeat, and local
+  playhead timing after transport event processing. Nested engines are skipped.
+- The amplifier's optional `hypnopitch_section_fade_gains` callback supplies a
+  borrowed per-frame gain range. The app selects the sequencer's final master
+  amplifier so dry previews bypass the fade and all playback paths share it.
+  Both calls execute under existing slot render exclusion. They use a fixed
+  thread-local buffer and perform no blocking, allocation, or I/O.
+- Rebuild the complete iOS libraries (device and both simulator architectures)
+  and the Android libraries for arm64-v8a and x86_64 with the existing Make scripts.
+- Both platform library builds completed. The macOS offline render regression
+  verified fade timing across repeats and final-tail silence. The native section
+  navigation and resize suites also passed.
+
+## First row of a pending transport start or seek
+
+`lib_sunvox/sunvox_engine_audio_callback.cpp` now processes the pending host
+position at the current render offset before advancing the chunk. The previous
+chunk length came from the old tick clock and delayed the first row by a
+buffer-dependent amount. The existing render exclusion and event ordering are
+unchanged. Rebuild the linked iOS and Android SunVox libraries. The device-free
+regression checks a cold start at 257 and 1024 frames.
+
+## Tracker cell release commands (December 8, 2026)
+
+- The optional `hypnopitch_cell_should_trigger` hook accepts two additional
+  return values. `-1` stops a column with a 1 ms ramp and `-2` fades it over
+  one row at the tempo and tick count in effect when that row starts.
+- `sunvox_engine_audio_callback.cpp` schedules `PS_CMD_HOST_COLUMN_RELEASE`
+  at the row's render offset. It selects Samplers with matching active
+  pattern voices or earlier queued note-ons, including retained voices
+  from another supertrack and released one-shots. Virtual previews are excluded.
+- `psynth.h` adds the internal command. `psynths_sampler.cpp` and
+  `psynths_sampler.h` implement the query and independent, per-frame release
+  gain. At silence the voice retires. New notes reset the gain. The release
+  gain composes with existing velocity, mute and solo, and shared effect
+  returns keep ringing.
+- The engine schedules under existing render exclusion. The voice query
+  uses the existing nonblocking Sampler mutex when a staged load may hold
+  it. The release event uses the existing PSynth queue and the ramp uses
+  fixed per-voice state.
+- Rebuild the complete linked SunVox libraries on iOS and Android. Host
+  rendering verified timing and isolation at three BPMs and three callback
+  sizes, including cross-supertrack Song handoffs and retriggers. The full
+  section navigation stress suite and focused AddressSanitizer check passed.
+
+## Automatic Song mixer timing (November 28, 2026)
+
+- `sunvox_engine_audio_callback.cpp` invokes the optional weak
+  `hypnopitch_song_section_mixer` hook when advancing to a new pattern. The
+  hook runs under render exclusion before the destination row. Its borrowed
+  event sink queues global controller changes with the boundary's frame
+  offset in the current PSynth render chunk. PSynth applies them between
+  subranges of the affected module's output and retains the module's buffers.
+  Hosts without the hook keep the existing render behavior.
+- `psynth_net.h` and `sunvox_lib.cpp` share controller encoding between the
+  new event sink and `sv_set_module_ctl_value_now`. The handoff uses the
+  existing PSynth event queue. The sink takes no additional lock and stays
+  valid only for the duration of the hook.
+- Flutter build steps link prebuilt SunVox libraries. Rebuilt the macOS test
+  archive, iOS arm64 device and universal simulator archives, and Android
+  arm64-v8a/x86_64 libraries. The Song mixer regression matches the
+  exact-boundary reference at five callback sizes. The full native section
+  navigation stress suite passes with and without AddressSanitizer. The
+  unsigned iOS Release app and both Android native Release ABIs link the hook.
+
 ## Rapid section navigation hardening (November 12, 2026)
 
 - `sunvox_engine.h`, `sunvox_engine.cpp`, `sunvox_engine_audio_callback.cpp`,

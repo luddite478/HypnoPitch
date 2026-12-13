@@ -37,9 +37,12 @@ typedef struct {
     float pan;                  // PAN_MIN_VALUE..PAN_MAX_VALUE, or DEFAULT_CELL_PAN for centered/default playback
 } CellSettings;
 
+// Cell payload tags share the sample-slot field to preserve the table/FFI layout.
+enum { CELL_EMPTY = -1, CELL_NOTE_OFF = -2, CELL_FADE = -3 };
+
 // Core cell data structure
 typedef struct {
-    int sample_slot;            // -1 = empty, 0..MAX_SAMPLE_SLOTS-1 = sample index
+    int sample_slot;            // CELL_* tag or 0..MAX_SAMPLE_SLOTS-1 (sample index)
     CellSettings settings;      // audio settings
     int is_processing;          // 1 while preprocessing is queued for resolved pitch for this cell
     int play_once;              // Song section recording: sustain through repeats without retriggering
@@ -52,6 +55,9 @@ typedef struct {
 typedef struct {
     int start_step;             // Starting step in the table
     int num_steps;              // Number of steps in this section
+    int fade_in_ms;
+    int fade_out_ms;
+    int volume_percent;         // Whole-section gain, 0..100
 } Section;
 
 // Layer structure - per-section fixed number of layers with length (columns count)
@@ -274,6 +280,13 @@ int table_get_section_at_step(int step);
 
 __attribute__((visibility("default"))) __attribute__((used))
 void table_set_section_step_count(int section_index, int steps, int undo_record);
+
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_fades(int section, int fade_in_ms, int fade_out_ms, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+void table_set_section_volume(int section, int percent, int undo_record);
+__attribute__((visibility("default"))) __attribute__((used))
+int table_insert_section_copy(int source_index, int target_index, int undo_record);
 
 
 // Section append/delete

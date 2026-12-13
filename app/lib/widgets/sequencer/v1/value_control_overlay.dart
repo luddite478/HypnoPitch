@@ -56,7 +56,7 @@ class ValueControlOverlay extends StatelessWidget {
                                 child: Text(
                                   ctx,
                                   style: TextStyle(
-                                    color: AppColors.sequencerLightText.withOpacity(0.9),
+                                    color: AppColors.of(context).sequencerLightText.withOpacity(0.9),
                                     fontSize: 14,
                                     fontWeight: FontWeight.w500,
                                     letterSpacing: 0.8,
@@ -72,7 +72,7 @@ class ValueControlOverlay extends StatelessWidget {
                               return Text(
                                 setting,
                                 style: TextStyle(
-                                  color: AppColors.sequencerLightText,
+                                  color: AppColors.of(context).sequencerLightText,
                                   fontSize: 24,
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: 1.0,
@@ -109,12 +109,12 @@ class ValueControlOverlay extends StatelessWidget {
                                 valueListenable: sliderOverlay.processingSource ?? ValueNotifier<bool>(false),
                                 builder: (context, isProcessing, child) {
                                   return isProcessing
-                                      ? const SizedBox(
+                                      ? SizedBox(
                                           width: 18,
                                           height: 18,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: AppColors.sequencerAccent,
+                                            color: AppColors.of(context).sequencerAccent,
                                           ),
                                         )
                                       : const SizedBox(width: 18, height: 18);

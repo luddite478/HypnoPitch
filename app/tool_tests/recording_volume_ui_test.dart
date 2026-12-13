@@ -210,8 +210,9 @@ Future<(_Table, _Samples, _Playback)> _pitchPanel(WidgetTester tester,
                       child: samplePanel
                           ? SoundSettingsWidget.forSample()
                           : SoundSettingsWidget.forCell()))))));
-  await tester.ensureVisible(find.text('PITCH'));
-  await tester.tap(find.text('PITCH'));
+  final pitchControl = find.text(samplePanel ? 'PITCH' : 'KEY');
+  await tester.ensureVisible(pitchControl);
+  await tester.tap(pitchControl);
   await tester.pump();
   return (table, samples, playback);
 }

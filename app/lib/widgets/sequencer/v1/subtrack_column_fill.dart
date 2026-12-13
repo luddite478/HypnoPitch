@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../state/sequencer/mic_lane_asset.dart';
 import '../../../state/sequencer/mic_lane_layout.dart';
+import '../../../utils/app_colors.dart';
 import '../../peak_strokes.dart';
 
 /// A complete vertical mic lane. A page holds at most four waveform strips.
@@ -38,6 +39,7 @@ class SubtrackColumnFill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final background = AppColors.of(context).sequencerCellEmpty;
     final page = activePass < 0 ? 0 : activePass ~/ 4;
     final lastPage = math.max(0, (passCount - 1) ~/ 4);
     final visiblePage = page.clamp(0, lastPage);
@@ -46,7 +48,7 @@ class SubtrackColumnFill extends StatelessWidget {
         if (songProjection != null)
           CustomPaint(
               painter: _SongTakePainter(songProjection!, activePass,
-                  playbackProgress, color, continuesBefore),
+                  playbackProgress, color, background, continuesBefore),
               child: const SizedBox.expand())
         else
           AnimatedSwitcher(
@@ -70,6 +72,7 @@ class SubtrackColumnFill extends StatelessWidget {
                   songLoops,
                   songMode,
                   color,
+                  background,
                   parts,
                   visiblePage * 4,
                   laneSteps,
@@ -192,7 +195,7 @@ class _SubtrackPainter extends CustomPainter {
   final int count, active, songLoops, first, laneSteps;
   final bool songMode;
   final double sourceStart, sourceEnd;
-  final Color color;
+  final Color color, background;
   final List<MicLanePart> parts;
   const _SubtrackPainter(
       this.count,
@@ -200,6 +203,7 @@ class _SubtrackPainter extends CustomPainter {
       this.songLoops,
       this.songMode,
       this.color,
+      this.background,
       this.parts,
       this.first,
       this.laneSteps,
@@ -229,12 +233,9 @@ class _SubtrackPainter extends CustomPainter {
       canvas.drawRect(
           Rect.fromLTWH(i * width, 0, width, height),
           Paint()
-            ..color = base.withValues(
-                alpha: beyondSong
-                    ? 0.10
-                    : playing
-                        ? 0.34
-                        : 0.18));
+            ..color = Color.alphaBlend(
+                base.withValues(alpha: beyondSong ? .10 : playing ? .34 : .18),
+                background));
       if (part != null && part.peaks.isNotEmpty) {
         drawVerticalPeakStrokes(
             canvas: canvas,
@@ -277,6 +278,7 @@ class _SubtrackPainter extends CustomPainter {
       old.songLoops != songLoops ||
       old.songMode != songMode ||
       old.color != color ||
+      old.background != background ||
       old.parts != parts ||
       old.first != first ||
       old.laneSteps != laneSteps;
@@ -288,10 +290,10 @@ class _SongTakePainter extends CustomPainter {
   final MicLaneSongProjection projection;
   final int activePart;
   final double? progress;
-  final Color color;
+  final Color color, background;
   final bool continuesBefore;
   const _SongTakePainter(this.projection, this.activePart, this.progress,
-      this.color, this.continuesBefore);
+      this.color, this.background, this.continuesBefore);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -318,7 +320,9 @@ class _SongTakePainter extends CustomPainter {
       final height = slice.steps * rowHeight;
       final playing = identical(slice, active);
       canvas.drawRect(Rect.fromLTWH(x, top, width, height),
-          Paint()..color = color.withValues(alpha: playing ? .34 : .18));
+          Paint()
+            ..color = Color.alphaBlend(
+                color.withValues(alpha: playing ? .34 : .18), background));
       final peaks = projection.parts[slice.part].peaks;
       if (peaks.length > 1) {
         drawVerticalPeakStrokes(
@@ -346,5 +350,6 @@ class _SongTakePainter extends CustomPainter {
       activePart != oldDelegate.activePart ||
       progress != oldDelegate.progress ||
       color != oldDelegate.color ||
+      background != oldDelegate.background ||
       continuesBefore != oldDelegate.continuesBefore;
 }

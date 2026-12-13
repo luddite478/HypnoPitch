@@ -36,20 +36,20 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
             return Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
-                borderRadius: BorderRadius.circular(2),
+                color: AppColors.of(context).sequencerSurfaceBase,
+                borderRadius: AppColors.of(context).panelRadius(),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -103,10 +103,10 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: AppColors.sequencerSurfaceRaised,
-                        borderRadius: BorderRadius.circular(2),
+                        color: AppColors.of(context).sequencerSurfaceRaised,
+                        borderRadius: AppColors.of(context).padRadius(2),
                         border: Border.all(
-                          color: AppColors.sequencerBorder,
+                          color: AppColors.of(context).sequencerBorder,
                           width: 0.5,
                         ),
                       ),
@@ -128,7 +128,7 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
                                         slot <
                                             sampleBankState.uiBankColors.length)
                                     ? sampleBankState.uiBankColors[slot]
-                                    : AppColors.sequencerAccent;
+                                    : AppColors.of(context).sequencerAccent;
                                 final isRecording = sampleBankState
                                     .getSampleData(slot)
                                     .isRecording;
@@ -179,27 +179,28 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
     required bool isActive,
     required VoidCallback onTap,
   }) {
+    final colors = AppColors.of(context);
     return GestureDetector(
       onTap: onTap,
       child: Container(
         height: 30,
         decoration: BoxDecoration(
           color: isActive
-              ? AppColors.sequencerAccent
-              : AppColors.sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(2),
-          border: Border.all(
-            color: AppColors.sequencerBorder,
+              ? colors.sequencerSelectedPad
+              : colors.sequencerInactivePad,
+          borderRadius: colors.padRadius(),
+          border: colors.usesSoftPads ? null : Border.all(
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
-          boxShadow: [
+          boxShadow: colors.usesSoftPads ? null : [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
@@ -214,8 +215,8 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
                       maxLines: 1,
                       style: TextStyle(
                           color: isActive
-                              ? AppColors.sequencerPageBackground
-                              : AppColors.sequencerText,
+                              ? (colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground)
+                              : colors.sequencerPadText,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: .6)))),
@@ -235,12 +236,12 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
-          borderRadius: BorderRadius.circular(2),
+          color: AppColors.of(context).sequencerSurfaceBase,
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
             color: isActive
-                ? AppColors.sequencerAccent
-                : AppColors.sequencerBorder,
+                ? AppColors.of(context).sequencerAccent
+                : AppColors.of(context).sequencerBorder,
             width: isActive ? 1.0 : 0.5,
           ),
         ),
@@ -252,7 +253,7 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
               height: 12,
               decoration: BoxDecoration(
                 color: color,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: AppColors.of(context).padRadius(2),
               ),
             ),
             const SizedBox(width: 6),
@@ -264,7 +265,7 @@ class _SelectSettingsWidgetState extends State<SelectSettingsWidget> {
                         maxLines: 1,
                         softWrap: false,
                         style: TextStyle(
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                             fontSize: 11,
                             fontWeight: FontWeight.w600)))),
           ],
