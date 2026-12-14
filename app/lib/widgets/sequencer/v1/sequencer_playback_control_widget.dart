@@ -14,10 +14,10 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         border: Border(
           top: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -131,8 +131,8 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
                       borderRadius: BorderRadius.circular(2),
                       border: Border.all(
                         color: isCurrentSection 
-                            ? AppColors.sequencerAccent // Accent border for current section
-                            : AppColors.sequencerBorder, // Normal border for other sections
+                            ? AppColors.of(context).sequencerAccent // Accent border for current section
+                            : AppColors.of(context).sequencerBorder, // Normal border for other sections
                         width: isCurrentSection ? 2 : 1, // Thicker border for current section
                       ),
                     ),
@@ -157,10 +157,10 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerAccent.withOpacity(0.2),
+                  color: AppColors.of(context).sequencerAccent.withOpacity(0.2),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: AppColors.sequencerAccent.withOpacity(0.5),
+                    color: AppColors.of(context).sequencerAccent.withOpacity(0.5),
                     width: 1,
                   ),
                 ),
@@ -178,7 +178,7 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
                         return Text(
                           text,
                           style: TextStyle(
-                            color: AppColors.sequencerAccent,
+                            color: AppColors.of(context).sequencerAccent,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             fontFamily: 'monospace',
@@ -206,7 +206,7 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
           return IconButton(
             icon: Icon(
               Icons.fiber_manual_record,
-              color: AppColors.sequencerAccent,
+              color: AppColors.of(context).sequencerAccent,
             ),
             onPressed: () async {
               if (!context.read<PlaybackState>().isPlaying) {
@@ -238,7 +238,7 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
     return IconButton(
       icon: Icon(
         Icons.tune, // Use tune icon for master settings
-        color: AppColors.sequencerAccent,
+        color: AppColors.of(context).sequencerAccent,
       ),
       onPressed: () {
         debugPrint('🎛️ Master settings button pressed');
@@ -258,7 +258,7 @@ class SequencerPlaybackControlWidget extends StatelessWidget {
         return IconButton(
           icon: Icon(
             isPlaying ? Icons.stop : Icons.play_arrow,
-            color: AppColors.sequencerAccent,
+            color: AppColors.of(context).sequencerAccent,
           ),
           onPressed: () {
             if (isPlaying) {

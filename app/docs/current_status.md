@@ -1,5 +1,16 @@
 # HypnoPitch: current working-tree status
 
+November 28 Song handoff fix. The iPhone recording from November 27 carried
+section 1's mixer into the first 95 ms of section 2. SunVox now schedules
+section mixer controls at the same frame as the destination's first row. The
+checkpoint replay matches the manually aligned reference. Native stress,
+AddressSanitizer and both Android native Release builds pass. Signed iOS
+1.1.10 (39) was installed in place on iPhone 14 and launched (PID 6572).
+All 983 Documents files remain, including 14 projects, 21 working states and
+35 indexed checkpoints. All 866 audio hashes match. Startup rebased three
+paths in the library index. Backup and verification are in
+`/private/tmp/hp-song-mixer-iphone.Adqw1r/`. Phone listening is pending.
+
 November 15 wired routing: mic settings expose built-in/wired input and
 speaker/wired output with Bluetooth excluded. Route edits require stopped playback
 and no active take. iOS speaker selection also chooses built-in input; wired mic
@@ -277,7 +288,7 @@ baseline above; audible phone validation remains pending.
 | Output mix Record | The main transport Record starts full-mix capture even with MIC selected. It releases the prepared mic graph and switches the cell panel to SAMPLE. | Focused mic handoff test passed; the updated app was installed and launched on iPhone 14, but this button has not been exercised there. |
 | Sub-tracks | Continuous processed take, pass/section markers, shared section anchors, Loop part cycling and Song repeat alignment. One continuous Song voice can pass adjacent section boundaries without retriggering. | Native/Flutter coverage exists; complete audible cross-section and platform regression matrix remains pending. |
 | Song mic playback handoff | Replacement mic anchors clear the old voice's retirement flag; manual Song section seeks trigger the destination's first row under one native/render ownership scope. The first-repeat trigger gate is retained. | Production host rendering reproduces missing-first-repeat and old-voice-overlap failures, then passes separate/shared takes, source discontinuities, changed/missing repeats, ordinary samples and stopped navigation at four callback sizes, plus 20 concurrent seeks. Existing native publication/restore/live-voice checks pass. Android device listening for this correction remains pending. |
-| Rapid section navigation | All native navigation exports share current mode/playing dispatch, coalesced first-row seeks, exact pattern voice retirement and immediate section controls. Loop no longer creates stop/restart/fade workers per tap. Coherent cursor polling cannot restore a stale section; cancelled fades cannot change a newer Start. Stop uses a nonblocking render request. | [Review and test matrix](features/section_navigation_stability.md): over 16,000 section selections, isolated-audio comparisons, concurrent rendering, real mixer graph/tails and Stop/Start bursts. Device deadlines/listening remain pending; automatic layer effects still follow the native poller. |
+| Rapid section navigation | All native navigation exports share current mode/playing dispatch, coalesced first-row seeks, exact pattern voice retirement and immediate section controls. Automatic Song handoffs schedule layer effects on the destination's first frame. Loop no longer creates stop/restart/fade workers per tap. Coherent cursor polling cannot restore a stale section. Cancelled fades cannot change a newer Start. Stop uses a nonblocking render request. | [Review and test matrix](features/section_navigation_stability.md) covers over 16,000 section selections, isolated-audio comparisons, concurrent rendering, real mixer graph/tails and Stop/Start bursts. Device deadlines and listening remain pending. |
 | Mic UI | Persistent vertical waveforms in MIC/SAMPLE, at most four strips/page, active-part paging/counter, recorded bounds after resize. Late Overwrite takes wrap visually at the correct waveform position; multiple takes in a column remain represented. | Focused waveform/grid and native cassette/wrap tests passed; no blanket UI/device QA claim. |
 | Recording selection | Light column highlight remains as before. White outlines derive from the selected recordings' actual waveform spans, even if arming selected the whole column. Thick bottom/left, thin top/right, matching cell-selection weights. | 14 mic-grid tests passed, including eight recorded steps inside sixteen and wrapped takes. |
 | Live recording VOL | Fader changes update the held voice without restarting it. Zero silences it and raising VOL resumes in position. VOL never starts preview, including when stopped or in the sample panel; waveform selection resolves actual audio anchors. | Production render tests cover smooth half-volume/zero/recovery, shared-slot isolation, inherited sample volume, restored state, Loop wrap and current Song anchors. 34 focused Flutter tests pass. iOS/Android engine libraries rebuilt; signed iPhone update including the no-preview behavior installed and launched with all files preserved. Device listening pending. Recording VOL still feeds layer/master distortion. |
@@ -341,6 +352,24 @@ contracts and the explicitly deferred bugs:
   current product requirements.
 - Features such as library/media/video export and tutorials were mapped from
   current source for this handoff, not freshly exercised end to end in this chat.
+
+### Offline render follow-ups
+
+Offline WAV and MP3 now keep up to two seconds after SunVox's exact Song end
+frame, with a smooth fade over the last 500 ms of that window. The export trims
+trailing audio below −80 dBFS, preserving gaps between echoes and silence
+inside the arrangement. With a silent tail, the WAV ends at the Song boundary.
+Share regenerates MP3s from the earlier renderer when requested again.
+
+- [ ] Measure and address live output clipping. The reviewed arrangement reached
+  +6.6 dBTP at the engine output in both the pre-render and current builds. Check
+  the on-device playback routes and preserve the project's intentional distortion.
+- [ ] Write LAME delay and padding metadata and verify decoded MP3 alignment. The
+  reviewed export decoded about 23 ms late relative to its WAV.
+- [ ] Move render scratch files into the app cache and reclaim abandoned work
+  folders after an interrupted render. Only the selected format goes into Takes.
+- [ ] Reclaim rendered audio when its last Take or Library reference is removed.
+  Verify that deleting a Take retains audio still in use.
 
 ## Build, installation and data rules
 

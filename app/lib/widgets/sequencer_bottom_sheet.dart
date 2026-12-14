@@ -12,69 +12,69 @@ class SequencerBottomSheet {
     side: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
   );
 
-  static ThemeData _sheetTheme(ThemeData base) {
+  static ThemeData _sheetTheme(BuildContext context, ThemeData base) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.sequencerAccent,
+      seedColor: AppColors.of(context).sequencerAccent,
       brightness: Brightness.dark,
     );
     return base.copyWith(
-      canvasColor: AppColors.sequencerSurfaceRaised,
-      scaffoldBackgroundColor: AppColors.sequencerSurfaceRaised,
+      canvasColor: AppColors.of(context).sequencerSurfaceRaised,
+      scaffoldBackgroundColor: AppColors.of(context).sequencerSurfaceRaised,
       textTheme: base.textTheme.copyWith(
-        titleLarge: const TextStyle(
-          color: AppColors.sequencerText,
+        titleLarge: TextStyle(
+          color: AppColors.of(context).sequencerText,
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
-        titleMedium: const TextStyle(
-          color: AppColors.sequencerText,
+        titleMedium: TextStyle(
+          color: AppColors.of(context).sequencerText,
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
-        bodyLarge: const TextStyle(
-          color: AppColors.sequencerLightText,
+        bodyLarge: TextStyle(
+          color: AppColors.of(context).sequencerLightText,
           fontSize: 15,
           height: 1.35,
         ),
       ),
       colorScheme: scheme.copyWith(
-        surface: AppColors.sequencerSurfaceRaised,
-        onSurface: AppColors.sequencerText,
-        onSurfaceVariant: AppColors.sequencerLightText,
-        outline: AppColors.sequencerBorder,
-        primary: AppColors.sequencerAccent,
-        onPrimary: AppColors.sequencerText,
+        surface: AppColors.of(context).sequencerSurfaceRaised,
+        onSurface: AppColors.of(context).sequencerText,
+        onSurfaceVariant: AppColors.of(context).sequencerLightText,
+        outline: AppColors.of(context).sequencerBorder,
+        primary: AppColors.of(context).sequencerAccent,
+        onPrimary: AppColors.of(context).sequencerText,
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         minVerticalPadding: 10,
-        iconColor: AppColors.sequencerText,
-        textColor: AppColors.sequencerText,
-        selectedColor: AppColors.sequencerText,
-        selectedTileColor: AppColors.sequencerSurfacePressed,
+        iconColor: AppColors.of(context).sequencerText,
+        textColor: AppColors.of(context).sequencerText,
+        selectedColor: AppColors.of(context).sequencerText,
+        selectedTileColor: AppColors.of(context).sequencerSurfacePressed,
         titleTextStyle: TextStyle(
-          color: AppColors.sequencerText,
+          color: AppColors.of(context).sequencerText,
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: AppColors.sequencerSurfaceRaised,
-        dragHandleColor: AppColors.sequencerLightText,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
+        dragHandleColor: AppColors.of(context).sequencerLightText,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(1)),
-          side: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.sequencerText,
-          iconColor: AppColors.sequencerText,
+          foregroundColor: AppColors.of(context).sequencerText,
+          iconColor: AppColors.of(context).sequencerText,
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-          side: const BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
     );
@@ -91,13 +91,15 @@ class SequencerBottomSheet {
       context: context,
       showDragHandle: showDragHandle,
       isScrollControlled: isScrollControlled,
-      backgroundColor: AppColors.sequencerSurfaceRaised,
-      shape: shape,
+      backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
+      shape: AppColors.of(context).isScore
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+          : shape,
       clipBehavior: Clip.antiAlias,
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (sheetContext) {
         return Theme(
-          data: _sheetTheme(base),
+          data: _sheetTheme(context, base),
           child: builder(sheetContext),
         );
       },
@@ -105,15 +107,15 @@ class SequencerBottomSheet {
   }
 
   /// Small caps section label, aligned with library date headers / tab labels.
-  static Widget sectionLabel(String text) {
+  static Widget sectionLabel(BuildContext context, String text) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
           text.toUpperCase(),
-          style: const TextStyle(
-            color: AppColors.sequencerLightText,
+          style: TextStyle(
+            color: AppColors.of(context).sequencerLightText,
             fontSize: 14,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.9,

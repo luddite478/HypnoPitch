@@ -139,3 +139,5 @@ app/ios/NeuralMicModels/*.f32
 app/native/models/NKFGain.mlpackage/
 
 sample-picker
+design
+generated_images

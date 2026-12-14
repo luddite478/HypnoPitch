@@ -28,6 +28,7 @@ IN THE SOFTWARE.
 
 #include "sundog.h"
 #include "sunvox_engine.h"
+#include "psynth/psynths_sampler.h"
 
 // ===== REHORSED MODIFICATION: Use unified logging system =====
 #ifndef NATIVE_LOG_LEVEL
@@ -42,14 +43,75 @@ extern "C" void hypnopitch_mic_loop_boundary(int frame_offset) __attribute__((we
 extern "C" void hypnopitch_mic_pattern_boundary(int frame_offset, int pattern, int next_pattern) __attribute__((weak));
 extern "C" void hypnopitch_mic_pass_boundary(int frame_offset, int pattern, int next_pattern, int next_repeat) __attribute__((weak));
 #endif
+// 0 suppresses, 1 dispatches the pattern event, -1 stops, -2 fades one row.
 extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, int loop, int frame_offset) __attribute__((weak));
+static void sunvox_release_host_column(sunvox_engine* s, int track, int offset, bool fade)
+{
+    psynth_net* net = s->net;
+    psynth_event event = {};
+    event.command = PS_CMD_HOST_COLUMN_RELEASE;
+    event.id = track;
+    event.offset = offset;
+    const uint32_t frames = fade
+        ? (uint32_t)((PSYNTH_TICK_SIZE(s->freq, s->bpm) * s->speed + 128) >> 8)
+        : (uint32_t)(s->freq / 1000);
+    event.sample_offset.sample_offset = frames > 0 ? frames : 1;
+
+    // The engine schedules a whole block before Samplers render it. Include
+    // earlier queued notes as well as voices already playing (including tails
+    // whose pattern track was released). Ignore the preview's virtual IDs.
+    for (uint module = 0; module < net->mods_num; ++module)
+    {
+        psynth_module& mod = net->mods[module];
+        if (!(mod.flags & PSYNTH_FLAG_EXISTS) || mod.handler != psynth_sampler) continue;
+        bool affected = sampler_has_column_voice(&mod, track);
+        for (uint i = 0; !affected && i < mod.events_num; ++i)
+        {
+            const psynth_event& queued = net->events_heap[mod.events[i]];
+            affected = queued.command == PS_CMD_NOTE_ON && queued.offset <= offset &&
+                (queued.id >> 16) < (uint32_t)s->pat_state_size &&
+                (queued.id & 0xffffu) == (uint32_t)track;
+        }
+        if (affected) psynth_add_event(module, &event, net);
+    }
+}
+
 extern "C" int hypnopitch_mic_overwrite_column(void) __attribute__((weak));
 extern "C" int hypnopitch_cell_should_sustain(int pattern, int track, int line, int module) __attribute__((weak));
 // 0..256 velocity for the originating voice, or -1 when the host has no target.
 extern "C" int hypnopitch_cell_velocity(int pattern, int track, int line, int module) __attribute__((weak));
 // SunVox pitch units; INT_MAX means no host target.
 extern "C" int hypnopitch_cell_pitch(int pattern, int track, int line, int module) __attribute__((weak));
+// Optional host mixer. The sink and its context are borrowed for this call only.
+extern "C" void hypnopitch_section_fade_range(const void* net, int offset, int frames,
+    int pattern, int repeat, int repeats, int line, int lines, double in_line,
+    double line_frames, int rate) __attribute__((weak));
+extern "C" void hypnopitch_song_section_mixer(int next_pattern, void* context,
+    void (*set_control)(void*, int module, int controller, int value)) __attribute__((weak));
+extern "C" void hypnopitch_song_end(int frame_offset) __attribute__((weak));
 // ===== END MODIFICATION =====
+
+struct song_mixer_boundary
+{
+    psynth_net* net;
+    int offset;
+};
+
+static void queue_song_mixer_control( void* context, int module, int controller, int value )
+{
+    const auto& boundary = *static_cast<const song_mixer_boundary*>( context );
+    psynth_module* mod = psynth_get_module( module, boundary.net );
+    if( !mod ) return;
+    const psynth_ctl* ctl = psynth_get_ctl( mod, controller, boundary.net );
+    if( !ctl ) return;
+    psynth_event evt{};
+    evt.command = PS_CMD_SET_GLOBAL_CONTROLLER;
+    evt.offset = boundary.offset;
+    evt.controller.ctl_num = controller;
+    evt.controller.ctl_val = psynth_encode_ctl_value( ctl, value, 0 );
+    psynth_add_event( module, &evt, boundary.net );
+}
+
 void sunvox_send_user_command( sunvox_user_cmd* cmd, sunvox_engine* s ) 
 {
     sring_buf_write_lock( s->user_commands );
@@ -2382,6 +2444,9 @@ static bool sunvox_render_piece_of_sound_level2(
             s->tick_counter = PSYNTH_TICK_SIZE( s->net->sampling_freq, s->bpm );
             s->speed_counter = s->speed - 1;
             s->jump_request = false;
+            // The chunk size was computed from the previous tick clock.
+            // Evaluate the destination row at ptr before advancing time.
+            size = 0;
         }
 	if( s->psynth_events )
 	{
@@ -2404,6 +2469,21 @@ static bool sunvox_render_piece_of_sound_level2(
 	}
 #endif
 #endif
+        if( size > 0 && ( s->flags & SUNVOX_FLAG_MAIN ) && hypnopitch_section_fade_range )
+        {
+            int pattern = s->playing == 1 ? s->single_pattern_play : -1;
+            if( (unsigned)pattern >= (unsigned)s->pats_num ||
+                (unsigned)pattern >= SUNVOX_MAX_PATTERN_LOOP_TRACKING ||
+                !s->pats[ pattern ] )
+                pattern = -1;
+            hypnopitch_section_fade_range( s->net, ptr, size, pattern,
+                pattern < 0 ? 0 : s->pattern_current_loop[ pattern ],
+                pattern < 0 ? 0 : s->pattern_loop_counts[ pattern ],
+                pattern < 0 ? 0 : s->line_counter - s->pats_info[ pattern ].x,
+                pattern < 0 ? 0 : s->pats[ pattern ]->lines,
+                ( (double)s->speed_counter * one_tick + s->tick_counter ) / 256.0,
+                (double)s->speed * one_tick / 256.0, freq );
+        }
 	ptr += size;
 	int handle_tick = 0;
 	if( s->sync_mode )
@@ -2500,6 +2580,13 @@ static bool sunvox_render_piece_of_sound_level2(
 				    s->next_single_pattern_play != pnum )
 				{
 				    s->single_pattern_play = s->next_single_pattern_play;
+                                    if( hypnopitch_song_section_mixer )
+                                    {
+                                        // PSynth offsets are relative to this render chunk.
+                                        song_mixer_boundary boundary{ s->net, ptr };
+                                        hypnopitch_song_section_mixer( s->single_pattern_play, &boundary,
+                                            queue_song_mixer_control );
+                                    }
 				}
 #if defined(OS_IOS) || defined(OS_ANDROID)
                                 // One marker per completed repeat, after the engine has
@@ -2560,6 +2647,8 @@ static bool sunvox_render_piece_of_sound_level2(
 		    {
 			if( s->stop_at_the_end_of_proj )
 			{
+			    if( ( s->flags & SUNVOX_FLAG_MAIN ) && hypnopitch_song_end )
+				hypnopitch_song_end( s->level1_offset + ptr );
 			    sunvox_note temp_note;
 			    temp_note.note = NOTECMD_STOP;
 			    temp_note.vel = 0;
@@ -2778,9 +2867,13 @@ static bool sunvox_render_piece_of_sound_level2(
 			for( int track = 0; track < pat->channels; track++ )
 			{
                             const int repeat = (unsigned)pat_num < SUNVOX_MAX_PATTERN_LOOP_TRACKING ? s->pattern_current_loop[pat_num] : 0;
-                            if( !hypnopitch_cell_should_trigger ||
-                                hypnopitch_cell_should_trigger(pat_num, track, s->line_counter - pat_info->x, repeat, s->level1_offset + ptr) )
-			        sunvox_handle_command( ptr, &pat->data[ pat_ptr ], s->net, pat_num, track, s );
+                            const int line = s->line_counter - pat_info->x;
+                            const int trigger = hypnopitch_cell_should_trigger
+                                ? hypnopitch_cell_should_trigger(pat_num, track, line, repeat, s->level1_offset + ptr) : 1;
+                            if (trigger < 0)
+                                sunvox_release_host_column(s, track, ptr, trigger == -2);
+                            else if (trigger)
+                                sunvox_handle_command(ptr, &pat->data[pat_ptr], s->net, pat_num, track, s);
 			    pat_ptr++;
 			}
 			if( !s->playing ) break;

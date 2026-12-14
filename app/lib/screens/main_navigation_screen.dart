@@ -14,7 +14,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.menuPageBackground,
+      backgroundColor: AppColors.of(context).menuPageBackground,
       body: const ProjectsScreen(),
     );
   }

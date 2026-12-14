@@ -251,6 +251,7 @@ enum psynth_command
     After enabling if you change the value of the controller evt->midimsg_support.ctl, the MIDI message evt->midimsg_support.msg will be sent instead of the "Control Change" command.
     */
     PS_CMD_MIDIMSG_SUPPORT,
+    PS_CMD_HOST_COLUMN_RELEASE, // id = host column, sample_offset = ramp frames
 
     PSYNTH_COMMANDS
 };

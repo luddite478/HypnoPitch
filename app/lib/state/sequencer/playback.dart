@@ -150,6 +150,7 @@ class PlaybackState extends ChangeNotifier {
   final ValueNotifier<int> regionEndNotifier = ValueNotifier<int>(16);
   final ValueNotifier<int> currentSectionNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> currentSectionLoopNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> loopModePassNotifier = ValueNotifier<int>(0);
   final ValueNotifier<int> currentSectionLoopsNumNotifier =
       ValueNotifier<int>(4);
 
@@ -263,6 +264,7 @@ class PlaybackState extends ChangeNotifier {
   void stop() {
     if (!_initialized) return;
     _playback_ffi.playbackStop();
+    syncPlaybackState();
     debugPrint('⏹️ [PLAYBACK_STATE] Stopped playback');
   }
 
@@ -627,6 +629,7 @@ class PlaybackState extends ChangeNotifier {
     if (ptr.address == 0) return;
     final int initialVersion = ptr.ref.version;
     if ((initialVersion & 1) == 0 && initialVersion == _lastSyncedVersion) {
+      _syncLoopModePass();
       return;
     }
 
@@ -667,6 +670,7 @@ class PlaybackState extends ChangeNotifier {
 
     _lastSyncedVersion = stableVersion;
     _updateStateFromNative(nativePlaybackState);
+    _syncLoopModePass();
     final nativeDelay = getMasterDelay();
     final currentDelay = masterDelayNotifier.value;
     if (nativeDelay.division != currentDelay.division ||
@@ -677,6 +681,13 @@ class PlaybackState extends ChangeNotifier {
 
     syncWatch.stop();
     _syncProfiler.recordCall(elapsedMicros: syncWatch.elapsedMicroseconds);
+  }
+
+  void _syncLoopModePass() {
+    // A one-step section wraps without changing the published step or version.
+    loopModePassNotifier.value = _isPlaying && !_songMode
+        ? _playback_ffi.loopModePass()
+        : 0;
   }
 
   /// Update local state and notifiers when native state changes
@@ -757,6 +768,8 @@ class PlaybackState extends ChangeNotifier {
   // Getters
   int get bpm => _bpm;
   int get currentStep => _currentStep;
+  double sectionPlaybackPosition(int section) =>
+      _playback_ffi.playbackGetSectionPosition(section);
   bool get isPlaying => _isPlaying;
   bool get songMode => _songMode;
   int get currentSection => _currentSection;
@@ -831,6 +844,7 @@ class PlaybackState extends ChangeNotifier {
     regionEndNotifier.dispose();
     currentSectionNotifier.dispose();
     currentSectionLoopNotifier.dispose();
+    loopModePassNotifier.dispose();
     currentSectionLoopsNumNotifier.dispose();
     masterVolumeNotifier.dispose();
     masterDriveNotifier.dispose();

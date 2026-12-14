@@ -240,7 +240,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         return true;
       },
       child: Scaffold(
-        backgroundColor: AppColors.sequencerPageBackground,
+        backgroundColor: AppColors.of(context).sequencerPageBackground,
         body: Stack(
           children: [
             Column(
@@ -256,7 +256,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 10),
-                            color: AppColors.tutorialTextOverlayColor,
+                            color: AppColors.of(context).tutorialTextOverlayColor,
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -265,7 +265,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                                     appState
                                         .libraryLatestRecordingStepInstruction,
                                     style: TextStyle(
-                                      color: AppColors.sequencerText,
+                                      color: AppColors.of(context).sequencerText,
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -281,9 +281,9 @@ class _LibraryScreenState extends State<LibraryScreen>
                                       onPressed: appState.stopTutorial,
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor:
-                                            AppColors.sequencerSurfaceRaised,
+                                            AppColors.of(context).sequencerSurfaceRaised,
                                         foregroundColor:
-                                            AppColors.sequencerText,
+                                            AppColors.of(context).sequencerText,
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 10, vertical: 7),
                                         minimumSize: const Size(0, 0),
@@ -303,10 +303,10 @@ class _LibraryScreenState extends State<LibraryScreen>
                           ),
                         Container(
                           decoration: BoxDecoration(
-                            color: AppColors.sequencerSurfaceRaised,
+                            color: AppColors.of(context).sequencerSurfaceRaised,
                             border: Border(
                               bottom: BorderSide(
-                                color: AppColors.sequencerBorder,
+                                color: AppColors.of(context).sequencerBorder,
                                 width: 1,
                               ),
                             ),
@@ -331,8 +331,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                               ),
                               const Tab(text: 'SAMPLES'),
                             ],
-                            labelColor: AppColors.sequencerText,
-                            unselectedLabelColor: AppColors.sequencerLightText,
+                            labelColor: AppColors.of(context).sequencerText,
+                            unselectedLabelColor: AppColors.of(context).sequencerLightText,
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -343,7 +343,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                               fontWeight: FontWeight.w500,
                               letterSpacing: 1.5,
                             ),
-                            indicatorColor: AppColors.sequencerText,
+                            indicatorColor: AppColors.of(context).sequencerText,
                             indicatorWeight: 2,
                           ),
                         ),
@@ -366,12 +366,12 @@ class _LibraryScreenState extends State<LibraryScreen>
             if (_isOpeningPattern)
               Positioned.fill(
                 child: Container(
-                  color: AppColors.sequencerPageBackground.withOpacity(0.75),
+                  color: AppColors.of(context).sequencerPageBackground.withOpacity(0.75),
                   child: Center(
                     child: Text(
                       'Loading pattern...',
                       style: TextStyle(
-                        color: AppColors.sequencerText,
+                        color: AppColors.of(context).sequencerText,
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
@@ -387,7 +387,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Widget _buildLibraryTab() {
     return ColoredBox(
-      color: AppColors.sequencerSurfaceRaised,
+      color: AppColors.of(context).sequencerSurfaceRaised,
       child: Consumer3<LibraryState, AudioPlayerState, AppState>(
         builder: (context, libraryState, audioPlayer, appState, _) {
           if (libraryState.isLoading && !libraryState.hasLoaded) {
@@ -402,7 +402,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   Text(
                     'Your library is empty',
                     style: TextStyle(
-                      color: AppColors.sequencerLightText,
+                      color: AppColors.of(context).sequencerLightText,
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
@@ -411,7 +411,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                   Text(
                     'Add audio recordings from the sequencer',
                     style: TextStyle(
-                      color: AppColors.sequencerLightText,
+                      color: AppColors.of(context).sequencerLightText,
                       fontSize: 12,
                     ),
                   ),
@@ -466,13 +466,13 @@ class _LibraryScreenState extends State<LibraryScreen>
                 height: 60,
                 decoration: BoxDecoration(
                   color: isPlaying
-                      ? AppColors.sequencerAccent.withOpacity(0.1)
-                      : AppColors.sequencerSurfaceRaised,
+                      ? AppColors.of(context).sequencerAccent.withOpacity(0.1)
+                      : AppColors.of(context).sequencerSurfaceRaised,
                   border: Border(
                     bottom: BorderSide(
                       color: showLatestRecordingSharePointer
-                          ? AppColors.sequencerAccent
-                          : AppColors.sequencerBorder,
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerBorder,
                       width: showLatestRecordingSharePointer ? 1.2 : 0.5,
                     ),
                   ),
@@ -489,7 +489,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                         children: [
                           Icon(
                             Icons.music_note,
-                            color: AppColors.sequencerText,
+                            color: AppColors.of(context).sequencerText,
                             size: 22,
                           ),
                           const SizedBox(width: 10),
@@ -501,7 +501,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                                 Text(
                                   item.name,
                                   style: TextStyle(
-                                    color: AppColors.sequencerText,
+                                    color: AppColors.of(context).sequencerText,
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -512,7 +512,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                                   Text(
                                     _formatDuration(item.duration!),
                                     style: TextStyle(
-                                      color: AppColors.sequencerLightText,
+                                      color: AppColors.of(context).sequencerLightText,
                                       fontSize: 11,
                                     ),
                                   ),
@@ -533,8 +533,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                                 icon: Icon(
                                   Icons.share,
                                   color: showLatestRecordingSharePointer
-                                      ? AppColors.sequencerAccent
-                                      : AppColors.sequencerLightText,
+                                      ? AppColors.of(context).sequencerAccent
+                                      : AppColors.of(context).sequencerLightText,
                                   size: 20,
                                 ),
                                 onPressed: () {
@@ -555,11 +555,11 @@ class _LibraryScreenState extends State<LibraryScreen>
                           PopupMenuButton<String>(
                             icon: Icon(
                               Icons.more_vert,
-                              color: AppColors.sequencerLightText,
+                              color: AppColors.of(context).sequencerLightText,
                               size: 20,
                             ),
                             padding: EdgeInsets.zero,
-                            color: AppColors.sequencerSurfaceRaised,
+                            color: AppColors.of(context).sequencerSurfaceRaised,
                             onSelected: (value) {
                               if (value == 'open_pattern') {
                                 _openLinkedPattern(item);
@@ -573,7 +573,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                                 child: Text(
                                   'Open Pattern',
                                   style: TextStyle(
-                                    color: AppColors.sequencerText,
+                                    color: AppColors.of(context).sequencerText,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -584,7 +584,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                                 child: Text(
                                   'Delete',
                                   style: TextStyle(
-                                    color: AppColors.sequencerAccent,
+                                    color: AppColors.of(context).sequencerAccent,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -609,9 +609,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     return Container(
       height: 34,
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
-          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          bottom: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
       child: Padding(
@@ -621,7 +621,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             Expanded(
               child: Container(
                 height: 1,
-                color: AppColors.sequencerLightText.withOpacity(0.30),
+                color: AppColors.of(context).sequencerLightText.withOpacity(0.30),
               ),
             ),
             const SizedBox(width: 4),
@@ -631,7 +631,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: AppColors.sequencerLightText,
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.35,
@@ -641,7 +641,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             Expanded(
               child: Container(
                 height: 1,
-                color: AppColors.sequencerLightText.withOpacity(0.30),
+                color: AppColors.of(context).sequencerLightText.withOpacity(0.30),
               ),
             ),
           ],
@@ -698,11 +698,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Remove from Library',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -710,7 +710,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           content: Text(
             'Are you sure you want to remove "${item.name}" from your library?',
             style: TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
@@ -721,7 +721,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'Cancel',
                 style: TextStyle(
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -756,7 +756,7 @@ class _LibraryScreenState extends State<LibraryScreen>
         SnackBar(
           content: Text(success ? 'Removed from library' : 'Failed to remove'),
           backgroundColor:
-              success ? AppColors.sequencerAccent : Colors.red.shade900,
+              success ? AppColors.of(context).sequencerAccent : Colors.red.shade900,
           duration: const Duration(seconds: 1),
         ),
       );
@@ -947,7 +947,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SequencerBottomSheet.sectionLabel('Share as'),
+                SequencerBottomSheet.sectionLabel(context, 'Share as'),
                 ListTile(
                   leading: const Icon(Icons.graphic_eq_outlined),
                   title: const Text('Audio'),
@@ -961,10 +961,10 @@ class _LibraryScreenState extends State<LibraryScreen>
                     );
                   },
                 ),
-                const Divider(
+                Divider(
                   height: 1,
                   thickness: 0.5,
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                 ),
                 ListTile(
                   leading: const Icon(Icons.movie_creation_outlined),
@@ -1114,11 +1114,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       context: context,
       builder: (BuildContext dialogContext) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Delete custom sample',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -1126,7 +1126,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           content: Text(
             'Delete "$fileName" from "$folderName"?',
             style: TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
@@ -1137,7 +1137,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'Cancel',
                 style: TextStyle(
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -1154,7 +1154,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'Delete',
                 style: TextStyle(
-                  color: AppColors.sequencerAccent,
+                  color: AppColors.of(context).sequencerAccent,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1181,7 +1181,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           success ? 'Custom sample deleted' : 'Failed to delete sample',
         ),
         backgroundColor:
-            success ? AppColors.sequencerAccent : Colors.red.shade900,
+            success ? AppColors.of(context).sequencerAccent : Colors.red.shade900,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -1192,11 +1192,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       context: context,
       builder: (BuildContext dialogContext) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Delete folder',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),
@@ -1204,7 +1204,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           content: Text(
             'Delete "$folderName" and all samples inside? This cannot be undone.',
             style: TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
@@ -1215,7 +1215,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'Cancel',
                 style: TextStyle(
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -1229,7 +1229,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'Delete',
                 style: TextStyle(
-                  color: AppColors.sequencerAccent,
+                  color: AppColors.of(context).sequencerAccent,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1251,7 +1251,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           success ? 'Folder deleted' : 'Failed to delete folder',
         ),
         backgroundColor:
-            success ? AppColors.sequencerAccent : Colors.red.shade900,
+            success ? AppColors.of(context).sequencerAccent : Colors.red.shade900,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -1338,11 +1338,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Pattern Not Found',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w700,
             ),
@@ -1350,7 +1350,7 @@ class _LibraryScreenState extends State<LibraryScreen>
           content: Text(
             'This pattern does not exist anymore.',
             style: TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: 14,
             ),
           ),
@@ -1360,7 +1360,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Text(
                 'OK',
                 style: TextStyle(
-                  color: AppColors.sequencerAccent,
+                  color: AppColors.of(context).sequencerAccent,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1398,9 +1398,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
-          bottom: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          bottom: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
       ),
       child: Row(
@@ -1412,21 +1412,21 @@ class _LibraryScreenState extends State<LibraryScreen>
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceBase,
+                  color: AppColors.of(context).sequencerSurfaceBase,
                   borderRadius: BorderRadius.circular(6),
                   border:
-                      Border.all(color: AppColors.sequencerBorder, width: 1),
+                      Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.arrow_back,
-                        color: AppColors.sequencerText, size: 16),
+                        color: AppColors.of(context).sequencerText, size: 16),
                     const SizedBox(width: 4),
                     Text(
                       'BACK',
                       style: TextStyle(
-                        color: AppColors.sequencerText,
+                        color: AppColors.of(context).sequencerText,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 1,
@@ -1441,7 +1441,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             child: Text(
               state.currentPathLabel,
               style: TextStyle(
-                color: AppColors.sequencerLightText,
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: 11,
                 fontWeight: FontWeight.w400,
                 letterSpacing: 0.3,
@@ -1511,12 +1511,12 @@ class _LibraryScreenState extends State<LibraryScreen>
       onLongPress: onLongPress,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
+          color: AppColors.of(context).sequencerSurfaceRaised,
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: AppColors.sequencerBorder, width: 1),
+          border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -1527,14 +1527,14 @@ class _LibraryScreenState extends State<LibraryScreen>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: AppColors.sequencerAccent, size: 28),
+              Icon(icon, color: AppColors.of(context).sequencerAccent, size: 28),
               if (hasTitle) const SizedBox(height: 4),
               if (hasTitle)
                 Flexible(
                   child: Text(
                     title,
                     style: TextStyle(
-                      color: AppColors.sequencerText,
+                      color: AppColors.of(context).sequencerText,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1622,10 +1622,10 @@ class _LibraryScreenState extends State<LibraryScreen>
       height: 60,
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
@@ -1640,7 +1640,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               children: [
                 Icon(
                   Icons.folder,
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   size: 22,
                 ),
                 const SizedBox(width: 10),
@@ -1652,7 +1652,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                       Text(
                         title,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1662,7 +1662,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                       Text(
                         'Folder',
                         style: TextStyle(
-                          color: AppColors.sequencerLightText,
+                          color: AppColors.of(context).sequencerLightText,
                           fontSize: 11,
                         ),
                       ),
@@ -1671,7 +1671,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                 ),
                 Icon(
                   Icons.chevron_right,
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   size: 18,
                 ),
               ],
@@ -1720,7 +1720,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       child: Text(
         message,
         style: TextStyle(
-          color: AppColors.sequencerLightText,
+          color: AppColors.of(context).sequencerLightText,
           fontSize: 12,
         ),
       ),
@@ -1766,7 +1766,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       SnackBar(
         content: Text(message),
         backgroundColor:
-            isSuccess ? AppColors.sequencerAccent : Colors.red.shade900,
+            isSuccess ? AppColors.of(context).sequencerAccent : Colors.red.shade900,
         duration: const Duration(seconds: 2),
       ),
     );
@@ -1778,11 +1778,11 @@ class _LibraryScreenState extends State<LibraryScreen>
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: AppColors.sequencerSurfaceRaised,
+          backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
           title: Text(
             'Create custom folder',
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 16,
               fontWeight: FontWeight.w700,
             ),
@@ -1790,10 +1790,10 @@ class _LibraryScreenState extends State<LibraryScreen>
           content: TextField(
             autofocus: true,
             onChanged: (value) => folderName = value,
-            style: TextStyle(color: AppColors.sequencerText),
+            style: TextStyle(color: AppColors.of(context).sequencerText),
             decoration: InputDecoration(
               hintText: 'Folder name',
-              hintStyle: TextStyle(color: AppColors.sequencerLightText),
+              hintStyle: TextStyle(color: AppColors.of(context).sequencerLightText),
             ),
           ),
           actions: [
@@ -1801,14 +1801,14 @@ class _LibraryScreenState extends State<LibraryScreen>
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: Text(
                 'Cancel',
-                style: TextStyle(color: AppColors.sequencerLightText),
+                style: TextStyle(color: AppColors.of(context).sequencerLightText),
               ),
             ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(folderName),
               child: Text(
                 'Continue',
-                style: TextStyle(color: AppColors.sequencerAccent),
+                style: TextStyle(color: AppColors.of(context).sequencerAccent),
               ),
             ),
           ],
@@ -1880,11 +1880,11 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(
         color: widget.isPlaying
-            ? AppColors.sequencerAccent.withOpacity(0.1)
-            : AppColors.sequencerSurfaceRaised,
+            ? AppColors.of(context).sequencerAccent.withOpacity(0.1)
+            : AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
@@ -1900,7 +1900,7 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
               children: [
                 Icon(
                   Icons.music_note,
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   size: 22,
                 ),
                 const SizedBox(width: 10),
@@ -1912,7 +1912,7 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
                       Text(
                         widget.fileName,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -1923,7 +1923,7 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
                         Text(
                           _formatSampleDurationLine(_durationSec!),
                           style: TextStyle(
-                            color: AppColors.sequencerLightText,
+                            color: AppColors.of(context).sequencerLightText,
                             fontSize: 11,
                           ),
                         ),
@@ -1935,11 +1935,11 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
                 PopupMenuButton<String>(
                   icon: Icon(
                     Icons.more_vert,
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     size: 20,
                   ),
                   padding: EdgeInsets.zero,
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   onSelected: (value) {
                     if (value == 'delete') {
                       widget.onDelete();
@@ -1951,7 +1951,7 @@ class _LibraryCustomSampleRowState extends State<_LibraryCustomSampleRow> {
                       child: Text(
                         'Delete',
                         style: TextStyle(
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2010,11 +2010,11 @@ class _LibraryBuiltInSampleRowState extends State<_LibraryBuiltInSampleRow> {
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(
         color: widget.isPlaying
-            ? AppColors.sequencerAccent.withOpacity(0.1)
-            : AppColors.sequencerSurfaceRaised,
+            ? AppColors.of(context).sequencerAccent.withOpacity(0.1)
+            : AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
@@ -2029,7 +2029,7 @@ class _LibraryBuiltInSampleRowState extends State<_LibraryBuiltInSampleRow> {
               children: [
                 Icon(
                   Icons.music_note,
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   size: 22,
                 ),
                 const SizedBox(width: 10),
@@ -2041,7 +2041,7 @@ class _LibraryBuiltInSampleRowState extends State<_LibraryBuiltInSampleRow> {
                       Text(
                         widget.title,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2052,7 +2052,7 @@ class _LibraryBuiltInSampleRowState extends State<_LibraryBuiltInSampleRow> {
                         Text(
                           _formatSampleDurationLine(_durationSec!),
                           style: TextStyle(
-                            color: AppColors.sequencerLightText,
+                            color: AppColors.of(context).sequencerLightText,
                             fontSize: 11,
                           ),
                         ),

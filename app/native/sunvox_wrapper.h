@@ -70,6 +70,8 @@ void sunvox_wrapper_sync_cell(int step, int col);
 int sunvox_wrapper_section_for_pattern(int pattern);
 void sunvox_wrapper_note_pass_boundary(int pattern, int next_pattern, int next_repeat);
 __attribute__((visibility("default"))) __attribute__((used))
+uint32_t sunvox_wrapper_get_loop_mode_pass(void);
+__attribute__((visibility("default"))) __attribute__((used))
 int sunvox_wrapper_get_subtrack_lap(int section);
 void sunvox_wrapper_reset_subtrack_playback(int section, int col);
 // Section navigation in the current mode. Caller retains render exclusion through
@@ -135,16 +137,16 @@ int sunvox_wrapper_is_initialized(void);
 // Master bus reverb wet (0..1). No-op if engine not ready.
 void sunvox_wrapper_set_master_reverb(float wet01);
 
-// Apply section-layer reverb params (room/damp) and set send level from the
-// table. Used for stopped/initial state changes; section switches during
-// playback should go through sunvox_wrapper_on_section_switch instead so the
-// send + layer volume are crossfaded from their real current values.
+// Apply the layer controls from the table during a control-side edit or seek.
+// Reverb is shared, so only the section's send level is applied.
 void sunvox_wrapper_apply_section_layer_reverb(int section_index);
 void sunvox_wrapper_apply_section_layer_delay(int section_index);
 void sunvox_wrapper_set_master_delay(DelaySettings settings);
 void sunvox_wrapper_apply_section_layer_eq(int section_index);
 void sunvox_wrapper_apply_section_layer_volume(int section_index);
-void sunvox_wrapper_on_section_switch(int prev_section, int next_section);
+void sunvox_wrapper_apply_section_mixer(int section);
+// Caller holds render exclusion. A running Song uses the actual render cursor.
+int sunvox_wrapper_mixer_section(int selected_section);
 
 // Playback bridge (Dart FFI): per-section layer output volume (0.0..1.0). Implemented in playback_sunvox.mm.
 __attribute__((visibility("default"))) __attribute__((used))
@@ -171,6 +173,7 @@ int sunvox_wrapper_get_pattern_current_loop(int section_index);
 // Play/stop preview for a sample slot or specific cell without altering patterns
 int sunvox_preview_slot(int slot, float pitch, float volume);
 int sunvox_preview_cell(int step, int column, float pitch, float volume, float pan);
+void sunvox_preview_flush_pending_cell(void);
 void sunvox_preview_stop(void);
 void sunvox_preview_stop_cell(int step, int col);
 void sunvox_preview_stop_slot(int slot);

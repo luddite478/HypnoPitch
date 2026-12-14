@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'; // For Color class
 import 'dart:ffi' as ffi;
 import '../../ffi/sample_bank_bindings.dart';
+import '../../ffi/table_bindings.dart';
 import '../../state/sequencer/table.dart';
 import '../../state/sequencer/playback.dart';
 import '../../state/sequencer/sample_bank.dart';
@@ -11,7 +12,7 @@ import 'snapshot_table_validator.dart';
 
 /// Snapshot export service for sequencer state
 class SnapshotExporter {
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   final TableState _tableState;
   final PlaybackState _playbackState;
@@ -131,7 +132,12 @@ class SnapshotExporter {
     // Export sections using public getters
     final sections = <Map<String, dynamic>>[];
     for (int i = 0; i < sectionsCount; i++) {
+      final fades = _tableState.sectionFades(i);
+      final volume = _tableState.sectionVolume(i);
       sections.add({
+        if (volume != 100) 'volume_percent': volume,
+        if (fades.fadeIn != 0) 'fade_in_ms': fades.fadeIn,
+        if (fades.fadeOut != 0) 'fade_out_ms': fades.fadeOut,
         'start_step': _tableState.getSectionStartStep(i),
         'num_steps': _tableState.getSectionStepCount(i),
       });
@@ -164,8 +170,12 @@ class SnapshotExporter {
       for (int col = 0; col < _tableState.maxCols; col++) {
         final cellPtr = _tableState.getCellPointer(step, col);
         final cell = cellPtr.ref;
+        final command = CellCommand.fromTag(cell.sample_slot);
         row.add({
-          'sample_slot': cell.sample_slot,
+          'sample_slot': command == null ? cell.sample_slot : -1,
+          'type': command?.snapshotName ??
+              (cell.sample_slot >= 0 ? 'sample' : 'empty'),
+          if (command == CellCommand.fade) 'fade_steps': 1,
           if (cell.play_once != 0) 'play_once': true,
           if (cell.mic_pass_count > 0) 'mic_start_frame': cell.mic_start_frame,
           if (cell.mic_pass_count > 0) 'mic_pass_count': cell.mic_pass_count,

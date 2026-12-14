@@ -67,9 +67,8 @@ enum {
 #define SV_REVERB_CTL_WET 1
 #define SV_REVERB_CTL_DAMP 3
 #define SV_REVERB_CTL_ROOM_SIZE 8
-// Return-amp trim on the wet-only return path; keeps high-send reverb from
-// reading as an abrupt loudness lift while preserving tail character.
-#define SV_REVERB_RETURN_TRIM 240
+// Wet return, about 9 dB below the previous controller value of 240.
+#define SV_REVERB_RETURN_TRIM 85
 // Mapped from user-unit 128 with (v*128+127)/255; SunVox Reverb room is 0..128.
 #define SV_REVERB_ROOM_DEFAULT 64
 #define SV_REVERB_DAMP_DEFAULT 128
@@ -111,7 +110,7 @@ static int g_preview_dry_sampler_modules[MAX_SAMPLE_SLOTS]; // [slot]
 //   layer_vol[L] -> master_eq                                        (dry)
 //   layer_vol[L] -> send_amp[L] -> master_reverb -> return_amp -> master_eq (wet)
 //
-// Section switches only touch per-layer amplifiers (send / volume / EQ).
+// Section switches update the per-layer mixer and effect sends.
 // The master Reverb's controllers are written once at init and never again:
 // any write flags filters_reinit_request, which recomputes comb buffer sizes
 // on the next render and changes delay lengths mid-tail — producing an audible
@@ -133,10 +132,13 @@ static int g_layer_distortion_mod[MAX_LAYERS_PER_SECTION];
 static int g_layer_clip_mod[MAX_LAYERS_PER_SECTION];
 static int g_master_gain_mod = -1, g_master_distortion_mod = -1, g_master_clip_mod = -1;
 static std::atomic<int> g_song_mode{0}; // 0 = loop mode, 1 = song mode
+static std::atomic<uint32_t> g_loop_mode_pass{0};
 static std::atomic<bool> g_subtrack_started[MAX_SECTIONS][MAX_SEQUENCER_COLS]{};
 static std::atomic<int> g_song_subtrack_active_slot[MAX_SEQUENCER_COLS]{};
 static std::atomic<int> g_song_subtrack_section{0};
 static std::atomic<bool> g_song_subtrack_restart[MAX_SEQUENCER_COLS]{};
+// A later Song anchor may restart a take stopped by a cell.
+static std::atomic<bool> g_song_subtrack_command[MAX_SEQUENCER_COLS]{};
 static std::atomic<int> g_subtrack_lap[MAX_SECTIONS]{};
 static std::atomic<bool> g_subtrack_reset_at_boundary[MAX_SECTIONS]{};
 static std::atomic<bool> g_seek_retire_pattern_voices{false};
@@ -151,10 +153,125 @@ int sunvox_wrapper_section_for_pattern(int pattern) {
     return -1;
 }
 
+namespace {
+struct SectionFadeRender {
+    const void* net = nullptr;
+    uint32_t generation = 0;
+    int end = 0;
+    bool audible = false;
+    float tail_gain = 1.f;
+    bool playing = false;
+    float gain = 1.f;
+    // SunVox renders 20 ms chunks. The application rate is fixed at 48 kHz.
+    float gains[SUNVOX_SAMPLE_RATE / 50]{};
+};
+
+thread_local SectionFadeRender g_section_fade;
+// Written with the SunVox slot locked and consumed by its render callback.
+bool g_preview_waits_for_stop = false;
+bool g_reset_preview_tail_gain = false;
+
+double fade_ramp(double position, double duration) {
+    if (duration <= 0 || position >= duration) return 1.0;
+    if (position <= 0) return 0.0;
+    return .5 - .5 * cos(3.14159265358979323846 * position / duration);
+}
+}
+
+extern "C" void hypnopitch_section_fade_range(const void* net, int offset, int frames,
+    int pattern, int repeat, int repeats, int line, int lines, double in_line,
+    double line_frames, int rate) {
+    auto& fade = g_section_fade;
+    if (offset < 0 || frames <= 0 || offset + frames > SUNVOX_SAMPLE_RATE / 50) return;
+    if (pattern < 0) g_preview_waits_for_stop = false;
+    const auto generation = sunvox_wrapper_get_generation();
+    if (fade.net != net || fade.generation != generation) {
+        fade.net = net;
+        fade.generation = generation;
+        fade.tail_gain = 1.f;
+        fade.playing = false;
+        fade.gain = 1.f;
+    }
+    if (offset == 0) {
+        fade.audible = false;
+        fade.end = 0;
+    }
+    if (g_reset_preview_tail_gain) {
+        fade.tail_gain = 1.f;
+        g_reset_preview_tail_gain = false;
+    }
+
+    double fade_in = 0, fade_out = 0, position = 0, duration = 0;
+    float level = 1.f;
+    const int section = sunvox_wrapper_section_for_pattern(pattern);
+    const auto* table = table_get_state_ptr();
+    if (section >= 0 && section < table->sections_count && line_frames > 0) {
+        const auto& settings = table->sections[section];
+        level = settings.volume_percent / 100.f;
+        const bool looping = repeats == 0;
+        const int passes = looping
+            ? std::max(1, playback_get_state_ptr()->sections_loops_num_storage[section])
+            : repeats;
+        repeat = looping ? g_loop_mode_pass.load(std::memory_order_relaxed) % passes
+                         : std::max(0, std::min(passes - 1, repeat));
+        const double pass_duration = lines * line_frames;
+        duration = passes * pass_duration;
+        position = (repeat * lines + line) * line_frames + in_line;
+        fade_in = settings.fade_in_ms * (rate / 1000.0);
+        fade_out = settings.fade_out_ms * (rate / 1000.0);
+        // Loop mode repeats the envelope with the same cycle shown in the UI.
+        // Even long fades must fit within the first and last pass.
+        if (looping && passes > 1) {
+            fade_in = std::min(fade_in, pass_duration);
+            fade_out = std::min(fade_out, pass_duration);
+        }
+        if (fade_in + fade_out > duration) {
+            fade_in *= duration / (fade_in + fade_out);
+            fade_out = duration - fade_in;
+        }
+        fade.tail_gain = repeats > 0 && section == table->sections_count - 1 &&
+            position + frames >= duration - 2
+                ? (fade_out > 0 ? 0.f : level) : 1.f;
+    }
+    const bool playing = section >= 0 && duration > 0;
+    const bool starting = playing && !fade.playing;
+    fade.playing = playing;
+    if (pattern < 0) level = fade.tail_gain;
+    if (level == 1.f && fade_in == 0 && fade_out == 0 && fade.gain == 1.f) {
+        std::fill_n(fade.gains + offset, frames, 1.f);
+        fade.end = offset + frames;
+        return;
+    }
+    for (int frame = 0; frame < frames; ++frame) {
+        const double at = position + frame;
+        const float target =
+            level * fade_ramp(at, fade_in) * fade_ramp(duration - 1 - at, fade_out);
+        // Smooth discontinuities from a jump, live edit, or section boundary.
+        constexpr float max_delta = 1.f / 48.f;
+        if (starting && frame == 0) fade.gain = target;
+        else fade.gain += std::max(-max_delta, std::min(max_delta, target - fade.gain));
+        fade.gains[offset + frame] = fade.gain;
+        fade.audible |= fade.gain != 1.f;
+    }
+    fade.end = offset + frames;
+}
+
+extern "C" const float* hypnopitch_section_fade_gains(const void* net,
+    int module, int offset, int frames) {
+    const auto& fade = g_section_fade;
+    if (net != fade.net || module != g_master_final_amp || !fade.audible ||
+        offset < 0 || frames < 0 || offset + frames > fade.end) return nullptr;
+    return fade.gains + offset;
+}
+
 void sunvox_wrapper_note_pass_boundary(int pattern, int next_pattern, int next_repeat) {
     const int previous = sunvox_wrapper_section_for_pattern(pattern);
     const int next = sunvox_wrapper_section_for_pattern(next_pattern);
     if (next < 0) return;
+    if (!g_song_mode) {
+        if (previous == next) g_loop_mode_pass.fetch_add(1, std::memory_order_relaxed);
+        else g_loop_mode_pass.store(0, std::memory_order_relaxed);
+    }
     if (g_song_mode && previous == next) {
         const PlaybackState* playback = playback_get_state_ptr();
         for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) {
@@ -206,6 +323,10 @@ void sunvox_wrapper_note_pass_boundary(int pattern, int next_pattern, int next_r
     else g_subtrack_lap[next].store(0, std::memory_order_release);
 }
 
+uint32_t sunvox_wrapper_get_loop_mode_pass(void) {
+    return g_loop_mode_pass.load(std::memory_order_relaxed);
+}
+
 int sunvox_wrapper_get_subtrack_lap(int section) {
     return section >= 0 && section < MAX_SECTIONS
         ? g_subtrack_lap[section].load(std::memory_order_acquire) : 0;
@@ -228,6 +349,7 @@ int sunvox_wrapper_seek_section(int section, int trigger_first_row) {
     if (!g_sunvox_initialized || section < 0 ||
         section >= table_get_sections_count() || g_section_patterns[section] < 0) return -1;
     sv_lock_slot(SUNVOX_SLOT);
+    g_loop_mode_pass.store(0, std::memory_order_relaxed);
     // Song keeps its sequence. Loop changes its single pattern without a
     // stop/start or an asynchronous stop-fade worker.
     for (int index = 0; index < table_get_sections_count(); ++index) {
@@ -238,6 +360,7 @@ int sunvox_wrapper_seek_section(int section, int trigger_first_row) {
     }
     for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) {
         g_song_subtrack_active_slot[col].store(-1, std::memory_order_release);
+        g_song_subtrack_command[col] = false;
         g_song_subtrack_restart[col].store(false, std::memory_order_release);
         g_subtrack_started[section][col].store(false, std::memory_order_release);
     }
@@ -404,11 +527,18 @@ extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, 
 #if (defined(__APPLE__) && TARGET_OS_IPHONE) || defined(__ANDROID__)
     if (mic_recording_suppress_cell(table_get_section_start_step(section) + line, track, frame_offset)) return 0;
 #endif
+    if (cell && (cell->sample_slot == CELL_NOTE_OFF || cell->sample_slot == CELL_FADE)) {
+        if (table_get_layer_for_col(section, track) < 0) return 0;
+        g_subtrack_started[section][track].store(false, std::memory_order_release);
+        if (g_song_mode) g_song_subtrack_command[track] = true;
+        return cell->sample_slot == CELL_FADE ? -2 : -1;
+    }
     if (!cell || cell->sample_slot < 0 || !sample_bank_is_loaded(cell->sample_slot)) return 0;
     const Sample* sample = sample_bank_get_sample(cell->sample_slot);
     if (g_song_mode && sample && sample->mic_mode == 2 && cell->mic_pass_count > 0) {
         if (loop != 0) return 0;
-        if (g_song_subtrack_active_slot[track].load(std::memory_order_acquire) == cell->sample_slot)
+        if (!g_song_subtrack_command[track] &&
+            g_song_subtrack_active_slot[track].load(std::memory_order_acquire) == cell->sample_slot)
             return 0;
         if (cell->mic_start_frame < 0 || cell->mic_start_frame >= sample->mic_total_frames)
             return 0;
@@ -424,6 +554,7 @@ extern "C" int hypnopitch_cell_should_trigger(int pattern, int track, int line, 
         // render observer will immediately stop the replacement take too.
         g_song_subtrack_restart[track].store(false, std::memory_order_release);
         g_song_subtrack_active_slot[track].store(cell->sample_slot, std::memory_order_release);
+        g_song_subtrack_command[track] = false;
         return 1;
     }
     if (!g_song_mode && sample && sample->mic_mode == 2) {
@@ -469,13 +600,25 @@ static int encode_cell_pan_controller(float pan01, uint16_t* out_ctl, uint16_t* 
     return 1;
 }
 
-// Small helpers that clamp the user-unit level and look up the correct
-// Amplifier module for the layer. Callers must hold the slot lock (these are
-// wrapped in sv_lock_slot / sv_unlock_slot by higher-level functions).
-static void set_layer_send_level(int layer, int level_u8) {
-    if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
-    int mod = g_layer_send_amp[layer];
-    if (mod >= 0) sv_set_module_ctl_value_now(SUNVOX_SLOT, mod, SV_AMP_CTL_VOL, clamp_0_255(level_u8), 0);
+// Both paths use the same mixer values under SunVox render exclusion. The
+// automatic Song handoff supplies the renderer's frame-offset event sink.
+struct MixerControlWriter {
+    void* context;
+    void (*queue)(void*, int, int, int);
+
+    void operator()(int module, int control, int value) const {
+        if (module < 0) return;
+        if (queue) queue(context, module, control, value);
+        else sv_set_module_ctl_value_now(SUNVOX_SLOT, module, control, value, 0);
+    }
+};
+
+static void set_layer_send_level(int layer, int level_u8, MixerControlWriter write = {}) {
+    const int level = clamp_0_255(level_u8);
+    // Blend linear and quadratic response. Keep both endpoints and give the
+    // lower half more travel for smaller changes to the send.
+    const int send = (level * (255 + level) + 255) / 510;
+    write(g_layer_send_amp[layer], SV_AMP_CTL_VOL, send);
 }
 
 static int delay_time_ms(uint8_t division) {
@@ -488,24 +631,21 @@ static int delay_time_ms(uint8_t division) {
 
 // Caller holds the SunVox slot lock. The bundled Delay is preallocated for
 // 2000 ms, so these bounded live controller changes cannot grow its ring.
-static void apply_delay_bus(int delay_mod, int send_mod, DelaySettings settings) {
+static void apply_delay_bus(int delay_mod, int send_mod, DelaySettings settings,
+                            MixerControlWriter write = {}) {
     if (delay_mod < 0 || send_mod < 0) return;
     const int ms = delay_time_ms(settings.division);
-    sv_set_module_ctl_value_now(SUNVOX_SLOT, delay_mod, SV_DELAY_CTL_LEFT, ms, 0);
-    sv_set_module_ctl_value_now(SUNVOX_SLOT, delay_mod, SV_DELAY_CTL_RIGHT, ms, 0);
-    sv_set_module_ctl_value_now(SUNVOX_SLOT, delay_mod, SV_DELAY_CTL_FEEDBACK,
-        (int)settings.feedback * 32768 / 100, 0);
-    sv_set_module_ctl_value_now(SUNVOX_SLOT, send_mod, SV_AMP_CTL_VOL,
-        (int)settings.amount * 256 / 100, 0);
+    write(delay_mod, SV_DELAY_CTL_LEFT, ms);
+    write(delay_mod, SV_DELAY_CTL_RIGHT, ms);
+    write(delay_mod, SV_DELAY_CTL_FEEDBACK, (int)settings.feedback * 32768 / 100);
+    write(send_mod, SV_AMP_CTL_VOL, (int)settings.amount * 256 / 100);
 }
 
-static void set_layer_volume_level(int layer, int level_u8) {
-    if (layer < 0 || layer >= MAX_LAYERS_PER_SECTION) return;
-    int mod = g_layer_post_eq_amp[layer];
+static void set_layer_volume_level(int layer, int level_u8, MixerControlWriter write = {}) {
     // Stored 128 = unity; the Amplifier accepts 512 for 200%.
     int ctl = level_u8 <= 128 ? level_u8 * 2
         : 256 + (int)lroundf((level_u8 - 128) * 256.f / 127.f);
-    if (mod >= 0) sv_set_module_ctl_value_now(SUNVOX_SLOT, mod, SV_AMP_CTL_VOL, ctl, 0);
+    write(g_layer_post_eq_amp[layer], SV_AMP_CTL_VOL, ctl);
 }
 
 // Match Dart PlaybackState._dbToSunvoxGain512: linear gain = ctl/256, 256 ≈ 0 dB.
@@ -891,6 +1031,8 @@ int sunvox_wrapper_init(void) {
     g_master_delay_settings = {1, 25, 0};
     g_delay_bpm = 120;
     g_master_final_amp = -1;
+    g_preview_waits_for_stop = false;
+    g_reset_preview_tail_gain = false;
     g_master_gain_mod = g_master_distortion_mod = g_master_clip_mod = -1;
     for (int l = 0; l < MAX_LAYERS_PER_SECTION; l++) {
         g_layer_send_amp[l] = -1;
@@ -1074,20 +1216,19 @@ void sunvox_wrapper_set_master_drive(float gain_db, float distortion) {
     sv_unlock_slot(SUNVOX_SLOT);
 }
 
+static void apply_layer_drive(int section, int layer, MixerControlWriter write = {}) {
+    const float distortion = table_state_get_ptr()->section_layer_drive[section][layer].distortion;
+    write(g_layer_gain_mod[layer], 0, bus_distortion_drive_controller(distortion));
+    write(g_layer_distortion_mod[layer], 2, bus_distortion_controller(distortion));
+    write(g_layer_clip_mod[layer], 2, bus_distortion_clip_controller(distortion));
+}
+
 void sunvox_wrapper_apply_section_layer_drive(int section) {
     NativeStateLock state_lock(native_state_mutex());
     if (!g_sunvox_initialized || section < 0 || section >= table_get_sections_count()) return;
-    const TableState* table = table_state_get_ptr();
     sv_lock_slot(SUNVOX_SLOT);
-    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer) {
-        const BusDriveSettings drive = table->section_layer_drive[section][layer];
-        if (g_layer_gain_mod[layer] >= 0)
-            sv_set_module_ctl_value_now(SUNVOX_SLOT, g_layer_gain_mod[layer], 0, bus_distortion_drive_controller(drive.distortion), 0);
-        if (g_layer_distortion_mod[layer] >= 0)
-            sv_set_module_ctl_value_now(SUNVOX_SLOT, g_layer_distortion_mod[layer], 2, bus_distortion_controller(drive.distortion), 0);
-        if (g_layer_clip_mod[layer] >= 0)
-            sv_set_module_ctl_value_now(SUNVOX_SLOT, g_layer_clip_mod[layer], 2, bus_distortion_clip_controller(drive.distortion), 0);
-    }
+    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer)
+        apply_layer_drive(section, layer);
     sv_unlock_slot(SUNVOX_SLOT);
 }
 
@@ -1097,12 +1238,10 @@ extern "C" void sunvox_wrapper_set_master_reverb(float wet01) {
     if (!g_sunvox_initialized) return;
     if (wet01 < 0.0f) wet01 = 0.0f;
     if (wet01 > 1.0f) wet01 = 1.0f;
-    int wet256 = (int)(wet01 * 256.0f);
-    if (wet256 < 0) wet256 = 0;
-    if (wet256 > 256) wet256 = 256;
+    const int send = (int)(wet01 * 255.0f);
     sv_lock_slot(SUNVOX_SLOT);
     for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; layer++) {
-        set_layer_send_level(layer, wet256);
+        set_layer_send_level(layer, send);
     }
     sv_unlock_slot(SUNVOX_SLOT);
 }
@@ -1140,21 +1279,20 @@ void sunvox_wrapper_set_master_delay(DelaySettings settings) {
     sv_unlock_slot(SUNVOX_SLOT);
 }
 
+static void apply_layer_eq(int section, int layer, MixerControlWriter write = {}) {
+    const int eq = g_layer_eq_mod[layer];
+    if (eq < 0) return;
+    for (int band = 0; band < 3; ++band)
+        write(eq, band, db_to_sunvox_eq_gain512(table_get_section_layer_eq_band_db(section, layer, band)));
+}
+
 void sunvox_wrapper_apply_section_layer_eq(int section_index) {
     NativeStateLock state_lock(native_state_mutex());
     if (!g_sunvox_initialized) return;
     if (section_index < 0 || section_index >= MAX_SECTIONS) return;
     sv_lock_slot(SUNVOX_SLOT);
-    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; layer++) {
-        int eq = g_layer_eq_mod[layer];
-        if (eq < 0) continue;
-        int low = table_get_section_layer_eq_band_db(section_index, layer, 0);
-        int mid = table_get_section_layer_eq_band_db(section_index, layer, 1);
-        int high = table_get_section_layer_eq_band_db(section_index, layer, 2);
-        sv_set_module_ctl_value_now(SUNVOX_SLOT, eq, 0, db_to_sunvox_eq_gain512(low), 0);
-        sv_set_module_ctl_value_now(SUNVOX_SLOT, eq, 1, db_to_sunvox_eq_gain512(mid), 0);
-        sv_set_module_ctl_value_now(SUNVOX_SLOT, eq, 2, db_to_sunvox_eq_gain512(high), 0);
-    }
+    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer)
+        apply_layer_eq(section_index, layer);
     sv_unlock_slot(SUNVOX_SLOT);
 }
 
@@ -1171,19 +1309,42 @@ void sunvox_wrapper_apply_section_layer_volume(int section_index) {
     sunvox_wrapper_apply_section_layer_drive(section_index);
 }
 
-// Snap per-layer send / volume / drive / EQ to the next section's table values. The
-// shared master Reverb is not touched (see `g_master_reverb_mod` comment), so
-// its tail rings through the switch undisturbed. No ramp: the new section's
-// first line must start on time — fading layer volume in from 0 is audible as
-// the line starting late.
-void sunvox_wrapper_on_section_switch(int prev_section, int next_section) {
+// Keep the shared Reverb and each Delay's history live across the handoff.
+static void apply_section_mixer_locked(int section, MixerControlWriter write = {}) {
+    for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer) {
+        set_layer_send_level(layer, table_get_section_layer_reverb_send(section, layer), write);
+        apply_delay_bus(g_layer_delay_mod[layer], g_layer_delay_send[layer],
+            table_get_section_layer_delay(section, layer), write);
+        set_layer_volume_level(layer, table_get_section_layer_volume(section, layer), write);
+        apply_layer_drive(section, layer, write);
+        apply_layer_eq(section, layer, write);
+    }
+}
+
+void sunvox_wrapper_apply_section_mixer(int section) {
     NativeStateLock state_lock(native_state_mutex());
-    if (!g_sunvox_initialized) return;
-    (void)prev_section;
-    sunvox_wrapper_apply_section_layer_reverb(next_section);
-    sunvox_wrapper_apply_section_layer_delay(next_section);
-    sunvox_wrapper_apply_section_layer_volume(next_section);
-    sunvox_wrapper_apply_section_layer_eq(next_section);
+    if (!g_sunvox_initialized || section < 0 || section >= table_get_sections_count()) return;
+    sv_lock_slot(SUNVOX_SLOT);
+    apply_section_mixer_locked(section);
+    sv_unlock_slot(SUNVOX_SLOT);
+}
+
+extern "C" void hypnopitch_song_section_mixer(int next_pattern, void* context,
+        void (*set_control)(void*, int, int, int)) {
+    // The renderer already owns the slot. Table writes and graph edits use
+    // that same exclusion, so this path can read them without control ownership.
+    if (!g_sunvox_initialized || !g_song_mode) return;
+    const int section = sunvox_wrapper_section_for_pattern(next_pattern);
+    if (section < 0) return;
+    apply_section_mixer_locked(section, {context, set_control});
+}
+
+int sunvox_wrapper_mixer_section(int selected_section) {
+    if (g_sunvox_initialized && g_song_mode && sv_end_of_song(SUNVOX_SLOT) == 0) {
+        const int rendered_section = table_get_section_at_step(sv_get_render_line(SUNVOX_SLOT));
+        if (rendered_section >= 0) return rendered_section;
+    }
+    return selected_section;
 }
 
 // Load a sample into a SunVox sampler module
@@ -1864,7 +2025,7 @@ void sunvox_wrapper_sync_section(int section_index) {
             sv_lock_slot(SUNVOX_SLOT);
 
             // Muted notes remain scheduled; the per-voice render gate controls audibility.
-            if (!cell || cell->sample_slot == -1) {
+            if (!cell || cell->sample_slot < 0) {
                 // Empty cell - clear pattern event
                 sv_set_pattern_event(SUNVOX_SLOT, pat_id, col, local_line, 
                                     0, 0, 0, 0, 0);
@@ -2247,10 +2408,14 @@ void sunvox_wrapper_set_playback_mode(int song_mode, int current_section, int cu
         for (int col = 0; col < MAX_SEQUENCER_COLS; ++col)
             g_subtrack_started[section][col].store(false, std::memory_order_release);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_lap[section].store(0);
-    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_active_slot[col].store(-1);
+    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) {
+        g_song_subtrack_active_slot[col].store(-1);
+        g_song_subtrack_command[col].store(false);
+    }
     for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_restart[col].store(false);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_reset_at_boundary[section].store(false);
     sv_lock_slot(SUNVOX_SLOT);
+    g_loop_mode_pass.store(0, std::memory_order_relaxed);
     refresh_mic_regions_locked(song_mode, current_section);
     sv_unlock_slot(SUNVOX_SLOT);
     
@@ -2301,10 +2466,6 @@ void sunvox_wrapper_set_playback_mode(int song_mode, int current_section, int cu
             sv_set_autostop(SUNVOX_SLOT, 1);
             prnt("  ▶️ [SUNVOX] Starting song mode from pattern %d (section %d)", start_pat, current_section);
         }
-        sunvox_wrapper_apply_section_layer_reverb(current_section);
-        sunvox_wrapper_apply_section_layer_delay(current_section);
-        sunvox_wrapper_apply_section_layer_eq(current_section);
-        sunvox_wrapper_apply_section_layer_volume(current_section);
     } else {
         // Loop mode: Enable infinite loop for current section
         prnt_debug("🔁 [SUNVOX] Entering LOOP MODE (section %d)", current_section);
@@ -2341,11 +2502,8 @@ void sunvox_wrapper_set_playback_mode(int song_mode, int current_section, int cu
             sv_set_autostop(SUNVOX_SLOT, 0);  // Infinite loop
             prnt("  🔁 [SUNVOX] Looping pattern %d infinitely", pat_id);
         }
-        sunvox_wrapper_apply_section_layer_reverb(current_section);
-        sunvox_wrapper_apply_section_layer_delay(current_section);
-        sunvox_wrapper_apply_section_layer_eq(current_section);
-        sunvox_wrapper_apply_section_layer_volume(current_section);
     }
+    sunvox_wrapper_apply_section_mixer(current_section);
 }
 
 // SEAMLESS timeline update for pattern size changes (add/remove steps)
@@ -2593,13 +2751,17 @@ int sunvox_wrapper_play(void) {
         prnt_err("❌ [SUNVOX] Not initialized");
         return -1;
     }
+    g_loop_mode_pass.store(0, std::memory_order_relaxed);
     g_seek_retire_pattern_voices.store(true, std::memory_order_release);
     g_seek_pending_pattern.store(g_section_patterns[g_current_section], std::memory_order_release);
     for (int section = 0; section < MAX_SECTIONS; ++section)
         for (int col = 0; col < MAX_SEQUENCER_COLS; ++col)
             g_subtrack_started[section][col].store(false, std::memory_order_release);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_lap[section].store(0);
-    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_active_slot[col].store(-1);
+    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) {
+        g_song_subtrack_active_slot[col].store(-1);
+        g_song_subtrack_command[col].store(false);
+    }
     for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_restart[col].store(false);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_reset_at_boundary[section].store(false);
     
@@ -2644,7 +2806,10 @@ void sunvox_wrapper_stop(void) {
         for (int col = 0; col < MAX_SEQUENCER_COLS; ++col)
             g_subtrack_started[section][col].store(false, std::memory_order_release);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_lap[section].store(0);
-    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_active_slot[col].store(-1);
+    for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) {
+        g_song_subtrack_active_slot[col].store(-1);
+        g_song_subtrack_command[col].store(false);
+    }
     for (int col = 0; col < MAX_SEQUENCER_COLS; ++col) g_song_subtrack_restart[col].store(false);
     for (int section = 0; section < MAX_SECTIONS; ++section) g_subtrack_reset_at_boundary[section].store(false);
     
@@ -2654,6 +2819,7 @@ void sunvox_wrapper_stop(void) {
     // sv_stop's unsynchronized playing-flag polling and note-off queue floods.
     sv_lock_slot(SUNVOX_SLOT);
     sv_stop_async(SUNVOX_SLOT);
+    g_preview_waits_for_stop = true;
     sv_unlock_slot(SUNVOX_SLOT);
     
     prnt_debug("✅ [SUNVOX] Stopped playback and sent all notes off");
@@ -2671,7 +2837,7 @@ void sunvox_wrapper_set_bpm(int bpm) {
     g_delay_bpm = bpm;
     apply_delay_bus(g_master_delay_mod, g_master_delay_send, g_master_delay_settings);
     const PlaybackState* delay_playback = playback_get_state_ptr();
-    int delay_section = delay_playback ? delay_playback->current_section : 0;
+    const int delay_section = sunvox_wrapper_mixer_section(delay_playback ? delay_playback->current_section : 0);
     for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer)
         apply_delay_bus(g_layer_delay_mod[layer], g_layer_delay_send[layer],
             table_get_section_layer_delay(delay_section, layer));
@@ -2773,7 +2939,7 @@ void sunvox_wrapper_trigger_step(int step) {
     int max_cols = table_get_max_cols();
     for (int col = 0; col < max_cols; col++) {
         Cell* cell = table_get_cell(step, col);
-        if (!cell || cell->sample_slot == -1) {
+        if (!cell || cell->sample_slot < 0) {
             continue; // Empty cell
         }
 
@@ -2917,6 +3083,13 @@ static int g_preview_module = -1; // sampler module id
 static int g_preview_track = 0;   // track used for preview note-on/off
 static int g_preview_note = 0;    // last note triggered
 static int g_preview_slot = -1, g_preview_step = -1, g_preview_col = -1;
+static struct {
+    int step;
+    int column;
+    float pitch;
+    float volume;
+    float pan;
+} g_pending_cell_preview = {-1, -1, 1.f, 1.f, .5f};
 
 static inline int preview_compute_track(void) {
     int max_cols = table_get_max_cols();
@@ -2938,6 +3111,7 @@ static inline int preview_note_from_pitch(float ratio) {
 }
 
 static void preview_stop_internal(void) {
+    g_pending_cell_preview.step = -1;
     if (!g_sunvox_initialized) return;
     if (!g_preview_active || g_preview_module < 0) return;
 
@@ -2970,6 +3144,8 @@ extern "C" void sunvox_preview_stop(void) {
 }
 void sunvox_preview_stop_cell(int step, int col) {
     NativeStateLock state_lock(native_state_mutex());
+    if (g_pending_cell_preview.step == step && g_pending_cell_preview.column == col)
+        g_pending_cell_preview.step = -1;
     if (g_preview_step == step && g_preview_col == col) preview_stop_internal();
 }
 void sunvox_preview_stop_slot(int slot) {
@@ -3044,6 +3220,28 @@ extern "C" int sunvox_preview_cell(int step, int column, float pitch, float volu
     // Stop previous preview
     preview_stop_internal();
 
+    if (playback_stop_fade_is_active()) {
+        g_pending_cell_preview = {step, column, pitch, volume, pan};
+        return 0;
+    }
+    SunVoxRenderLock render_lock;
+    if (g_preview_waits_for_stop && !playback_get_mic_state().is_playing) {
+        // The coalesced Stop is processed after queued note events. Wait for
+        // that callback so its All Notes Off cannot cut the new preview short.
+        g_pending_cell_preview = {step, column, pitch, volume, pan};
+        return 0;
+    }
+    if (sv_end_of_song(SUNVOX_SLOT) == 1) {
+        if (g_master_final_amp >= 0 &&
+            sv_get_module_ctl_value(SUNVOX_SLOT, g_master_final_amp, SV_AMP_CTL_VOL, 0) == 0) {
+            // Discard the previous transport's muted effect tails before
+            // reopening the master output for this audition.
+            sv_send_event(SUNVOX_SLOT, 0, NOTECMD_CLEAN_SYNTHS, 0, 0, 0, 0);
+            sunvox_wrapper_set_final_output_gain(1.f);
+        }
+        g_reset_preview_tail_gain = true;
+    }
+
     int track = preview_compute_track();
     int note = preview_note_from_pitch(resolved_pitch);
     int vel = preview_velocity_from_volume(resolved_volume);
@@ -3062,6 +3260,16 @@ extern "C" int sunvox_preview_cell(int step, int column, float pitch, float volu
     g_preview_step = step;
     g_preview_col = column;
     return 0;
+}
+
+void sunvox_preview_flush_pending_cell(void) {
+    NativeStateLock state_lock(native_state_mutex());
+    if (g_pending_cell_preview.step < 0 || playback_stop_fade_is_active()) return;
+    NativeAudioEditLock render_lock;
+    if (!render_lock || (g_preview_waits_for_stop && !playback_get_mic_state().is_playing)) return;
+    const auto request = g_pending_cell_preview;
+    g_pending_cell_preview.step = -1;
+    sunvox_preview_cell(request.step, request.column, request.pitch, request.volume, request.pan);
 }
 
 // ===== Microphone Input Module Management =====

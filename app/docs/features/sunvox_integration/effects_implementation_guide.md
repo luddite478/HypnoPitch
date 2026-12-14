@@ -1130,7 +1130,7 @@ For **audible** tails across section or mix changes:
 HypnoPitch **Part II** ships a **single master Reverb** shared by all layers, with a **per-layer send amp** so each layer can still have its own section-scoped wet amount. Two hard rules fall out of the SunVox Reverb behavior above:
 
 1. **Master Reverb controllers are written once at init and never again.** Any controller write flags `filters_reinit_request`, which recomputes comb delay lengths on the next render. The tail in those buffers is preserved but the filter topology changes mid-ring, producing an audible break. Section switches therefore do **not** touch any Reverb ctl — per-section `room` / `damp` values are kept in the table schema (`SectionLayerReverb`) and on the `playback_set_section_layer_reverb` FFI (so stored snapshots and UI shape don't break) but are **no-ops at runtime**. Only the per-layer **send amp** is section-scoped. A runtime-controlled master room/damp (ramped independently, driven from the Master RVB widget) is the natural next step if global reverb tone control is needed.
-2. **Section handover snaps per-layer send / volume / EQ from the table; no ramp.** With the master Reverb untouched, the tail is already continuous — amplitude smoothing of send or volume is unnecessary. Ramping was actively harmful: when the next section raises a previously muted layer's volume from 0 → target, a fade-in is audible as the layer's notes "starting late," which is exactly the symptom that must not happen at a section boundary. `sunvox_wrapper_on_section_switch` simply calls `apply_section_layer_reverb`, `apply_section_layer_volume`, and `apply_section_layer_eq` in sequence — the same transport timing as the pre-reverb implementation, with the shared Reverb tail layered on top.
+2. **Section handover schedules the new layer settings on the first frame.** On an automatic Song handoff, PSynth applies volume, EQ, drive, reverb send and delay settings at the destination row's frame offset. Manual seeks apply those settings under render exclusion before the destination row can play. The shared Reverb keeps decaying across the handoff.
 
 ---
 
@@ -1154,7 +1154,7 @@ snapshot fields and validation.
 | **Per-layer EQ** | One SunVox **EQ** module per layer (`g_layer_eq_mod[]`), inserted **after** layer samplers and **before** the per-layer volume amp. Per-**section**, per-**layer** three-band dB values (**−12…+6**, same range as master EQ UI) in `TableState` (`section_layer_eq`). |
 | **Per-layer volume** | One SunVox **Amplifier** per layer (`g_layer_post_eq_amp[]`) **after** distortion, **before** master EQ and the reverb send — scales dry and wet together. Per-section, per-layer level **0…255** in `TableState` (`section_layer_volume`), 128 = 100%; UI/Dart **0…2**. |
 | **Sampler routing** | Implemented: **One Sampler module per (layer, sample slot)** — `g_sampler_modules[layer][slot]`. Pattern events target the sampler for the cell’s **layer** (`table_get_layer_for_col`). This allows the same sample slot to sound with different layer FX. |
-| **Section switch (song mode, tails)** | `switch_to_section_seamless_song_mode` + `sunvox_wrapper_on_section_switch` apply per-layer send, volume, distortion and EQ from the next section. Shared Reverb controllers remain untouched. Hard stop path remains `switch_to_section_immediate`. |
+| **Section switch (song mode, tails)** | Automatic advances schedule mixer controls at the boundary. Both manual switch exports use the same native seek and apply the destination mixer under render exclusion. |
 | **Per-cell pattern effects** (vibrato, slide, one effect per cell in pattern data) | Not implemented in the product flow described here; Part I still applies if we add them. |
 | **Per-column** separate FX chains | Not implemented; reverb is **per layer**, not per column. |
 | **Column-based effect chains** (Part I full “one chain per column”) | Not implemented; see per-layer reverb above instead. |
@@ -1172,8 +1172,8 @@ The reverb architecture has gone through three iterations. Each failure mode was
 Side consequences of v3 that are visible in the code:
 
 - The **shadow-state arrays** that v2 added (to work around the getter/setter asymmetry) were deleted when the ramp was removed; they had no other readers.
-- `SectionLayerReverb.room` and `SectionLayerReverb.damp` remain in the table schema and on the `playback_set_section_layer_reverb` FFI for snapshot / UI compatibility, but the engine ignores them at runtime. Reintroducing runtime room/damp control requires wiring it outside of `sunvox_wrapper_on_section_switch` (e.g. from a master-level widget) and must be ramped + ideally guarded to skip when the tail is silent, or the click returns.
-- The **120 ms ramp** in `sunvox_wrapper_on_section_switch` was also removed. With the Reverb untouched it bought nothing, and it was actively harmful: when the next section raised a previously muted layer's volume from 0 to target, the fade-in was audible as the layer's notes "starting late" — the exact symptom a section switch must not produce. `on_section_switch` now just calls the three per-section apply functions in sequence.
+- `SectionLayerReverb.room` and `SectionLayerReverb.damp` round-trip through the table and FFI for snapshot and UI compatibility. The shared Reverb uses the room and damp values set at initialization.
+- The old **120 ms ramp** made the first notes of a previously muted layer sound late. The destination layer's level now takes effect on its first frame.
 
 ### Master + per-layer signal chain (summary)
 
@@ -1204,14 +1204,14 @@ Master EQ -> Gain -> Distortion -> Stop-fade amp -> Output 0
 - **Storage**: `SectionLayerReverb` in [`app/native/table.h`](../../../native/table.h) — `send`, `room`, `damp` (uint8 0…255) per `[section][layer]`. **Only `send` is applied at runtime**; `room` and `damp` are kept in memory and in snapshots for forward compatibility only.
 - **Setters**: `table_set_section_layer_reverb(...)`, getters `table_get_section_layer_reverb_send/room/damp(...)`.
 - **Playback**: `playback_set_section_layer_reverb(section, layer, send01, room01, damp01)` and getters `playback_get_section_layer_reverb_send/room/damp(...)` in [`app/native/playback.h`](../../../native/playback.h) / [`app/native/playback_sunvox.mm`](../../../native/playback_sunvox.mm). `room01` / `damp01` round-trip through the table but do not affect audio.
-- **Engine**: `sunvox_wrapper_apply_section_layer_reverb(section)` writes the per-layer send from the table; `sunvox_wrapper_on_section_switch(prev, next)` calls it plus the volume and EQ apply functions. Neither writes any Reverb controller.
+- `sunvox_wrapper_apply_section_layer_reverb(section)` writes the per-layer send from the table. The full section mixer uses the same send mapping.
 
 ### Per-layer EQ: data model and native API
 
 - **Storage**: `SectionLayerEq` in [`app/native/table.h`](../../../native/table.h) — `low_db`, `mid_db`, `high_db` (int8, **−12…+6**) per `[section][layer]`.
 - **Setters**: `table_set_section_layer_eq(...)`, `table_set_section_layer_eq_band(...)`, getter `table_get_section_layer_eq_band_db(...)`.
 - **Playback**: `playback_set_section_layer_eq_band(section, layer, band, db)` and `playback_get_section_layer_eq_band_db(...)` in [`app/native/playback.h`](../../../native/playback.h) / [`app/native/playback_sunvox.mm`](../../../native/playback_sunvox.mm).
-- **Engine**: `sunvox_wrapper_apply_section_layer_eq(section_index)` — sets SunVox EQ ctl 0…2 from table (dB → gain 0…512, same mapping as master). Called at end of `sunvox_wrapper_on_section_switch` (next section) and alongside `sunvox_wrapper_apply_section_layer_reverb` where playback mode / stopped seamless switch applies FX.
+- `sunvox_wrapper_apply_section_layer_eq(section_index)` sets SunVox EQ ctl 0…2 from the table (dB → gain 0…512, same mapping as master). The full section mixer uses the same EQ mapping.
 
 ### Per-layer volume: data model and native API
 
@@ -1233,7 +1233,7 @@ Built in [`connect_layer_reverb_graph()`](../../../native/sunvox_wrapper.mm) aft
 
 **Why step 6 must not run inside the slot loop:** `sv_connect_module` maps to `psynth_make_link`. If the same source→destination pair is already linked, SunVox **removes** that link and **does not** re-add it (toggle behavior). Repeating `layer_vol_amp → master_eq` for every slot would disconnect the bus after the first sampler, resulting in **silence**. Only **unique** `(source, destination)` pairs may be connected repeatedly without toggling off.
 
-**Section-scoped tone:** Table state holds EQ per `[section][layer]`. Editing calls `playback_set_section_layer_eq_band` when the section is current; on song-mode section advance, `sunvox_wrapper_apply_section_layer_eq(next_section)` runs from inside `sunvox_wrapper_on_section_switch`.
+Table state holds EQ per `[section][layer]`. `playback_set_section_layer_eq_band` applies edits immediately when that section is at the render cursor. During a Song advance, the destination EQ is scheduled with the rest of the mixer at the section boundary.
 
 **UI:** In [`layer_settings_widget.dart`](../../../lib/widgets/sequencer/v1/layer_settings_widget.dart), the layers strip **VOL**, **EQ**, and **RVB** header buttons use the same `_buildMasterStyleHeaderButton` styling as the master row in [`sound_settings.dart`](../../../lib/widgets/sequencer/v1/sound_settings.dart) (`_buildSettingsButton`: fixed width 80, accent fill when selected). The EQ panel reuses the master pattern: **LOW / MID / HIGH** chevrons + [`WheelSelectWidget`](../../../lib/widgets/sequencer/v1/wheel_select_widget.dart) bound to `getSectionLayerEqBandDb` / `setSectionLayerEqBandDb` for `uiSelectedSection` and `uiSelectedLayer`. The **VOL** panel uses [`GenericSlider`](../../../lib/widgets/sequencer/v1/generic_slider.dart) (`SliderType.volume`) bound to `getSectionLayerVolume` / `setSectionLayerVolume`.
 
@@ -1266,7 +1266,7 @@ Legacy top-level mute/solo keys remain accepted by importer for compatibility.
 | `sunvox_wrapper_apply_section_layer_reverb(section)` | Writes per-layer send from the table. Room/damp are ignored. |
 | `sunvox_wrapper_apply_section_layer_volume(section)` | Writes per-layer volume amp, then applies section layer gain/distortion. |
 | `sunvox_wrapper_apply_section_layer_eq(section)` | Writes per-layer EQ bands from the table (dB → 0…512). |
-| `sunvox_wrapper_on_section_switch(prev, next)` | Calls the three apply functions above in sequence. No Reverb ctl writes; no ramp. |
+| `sunvox_wrapper_apply_section_mixer(section)` | Applies all layer mixer controls under render exclusion for a manual seek, mode change, or restore. |
 
 Declared for other translation units in [`app/native/sunvox_wrapper.h`](../../../native/sunvox_wrapper.h).
 

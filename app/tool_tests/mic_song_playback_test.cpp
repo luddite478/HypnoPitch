@@ -29,6 +29,7 @@ void hypnopitch_mic_pattern_boundary(int, int, int) {}
 void hypnopitch_mic_pass_boundary(int, int pattern, int next, int repeat) {
     sunvox_wrapper_note_pass_boundary(pattern, next, repeat);
 }
+#ifndef HP_REAL_WAV_DECODER
 ma_result ma_decoder_init_file(const char*, const ma_decoder_config*, ma_decoder* decoder) {
     memset(decoder, 0, sizeof(*decoder));
     decoder->outputSampleRate = 48000;
@@ -39,6 +40,7 @@ ma_result ma_decoder_get_length_in_pcm_frames(ma_decoder*, ma_uint64* frames) {
     *frames = 192000;
     return MA_SUCCESS;
 }
+#endif
 }
 
 static void wav(const char* path, int frames, double hz) {

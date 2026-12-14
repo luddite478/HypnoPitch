@@ -24,10 +24,12 @@ class SimplifiedHeaderWidget extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color.fromARGB(255, 66, 66, 66),
+        color: AppColors.of(context).isScore
+            ? AppColors.of(context).sequencerSurfaceBase
+            : const Color.fromARGB(255, 66, 66, 66),
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
         ),
@@ -95,7 +97,7 @@ class SimplifiedHeaderWidget extends StatelessWidget {
                   },
                   icon: Icon(
                     Icons.folder_outlined,
-                    color: AppColors.sequencerText,
+                    color: AppColors.of(context).sequencerText,
                     size: 28,
                   ),
                   style: IconButton.styleFrom(

@@ -19,6 +19,7 @@
 #include "mic_recording_timing.h"
 #include "mic_recording_overwrite.h"
 #include "mic_recording_speaker.h"
+#include "playback_limiter.h"
 #include "mic_song_capture.h"
 #include "mic_neural_audio.h"
 #include "mic_calibration.h"
@@ -156,11 +157,15 @@ static std::atomic<float> s_backing_gain{1.f};
 static int s_take_backing_db = 0, s_take_microphone_mode = -1;
 static double s_take_hardware_volume;
 static MicSpeakerEnvelope s_speaker_envelope; // output callback owns this
+static PlaybackLimiter s_output_limiter;
 static uint32_t s_speaker_take_generation = 0;
 static MicInputContinuity s_continuity; // input callback owns this
 static std::atomic<uint64_t> s_session_input_gaps{0};
 static double s_io_duration, s_input_latency, s_output_latency, s_output_volume;
-static bool s_previous_haptics = false, s_haptics_configured = false;
+static bool s_previous_haptics = false;
+static std::atomic<bool> s_haptics_configured{false};
+
+static void restore_ready_haptics(uint32_t generation);
 
 static std::atomic<bool> s_worker_running{false};
 static std::atomic<int> s_input_callbacks{0};
@@ -1019,14 +1024,17 @@ static void* worker_main(void*) {
             if (s_mic_state.capture_phase.load() == 9 && s_input_callbacks.load() == 0) {
                 close_song_files();
                 int expected = 9;
-                s_ready_generation.store(s_generation.load(), std::memory_order_release);
-                s_mic_state.capture_phase.compare_exchange_strong(expected, 1, std::memory_order_release);
+                const uint32_t ready_generation = s_generation.load();
+                s_ready_generation.store(ready_generation, std::memory_order_release);
+                if (s_mic_state.capture_phase.compare_exchange_strong(expected, 1, std::memory_order_release))
+                    restore_ready_haptics(ready_generation);
             } else if (s_mic_state.capture_phase.load() == 7 && s_ready_requested.load() &&
                        s_input_callbacks.load() == 0) {
                 close_song_files();
                 int expected = 7;
                 s_ready_generation.store(s_generation.load(), std::memory_order_release);
-                s_mic_state.capture_phase.compare_exchange_strong(expected, 1, std::memory_order_release);
+                if (s_mic_state.capture_phase.compare_exchange_strong(expected, 1, std::memory_order_release))
+                    restore_ready_haptics(generation);
             }
             state_update_prefix();
             usleep(5000);
@@ -1206,7 +1214,9 @@ static int prepare_on_main_thread(void) {
         // No monitoring: favor scheduling headroom over the smallest latency.
         [session setPreferredIOBufferDuration:0.02 error:nil];
         s_previous_haptics = session.allowHapticsAndSystemSoundsDuringRecording;
-        s_haptics_configured = [session setAllowHapticsAndSystemSoundsDuringRecording:NO error:nil];
+        // The prepared graph can run while editing in either Sample or Mic mode.
+        // Suppress mechanical feedback only once an actual take begins.
+        s_haptics_configured = [session setAllowHapticsAndSystemSoundsDuringRecording:YES error:nil];
         if (![session setActive:YES error:&error])
             @throw [NSException exceptionWithName:@"MicSession" reason:error.localizedDescription userInfo:nil];
         bool input_configured = false;
@@ -1295,6 +1305,7 @@ static int prepare_on_main_thread(void) {
         s_reference_continuity = {};
         s_session_input_gaps.store(0);
         s_speaker_envelope.reset(1.f);
+        s_output_limiter.reset();
         s_speaker_take_generation = 0;
         s_source = [[AVAudioSourceNode alloc] initWithFormat:stereo renderBlock:^OSStatus(
                 BOOL* silent, const AudioTimeStamp* time, AVAudioFrameCount frames, AudioBufferList* data) {
@@ -1363,6 +1374,7 @@ static int prepare_on_main_thread(void) {
                         over_full_scale += fabsf(value) > 1.f;
                     }
                 }
+                s_output_limiter.process(s_render_scratch, n);
                 capture_reference(s_render_host, n, s_render_scratch);
                 if (measuring || capturing) {
                     s_output_peak.store(std::max(s_output_peak.load(), before_peak));
@@ -1500,6 +1512,17 @@ static void shutdown_on_main_thread(void) {
     state_update_prefix();
 }
 
+static void restore_ready_haptics(uint32_t generation) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NativeStateLock state_lock(native_state_mutex());
+        if (s_generation.load(std::memory_order_acquire) == generation &&
+            s_mic_state.capture_phase.load(std::memory_order_acquire) == 1 &&
+            [[AVAudioSession sharedInstance] setAllowHapticsAndSystemSoundsDuringRecording:YES error:nil]) {
+            s_haptics_configured = true;
+        }
+    });
+}
+
 int mic_recording_set_backing_db(int db) {
     const int state = s_mic_state.capture_phase.load(std::memory_order_acquire);
     if (!mic_speaker_db_supported(db) || (state != 0 && state != 1 && state != 8)) return -1;
@@ -1634,6 +1657,8 @@ static int start_take(const char* path, bool song, int first_section, bool loop_
     s_take_microphone_mode = -1;
     if (@available(iOS 15.0, *)) s_take_microphone_mode = (int)[AVCaptureDevice activeMicrophoneMode];
     s_count.store(0); s_first_input.store(0); s_start.store(0); s_end.store(0);
+    if ([[AVAudioSession sharedInstance] setAllowHapticsAndSystemSoundsDuringRecording:NO error:nil])
+        s_haptics_configured = true;
     s_origin.store(mach_absolute_time());
     s_mic_state.capture_phase.store(2, std::memory_order_release);
     return 0;

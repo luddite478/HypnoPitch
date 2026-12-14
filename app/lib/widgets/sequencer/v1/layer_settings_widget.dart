@@ -136,20 +136,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             return Container(
               padding: EdgeInsets.all(padding),
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceBase,
-                borderRadius: BorderRadius.circular(2),
+                color: AppColors.of(context).sequencerSurfaceBase,
+                borderRadius: AppColors.of(context).panelRadius(),
                 border: Border.all(
-                  color: AppColors.sequencerBorder,
+                  color: AppColors.of(context).sequencerBorder,
                   width: 1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.sequencerShadow,
+                    color: AppColors.of(context).sequencerShadow,
                     blurRadius: 3,
                     offset: const Offset(0, 2),
                   ),
                   BoxShadow(
-                    color: AppColors.sequencerSurfaceRaised,
+                    color: AppColors.of(context).sequencerSurfaceRaised,
                     blurRadius: 1,
                     offset: const Offset(0, -1),
                   ),
@@ -344,10 +344,10 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           height: tileHeight,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.sequencerSurfaceBase,
-              borderRadius: BorderRadius.circular(2),
+              color: AppColors.of(context).sequencerSurfaceBase,
+              borderRadius: AppColors.of(context).padRadius(2),
               border: Border.all(
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
                 width: 1,
               ),
             ),
@@ -365,7 +365,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppColors.sequencerLightText,
+                      color: AppColors.of(context).sequencerLightText,
                       fontSize: letterFontSize,
                       fontWeight: FontWeight.w600,
                     ),
@@ -389,10 +389,11 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     required VoidCallback onTap,
     bool fitMultilineLabel = false,
   }) {
+    final colors = AppColors.of(context);
     final textStyle = TextStyle(
       color: selected
-          ? AppColors.sequencerPageBackground
-          : AppColors.sequencerText,
+          ? (colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground)
+          : colors.sequencerPadText,
       fontSize: fontSize,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.5,
@@ -416,24 +417,25 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             onTap();
           },
           child: Container(
-            height: height,
+            height: colors.isScore ? 28 : height,
             decoration: BoxDecoration(
               color: selected
-                  ? AppColors.sequencerAccent
-                  : AppColors.sequencerSurfaceRaised,
-              borderRadius: BorderRadius.circular(2),
-              border: Border.all(
-                color: AppColors.sequencerBorder,
+                  ? colors.sequencerSelectedPad
+                  : colors.usesSoftPads ? colors.sequencerInactivePad
+                  : colors.isScore ? Colors.transparent : colors.sequencerSurfaceRaised,
+              borderRadius: colors.padRadius(colors.isScore ? 6 : 2),
+              border: colors.isScore ? null : Border.all(
+                color: AppColors.of(context).sequencerBorder,
                 width: 0.5,
               ),
-              boxShadow: [
+              boxShadow: colors.isScore ? null : [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
@@ -530,15 +532,15 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       height: height,
       padding: const EdgeInsets.all(innerPadding),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfacePressed,
-        borderRadius: BorderRadius.circular(4),
+        color: AppColors.of(context).sequencerSurfacePressed,
+        borderRadius: AppColors.of(context).padRadius(4),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow.withOpacity(0.3),
+            color: AppColors.of(context).sequencerShadow.withOpacity(0.3),
             blurRadius: 1.5,
             offset: const Offset(0, 1),
           ),
@@ -558,12 +560,12 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               height: height - (innerPadding * 2),
               decoration: BoxDecoration(
                 color:
-                    isSequence ? AppColors.sequencerAccent : Colors.transparent,
-                borderRadius: BorderRadius.circular(3),
+                    isSequence ? AppColors.of(context).sequencerAccent : Colors.transparent,
+                borderRadius: AppColors.of(context).padRadius(3),
                 boxShadow: isSequence
                     ? [
                         BoxShadow(
-                          color: AppColors.sequencerAccent.withOpacity(0.4),
+                          color: AppColors.of(context).sequencerAccent.withOpacity(0.4),
                           blurRadius: 4,
                           offset: const Offset(0, 1),
                         ),
@@ -575,8 +577,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                   'SEQUENCE',
                   style: TextStyle(
                     color: isSequence
-                        ? AppColors.sequencerPageBackground
-                        : AppColors.sequencerText.withOpacity(0.6),
+                        ? AppColors.of(context).sequencerPageBackground
+                        : AppColors.of(context).sequencerText.withOpacity(0.6),
                     fontSize: fontSize,
                     fontWeight: isSequence ? FontWeight.w700 : FontWeight.w600,
                     letterSpacing: 0.5,
@@ -600,13 +602,13 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               height: height - (innerPadding * 2),
               decoration: BoxDecoration(
                 color: !isSequence
-                    ? AppColors.sequencerAccent
+                    ? AppColors.of(context).sequencerAccent
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: AppColors.of(context).padRadius(3),
                 boxShadow: !isSequence
                     ? [
                         BoxShadow(
-                          color: AppColors.sequencerAccent.withOpacity(0.4),
+                          color: AppColors.of(context).sequencerAccent.withOpacity(0.4),
                           blurRadius: 4,
                           offset: const Offset(0, 1),
                         ),
@@ -618,8 +620,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                   'REC',
                   style: TextStyle(
                     color: !isSequence
-                        ? AppColors.sequencerPageBackground
-                        : AppColors.sequencerText.withOpacity(0.6),
+                        ? AppColors.of(context).sequencerPageBackground
+                        : AppColors.of(context).sequencerText.withOpacity(0.6),
                     fontSize: fontSize,
                     fontWeight: !isSequence ? FontWeight.w700 : FontWeight.w600,
                     letterSpacing: 0.5,
@@ -665,21 +667,21 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         height: height,
         decoration: BoxDecoration(
           color: isSelected
-              ? AppColors.sequencerAccent
-              : AppColors.sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(2),
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerSurfaceRaised,
+          borderRadius: AppColors.of(context).padRadius(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 1.5,
               offset: const Offset(0, 1),
             ),
             BoxShadow(
-              color: AppColors.sequencerSurfaceRaised,
+              color: AppColors.of(context).sequencerSurfaceRaised,
               blurRadius: 0.5,
               offset: const Offset(0, -0.5),
             ),
@@ -690,8 +692,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
             label,
             style: TextStyle(
               color: isSelected
-                  ? AppColors.sequencerPageBackground
-                  : AppColors.sequencerText,
+                  ? AppColors.of(context).sequencerPageBackground
+                  : AppColors.of(context).sequencerText,
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -799,11 +801,11 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceRaised,
-          borderRadius: BorderRadius.circular(4),
+          color: AppColors.of(context).sequencerSurfaceRaised,
+          borderRadius: AppColors.of(context).padRadius(4),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -812,7 +814,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         child: Center(
           child: Icon(
             icon,
-            color: AppColors.sequencerAccent,
+            color: AppColors.of(context).sequencerAccent,
             size: size * 0.70,
           ),
         ),
@@ -837,20 +839,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         vertical: padding * 0.3,
       ),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
+        color: AppColors.of(context).sequencerSurfaceRaised,
+        borderRadius: AppColors.of(context).padRadius(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -890,8 +892,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                                 height: labelBoxHeight,
                                 constraints: const BoxConstraints(minWidth: 0),
                                 decoration: BoxDecoration(
-                                  color: AppColors.sequencerSurfacePressed,
-                                  borderRadius: BorderRadius.circular(4),
+                                  color: AppColors.of(context).sequencerSurfacePressed,
+                                  borderRadius: AppColors.of(context).padRadius(4),
                                 ),
                                 alignment: Alignment.center,
                                 child: FittedBox(
@@ -904,7 +906,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: AppColors.sequencerAccent,
+                                        color: AppColors.of(context).sequencerAccent,
                                         fontSize: labelBoxHeight * 0.42,
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.5,
@@ -929,7 +931,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
               ),
               Container(
                 width: 1,
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
               ),
               Expanded(
                 flex: 3,
@@ -985,17 +987,17 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       width: double.infinity,
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        color: AppColors.of(context).sequencerSurfaceRaised,
+        borderRadius: AppColors.of(context).padRadius(2),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1047,17 +1049,17 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
       width: double.infinity,
       padding: EdgeInsets.all(padding * 0.5),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 1),
+        color: AppColors.of(context).sequencerSurfaceRaised,
+        borderRadius: AppColors.of(context).padRadius(2),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 1),
         boxShadow: [
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 2,
             offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 1,
             offset: const Offset(0, -0.5),
           ),
@@ -1161,20 +1163,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
           padding: EdgeInsets.symmetric(
               horizontal: padding * 0.3, vertical: padding * 0.15),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(2),
+            color: AppColors.of(context).sequencerSurfaceRaised,
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
               BoxShadow(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 blurRadius: 1,
                 offset: const Offset(0, -0.5),
               ),
@@ -1260,13 +1262,13 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.sequencerAccent.withOpacity(0.3)
-                      : AppColors.sequencerSurfacePressed,
-                  borderRadius: BorderRadius.circular(4),
+                      ? AppColors.of(context).sequencerAccent.withOpacity(0.3)
+                      : AppColors.of(context).sequencerSurfacePressed,
+                  borderRadius: AppColors.of(context).padRadius(4),
                   border: Border.all(
                     color: isSelected
-                        ? AppColors.sequencerAccent
-                        : AppColors.sequencerBorder,
+                        ? AppColors.of(context).sequencerAccent
+                        : AppColors.of(context).sequencerBorder,
                     width: isSelected ? 2 : 1,
                   ),
                 ),
@@ -1277,16 +1279,16 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                       device.isBluetooth ? Icons.bluetooth : Icons.phone_iphone,
                       size: height * 0.30,
                       color: isSelected
-                          ? AppColors.sequencerAccent
-                          : AppColors.sequencerText,
+                          ? AppColors.of(context).sequencerAccent
+                          : AppColors.of(context).sequencerText,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       device.name,
                       style: TextStyle(
                         color: isSelected
-                            ? AppColors.sequencerAccent
-                            : AppColors.sequencerText,
+                            ? AppColors.of(context).sequencerAccent
+                            : AppColors.of(context).sequencerText,
                         fontSize: height * 0.18,
                         fontWeight:
                             isSelected ? FontWeight.w700 : FontWeight.w600,
@@ -1299,7 +1301,7 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                       Icon(
                         Icons.check_circle,
                         size: height * 0.22,
-                        color: AppColors.sequencerAccent,
+                        color: AppColors.of(context).sequencerAccent,
                       ),
                     ],
                   ],
@@ -1330,20 +1332,20 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
         return Container(
           padding: EdgeInsets.symmetric(horizontal: px, vertical: py),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
-            borderRadius: BorderRadius.circular(2),
+            color: AppColors.of(context).sequencerSurfaceRaised,
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 1,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
               BoxShadow(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 blurRadius: 1,
                 offset: const Offset(0, -0.5),
               ),
@@ -1452,14 +1454,14 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+        color: AppColors.of(context).sequencerSurfaceBase,
+        borderRadius: AppColors.of(context).padRadius(2),
+        border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
       ),
       foregroundDecoration: mutedVisual
           ? BoxDecoration(
               color: Colors.black.withOpacity(0.18),
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: AppColors.of(context).padRadius(2),
             )
           : null,
       child: LayoutBuilder(
@@ -1514,8 +1516,8 @@ class _LayerSettingsWidgetState extends State<LayerSettingsWidget>
                 softWrap: false,
                 style: TextStyle(
                   color: mutedVisual
-                      ? AppColors.sequencerLightText.withOpacity(0.65)
-                      : AppColors.sequencerLightText,
+                      ? AppColors.of(context).sequencerLightText.withOpacity(0.65)
+                      : AppColors.of(context).sequencerLightText,
                   fontSize: labelFontSizeTile,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.2,

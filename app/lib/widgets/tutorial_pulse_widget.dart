@@ -70,12 +70,12 @@ class _TutorialPulseWidgetState extends State<TutorialPulseWidget>
               decoration: BoxDecoration(
                 borderRadius: widget.borderRadius,
                 border: Border.all(
-                  color: AppColors.tutorialPulseColor.withOpacity(0.35 + (0.45 * t)),
+                  color: AppColors.of(context).tutorialPulseColor.withOpacity(0.35 + (0.45 * t)),
                   width: 1.8,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: AppColors.tutorialPulseColor.withOpacity(0.18 + (0.20 * t)),
+                    color: AppColors.of(context).tutorialPulseColor.withOpacity(0.18 + (0.20 * t)),
                     blurRadius: 8 + (4 * t),
                     spreadRadius: 0.8 + (0.8 * t),
                   ),
@@ -87,7 +87,7 @@ class _TutorialPulseWidgetState extends State<TutorialPulseWidget>
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: AppColors.tutorialPulseColor.withOpacity(0.10 + (0.22 * t)),
+                    color: AppColors.of(context).tutorialPulseColor.withOpacity(0.10 + (0.22 * t)),
                     borderRadius: widget.borderRadius,
                   ),
                 ),

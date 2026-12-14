@@ -52,10 +52,10 @@ class MessageBarWidget extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 4), // Removed horizontal padding
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         border: Border(
           top: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -121,7 +121,7 @@ class MessageBarWidget extends StatelessWidget {
                                   ),
                                 ),
                                 child: Center(
-                                  child: _buildSectionChain(tableState.sectionsCount),
+                                  child: _buildSectionChain(context, tableState.sectionsCount),
                                 ),
                               ),
                             ),
@@ -153,7 +153,7 @@ class MessageBarWidget extends StatelessWidget {
                                     child: Center(
                                       child: Icon(
                                         Icons.format_list_bulleted,
-                                        color: AppColors.sequencerLightText,
+                                        color: AppColors.of(context).sequencerLightText,
                                         size: 18,
                                       ),
                                     ),
@@ -218,7 +218,7 @@ class MessageBarWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionChain(int numSections) {
+  Widget _buildSectionChain(BuildContext context, int numSections) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: List.generate(numSections * 2 - 1, (index) {
@@ -232,7 +232,7 @@ class MessageBarWidget extends StatelessWidget {
               color: const Color.fromARGB(255, 121, 121, 121),
               borderRadius: BorderRadius.circular(2),
               border: Border.all(
-                color: AppColors.sequencerBorder,
+                color: AppColors.of(context).sequencerBorder,
                 width: 1,
               ),
             ),
@@ -244,7 +244,7 @@ class MessageBarWidget extends StatelessWidget {
             height: 2,
             margin: const EdgeInsets.symmetric(horizontal: 1),
             decoration: BoxDecoration(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               borderRadius: BorderRadius.circular(1),
             ),
           );

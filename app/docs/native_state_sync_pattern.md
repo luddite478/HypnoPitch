@@ -55,9 +55,13 @@ safe.
 - **Transport/mixer ordering:** mixer controls use `sv_set_module_ctl_value_now`
   under render exclusion, avoiding stale controls in the bounded event ring.
   The poller reads the exact render cursor/repeat coherently and defers while a
-  seek's first row is pending. Automatic layer effects still follow that roughly
-  16 ms poller. Stop fade generation checks and gain/Stop application hold native
-  ownership together; cancelled workers cannot affect a newer Start. The app's
+  seek's first row is pending. On automatic Song advance, the render hook reads
+  section mixer settings under render exclusion and schedules PSynth controls
+  at the destination row's frame offset. The poller publishes playback state.
+  Live layer edits hold render exclusion across the table write and immediate
+  update to the section at the render cursor. Stop fade generation checks and
+  gain/Stop application hold native ownership together. Cancelled workers
+  cannot affect a newer Start. The app's
   normal transport `sv_stop_async` request avoids the legacy Stop's unsynchronized wait and is
   accepted by the renderer. A stopped cursor selection retains a pending Stop;
   a new running seek replaces it. See [review and tests](features/section_navigation_stability.md).

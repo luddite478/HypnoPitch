@@ -15,7 +15,7 @@ class LibraryHeaderWidget extends StatelessWidget {
         color: const Color.fromARGB(255, 66, 66, 66),
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -32,7 +32,7 @@ class LibraryHeaderWidget extends StatelessWidget {
             },
             icon: Icon(
               Icons.arrow_back,
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               size: 24,
             ),
             padding: const EdgeInsets.all(8),
@@ -40,12 +40,12 @@ class LibraryHeaderWidget extends StatelessWidget {
           ),
           
           // Center - Title
-          const Expanded(
+          Expanded(
             child: Center(
               child: Text(
                 'LIBRARY',
                 style: TextStyle(
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 1.5,

@@ -35,6 +35,7 @@ MicPlaybackState playback_get_mic_state() {
 int playback_init() { return 0; }
 int playback_start(int, int) { return 0; }
 void playback_stop() {}
+int playback_stop_fade_is_active() { return 0; }
 void switch_to_section(int section) { test_playback.current_section = section; }
 void UndoRedoManager_record() { ++undo_records; }
 int hypnopitch_mic_overwrite_column() { return -1; }

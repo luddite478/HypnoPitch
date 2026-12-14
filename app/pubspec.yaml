@@ -1,8 +1,7 @@
 description: HypnoPitch — pattern sequencer and audio app.
 environment:
   sdk: '>=3.4.4 <4.0.0'
-version: 1.1.10+39
-
+version: 1.1.14+45
 flutter:
   assets:
     - samples/
@@ -30,8 +29,21 @@ flutter:
     - samples/Synth/Sub/
     - .env
     - icons/
+    - assets/fonts/Geist-OFL.txt
+    - assets/fonts/GeistMono-OFL.txt
+    - assets/fonts/SpaceGrotesk-OFL.txt
     - samples_manifest.json
   uses-material-design: true
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/fonts/Geist.ttf
+    - family: Geist Mono
+      fonts:
+        - asset: assets/fonts/GeistMono.ttf
+    - family: Space Grotesk
+      fonts:
+        - asset: assets/fonts/SpaceGrotesk.ttf
 dependencies:
   provider: ^6.1.1
   flutter_svg: ^2.0.9
@@ -67,5 +79,5 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "icons/white_mane1_cut_2.png"
+  image_path: "icons/hypnopitch-step-keys-1024.png"
   remove_alpha_ios: true

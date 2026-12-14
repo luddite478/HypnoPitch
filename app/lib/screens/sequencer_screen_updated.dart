@@ -84,10 +84,10 @@ class _SequencerScreenUpdatedState extends State<SequencerScreenUpdated> {
         ChangeNotifierProvider.value(value: _sampleBrowserState),
       ],
       child: Scaffold(
-        backgroundColor: AppColors.sequencerPageBackground,
+        backgroundColor: AppColors.of(context).sequencerPageBackground,
         appBar: AppBar(
           title: const Text('Sequencer Updated'),
-          backgroundColor: AppColors.sequencerPageBackground,
+          backgroundColor: AppColors.of(context).sequencerPageBackground,
           elevation: 0,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
@@ -188,10 +188,10 @@ class _SequencerScreenUpdatedState extends State<SequencerScreenUpdated> {
                 height: 96,
                 padding: const EdgeInsets.all(8.0),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceBase,
+                  color: AppColors.of(context).sequencerSurfaceBase,
                   border: Border(
                     top: BorderSide(
-                      color: AppColors.sequencerBorder,
+                      color: AppColors.of(context).sequencerBorder,
                       width: 1,
                     ),
                   ),
@@ -227,7 +227,7 @@ class _SequencerScreenUpdatedState extends State<SequencerScreenUpdated> {
                                 child: Icon(
                                   Icons.chevron_left,
                                   size: 18,
-                                  color: hasPrev ? AppColors.sequencerLightText : AppColors.sequencerLightText.withOpacity(0.3),
+                                  color: hasPrev ? AppColors.of(context).sequencerLightText : AppColors.of(context).sequencerLightText.withOpacity(0.3),
                                 ),
                               ),
                             ),
@@ -245,8 +245,8 @@ class _SequencerScreenUpdatedState extends State<SequencerScreenUpdated> {
                                   Icons.chevron_right,
                                   size: 18,
                                   color: hasNext || sectionsCount == 1
-                                      ? AppColors.sequencerLightText
-                                      : AppColors.sequencerLightText.withOpacity(0.3),
+                                      ? AppColors.of(context).sequencerLightText
+                                      : AppColors.of(context).sequencerLightText.withOpacity(0.3),
                                 ),
                               ),
                             ),

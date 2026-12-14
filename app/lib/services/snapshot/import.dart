@@ -7,6 +7,7 @@ import '../../state/sequencer/table.dart';
 import '../../state/sequencer/playback.dart';
 import '../../state/sequencer/sample_bank.dart';
 import '../../ffi/undo_redo_bindings.dart';
+import '../../ffi/table_bindings.dart';
 import '../../utils/local_audio_path.dart';
 import 'debug_snapshot.dart';
 
@@ -84,6 +85,7 @@ class SnapshotImporter {
       }
 
       final snapshot = jsonData;
+      if (!_validCellCommands(snapshot)) return false;
       final source = snapshot['source'] as Map<String, dynamic>;
 
       // CRITICAL STEP 1: Stop playback completely
@@ -145,7 +147,7 @@ class SnapshotImporter {
           final tableData = source['table'] as Map<String, dynamic>;
           importedSectionsCount = tableData['sections_count'] as int;
 
-          final success = _importTableState(tableData);
+          final success = _importTableState(tableData, readCommands: snapshot['schema_version'] == 4);
           if (!success) {
             debugPrint('❌ [SNAPSHOT_IMPORT] Failed to import table state');
             return false;
@@ -463,7 +465,8 @@ class SnapshotImporter {
     );
   }
 
-  bool _importTableState(Map<String, dynamic> tableData) {
+  bool _importTableState(Map<String, dynamic> tableData,
+      {required bool readCommands}) {
     try {
       debugPrint('📊 [SNAPSHOT_IMPORT] Importing table state');
 
@@ -513,6 +516,16 @@ class SnapshotImporter {
         final numSteps = sectionData['num_steps'] as int;
         debugPrint('  Section $i: $numSteps steps');
         _tableState.setSectionStepCount(i, numSteps, undoRecord: false);
+        final volume = sectionData['volume_percent'];
+        _tableState.setSectionVolume(
+          i, volume is int ? volume : 100, undoRecord: false,
+        );
+        _tableState.setSectionFades(
+          i,
+          sectionData['fade_in_ms'] is int ? sectionData['fade_in_ms'] as int : 0,
+          sectionData['fade_out_ms'] is int ? sectionData['fade_out_ms'] as int : 0,
+          undoRecord: false,
+        );
       }
 
       // Import layers using bulk update - CRITICAL: ensure all sections get their layer data
@@ -563,6 +576,13 @@ class SnapshotImporter {
             col++) {
           final cellData = row[col] as Map<String, dynamic>;
           final sampleSlot = cellData['sample_slot'] as int;
+
+          final command = readCommands ? CellCommand.fromSnapshot(cellData['type']) : null;
+          if (command != null) {
+            _tableState.setCellCommand(step, col, command, undoRecord: false);
+            cellsImported++;
+            continue;
+          }
 
           // Skip empty cells to save processing time
           if (sampleSlot < 0) continue;
@@ -877,7 +897,8 @@ class SnapshotImporter {
       if (jsonData is! Map<String, dynamic>) return false;
 
       final schemaVersion = jsonData['schema_version'];
-      if (schemaVersion != 1 && schemaVersion != 2 && schemaVersion != 3) {
+      if (schemaVersion != 1 && schemaVersion != 2 &&
+          schemaVersion != 3 && schemaVersion != 4) {
         return false;
       }
 
@@ -893,11 +914,37 @@ class SnapshotImporter {
         }
       }
 
-      return true;
+      return _validCellCommands(jsonData);
     } catch (e) {
       debugPrint('❌ [SNAPSHOT_VALIDATE] Validation failed: $e');
       return false;
     }
+  }
+
+  bool _validCellCommands(Map<String, dynamic> snapshot) {
+    final version = snapshot['schema_version'];
+    if (version != 4) return version == null || version == 1 || version == 2 || version == 3;
+    final source = snapshot['source'];
+    final table = source is Map ? source['table'] : null;
+    final rows = table is Map ? table['table_cells'] : null;
+    if (rows is! List) return false;
+    for (final row in rows) {
+      if (row is! List) return false;
+      for (final cell in row) {
+        if (cell is! Map) return false;
+        final slot = cell['sample_slot'];
+        final type = cell['type'];
+        final valid = switch (type) {
+          'sample' => slot is int && slot >= 0 &&
+              slot < SampleBankState.maxSampleSlots,
+          'empty' || 'note_off' => slot == -1 && !cell.containsKey('fade_steps'),
+          'fade' => slot == -1 && cell['fade_steps'] == 1,
+          _ => false,
+        };
+        if (!valid) return false;
+      }
+    }
+    return true;
   }
 
   /// Get snapshot metadata without importing

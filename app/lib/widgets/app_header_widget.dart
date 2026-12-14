@@ -50,7 +50,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
           ? BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: AppColors.menuBorder,
+                  color: AppColors.of(context).menuBorder,
                   width: 1,
                 ),
               ),
@@ -59,7 +59,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
               ? BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
-                      color: AppColors.menuBorder,
+                      color: AppColors.of(context).menuBorder,
                       width: 1,
                     ),
                   ),
@@ -67,14 +67,14 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
               : null,
       child: AppBar(
         backgroundColor: _isPhoneBookMode 
-            ? AppColors.menuEntryBackground 
+            ? AppColors.of(context).menuEntryBackground
             : _isSequencerMode 
-                ? AppColors.sequencerSurfaceBase
+                ? AppColors.of(context).sequencerSurfaceBase
                 : const Color(0xFF111827),
         foregroundColor: _isPhoneBookMode 
-            ? AppColors.menuText 
+            ? AppColors.of(context).menuText
             : _isSequencerMode 
-                ? AppColors.sequencerText
+                ? AppColors.of(context).sequencerText
                 : Colors.white,
         elevation: 0,
         leading: onBack != null 
@@ -82,9 +82,9 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                 icon: Icon(
                   Icons.arrow_back, 
                   color: _isPhoneBookMode 
-                      ? AppColors.menuText 
+                      ? AppColors.of(context).menuText
                       : _isSequencerMode 
-                          ? AppColors.sequencerText
+                          ? AppColors.of(context).sequencerText
                           : Colors.orangeAccent,
                 ),
                 onPressed: onBack,
@@ -109,7 +109,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: AppColors.sequencerText,
+            color: AppColors.of(context).sequencerText,
             letterSpacing: 0.5,
           ),
         );
@@ -127,7 +127,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                       ? TextStyle(
                           fontSize: 16, 
                           fontWeight: FontWeight.w700,
-                          color: AppColors.menuText,
+                          color: AppColors.of(context).menuText,
                           letterSpacing: 0.5,
                         )
                       : const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -138,7 +138,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                     style: _isPhoneBookMode
                         ? TextStyle(
                             fontSize: 11,
-                            color: AppColors.menuLightText,
+                            color: AppColors.of(context).menuLightText,
                             fontWeight: FontWeight.w400,
                           )
                         : TextStyle(
@@ -192,7 +192,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
       IconButton(
         icon: Icon(
           Icons.settings,
-          color: AppColors.sequencerAccent,
+          color: AppColors.of(context).sequencerAccent,
         ),
         onPressed: () => _navigateToSequencerSettings(context),
         iconSize: 14,
@@ -251,10 +251,10 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.sequencerAccent.withOpacity(0.2),
+                              color: AppColors.of(context).sequencerAccent.withOpacity(0.2),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: AppColors.sequencerAccent.withOpacity(0.5),
+                                color: AppColors.of(context).sequencerAccent.withOpacity(0.5),
                                 width: 1,
                               ),
                             ),
@@ -272,7 +272,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                                     return Text(
                                       text,
                                       style: TextStyle(
-                                        color: AppColors.sequencerAccent,
+                                        color: AppColors.of(context).sequencerAccent,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
                                         fontFamily: 'monospace',
@@ -300,7 +300,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                       return IconButton(
                         icon: Icon(
                           Icons.fiber_manual_record,
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                         ),
                         onPressed: () async {
                           final playbackState = context.read<PlaybackState>();
@@ -342,7 +342,7 @@ class AppHeaderWidget extends StatelessWidget implements PreferredSizeWidget {
                     return IconButton(
                       icon: Icon(
                         isPlaying ? Icons.stop : Icons.play_arrow,
-                        color: AppColors.sequencerAccent,
+                        color: AppColors.of(context).sequencerAccent,
                       ),
                       onPressed: () {
                         if (isPlaying) {

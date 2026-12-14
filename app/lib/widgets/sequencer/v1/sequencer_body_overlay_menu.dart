@@ -22,11 +22,11 @@ class SequencerBodyOverlayMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color backgroundColor = switch (type) {
       // Section settings keeps slight transparency
-      SequencerBodyOverlayMenuType.sectionSettings => AppColors.sequencerPageBackground.withOpacity(0.7),
-      SequencerBodyOverlayMenuType.sectionCreation => AppColors.sequencerPageBackground,
-      SequencerBodyOverlayMenuType.recording => AppColors.sequencerPageBackground.withOpacity(0.7),
+      SequencerBodyOverlayMenuType.sectionSettings => AppColors.of(context).sequencerPageBackground.withOpacity(0.7),
+      SequencerBodyOverlayMenuType.sectionCreation => AppColors.of(context).sequencerPageBackground,
+      SequencerBodyOverlayMenuType.recording => AppColors.of(context).sequencerPageBackground.withOpacity(0.7),
       // Sample browser should be fully opaque to prevent grid bleed-through
-      SequencerBodyOverlayMenuType.sampleBrowser => AppColors.sequencerPageBackground,
+      SequencerBodyOverlayMenuType.sampleBrowser => AppColors.of(context).sequencerPageBackground,
     };
 
     return Container(

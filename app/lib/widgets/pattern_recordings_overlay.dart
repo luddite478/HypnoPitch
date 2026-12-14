@@ -171,14 +171,14 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                 width: dialogWidth,
                 height: maxHeight,
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   borderRadius: BorderRadius.circular(1.0),
                   border:
-                      Border.all(color: AppColors.sequencerBorder, width: 0.5),
+                      Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
                 ),
                 child: Center(
                   child: CircularProgressIndicator(
-                    color: AppColors.sequencerAccent,
+                    color: AppColors.of(context).sequencerAccent,
                   ),
                 ),
               ),
@@ -197,10 +197,10 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
               width: dialogWidth,
               height: maxHeight,
               decoration: BoxDecoration(
-                color: AppColors.sequencerSurfaceRaised,
+                color: AppColors.of(context).sequencerSurfaceRaised,
                 borderRadius: BorderRadius.circular(1.0),
                 border:
-                    Border.all(color: AppColors.sequencerBorder, width: 0.5),
+                    Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
               ),
               child: Stack(
                 children: [
@@ -214,13 +214,13 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                         decoration: BoxDecoration(
                           border: Border(
                             bottom: BorderSide(
-                                color: AppColors.sequencerBorder, width: 0.5),
+                                color: AppColors.of(context).sequencerBorder, width: 0.5),
                           ),
                         ),
                         child: Row(
                           children: [
                             Icon(Icons.graphic_eq,
-                                color: AppColors.sequencerAccent, size: 20),
+                                color: AppColors.of(context).sequencerAccent, size: 20),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -228,7 +228,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                 style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.sequencerText,
+                                  color: AppColors.of(context).sequencerText,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
@@ -241,7 +241,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                   ? appState.takesCloseButtonTutorialKey
                                   : null,
                               icon: Icon(Icons.close,
-                                  color: AppColors.sequencerText),
+                                  color: AppColors.of(context).sequencerText),
                               onPressed: () {
                                 if (!appState.canInteractWithTutorialTarget(
                                     TutorialInteractionTarget
@@ -337,9 +337,9 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
           width: dialogWidth,
           padding: const EdgeInsets.all(40),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             borderRadius: BorderRadius.circular(1.0),
-            border: Border.all(color: AppColors.sequencerBorder, width: 0.5),
+            border: Border.all(color: AppColors.of(context).sequencerBorder, width: 0.5),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -347,14 +347,14 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
               Icon(
                 Icons.graphic_eq,
                 size: 64,
-                color: AppColors.sequencerLightText.withOpacity(0.3),
+                color: AppColors.of(context).sequencerLightText.withOpacity(0.3),
               ),
               const SizedBox(height: 16),
               Text(
                 message,
                 style: TextStyle(
                   fontSize: 16,
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                 ),
               ),
             ],
@@ -372,14 +372,14 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
           Icon(
             Icons.graphic_eq,
             size: 64,
-            color: AppColors.sequencerLightText.withOpacity(0.3),
+            color: AppColors.of(context).sequencerLightText.withOpacity(0.3),
           ),
           const SizedBox(height: 16),
           Text(
             message,
             style: TextStyle(
               fontSize: 16,
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
             ),
           ),
         ],
@@ -467,7 +467,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                     painter: _TakesTutorialPointersPainter(
                       start: cardCenter,
                       targets: arrowTargets,
-                      color: AppColors.tutorialArrowColor,
+                      color: AppColors.of(context).tutorialArrowColor,
                     ),
                   ),
                 ),
@@ -480,7 +480,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                         size: viewport,
                         painter: _TakesTutorialTargetPulsePainter(
                           targetRects: spotlightRects,
-                          color: AppColors.tutorialPulseColor,
+                          color: AppColors.of(context).tutorialPulseColor,
                           intensity: _tutorialPulse.value,
                         ),
                       );
@@ -495,10 +495,10 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                   padding:
                       const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppColors.tutorialTextOverlayColor,
+                    color: AppColors.of(context).tutorialTextOverlayColor,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                        color: AppColors.sequencerBorder, width: 0.8),
+                        color: AppColors.of(context).sequencerBorder, width: 0.8),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -512,7 +512,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: AppColors.sequencerText,
+                                color: AppColors.of(context).sequencerText,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
@@ -522,7 +522,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                           Text(
                             '${appState.tutorialStepDisplayIndex}/${AppState.tutorialTotalSteps}',
                             style: TextStyle(
-                              color: AppColors.sequencerText,
+                              color: AppColors.of(context).sequencerText,
                               fontWeight: FontWeight.w700,
                               fontSize: 12,
                             ),
@@ -536,7 +536,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                             ? appState.secondTakeStepInstruction
                             : appState.takesStepInstruction,
                         style: TextStyle(
-                          color: AppColors.sequencerText,
+                          color: AppColors.of(context).sequencerText,
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
                         ),
@@ -548,8 +548,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                           ElevatedButton(
                             onPressed: appState.goBackTutorialManually,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.sequencerSurfaceBase,
-                              foregroundColor: AppColors.sequencerText,
+                              backgroundColor: AppColors.of(context).sequencerSurfaceBase,
+                              foregroundColor: AppColors.of(context).sequencerText,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 7),
                               minimumSize: const Size(0, 0),
@@ -568,8 +568,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                           ElevatedButton(
                             onPressed: appState.stopTutorial,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.sequencerSurfaceBase,
-                              foregroundColor: AppColors.sequencerText,
+                              backgroundColor: AppColors.of(context).sequencerSurfaceBase,
+                              foregroundColor: AppColors.of(context).sequencerText,
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 7),
                               minimumSize: const Size(0, 0),
@@ -630,7 +630,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     }
     final added = await libraryState.addToLibrary(
       localPath: resolved,
-      format: 'mp3',
+      format: resolved.toLowerCase().endsWith('.wav') ? 'wav' : 'mp3',
       duration: checkpoint.audioDuration,
       sizeBytes: sizeBytes,
       customName: _suggestedTakeLibraryName(checkpoint.createdAt),
@@ -687,13 +687,13 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
       duration: const Duration(milliseconds: 300),
       decoration: BoxDecoration(
         color: isHighlighted
-            ? AppColors.sequencerAccent.withOpacity(0.15)
-            : AppColors.sequencerSurfaceBase,
+            ? AppColors.of(context).sequencerAccent.withOpacity(0.15)
+            : AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(cardRadius),
         border: Border.all(
           color: isHighlighted
-              ? AppColors.sequencerAccent
-              : AppColors.sequencerBorder,
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerBorder,
           width: isHighlighted ? 1.0 : 0.5,
         ),
       ),
@@ -755,14 +755,14 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                   height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: AppColors.sequencerAccent,
+                                    color: AppColors.of(context).sequencerAccent,
                                   ),
                                 )
                               : Icon(
                                   isPlaying ? Icons.pause : Icons.play_arrow,
                                   size: 22,
                                 ),
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                         );
@@ -786,7 +786,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                             style: TextStyle(
                               fontSize: isVerySmall ? 13 : 14,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.sequencerText,
+                              color: AppColors.of(context).sequencerText,
                             ),
                             overflow: TextOverflow.ellipsis,
                             maxLines: 1,
@@ -798,7 +798,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                 _formatDuration(checkpoint.audioDuration ?? 0),
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: AppColors.sequencerLightText,
+                                  color: AppColors.of(context).sequencerLightText,
                                 ),
                               ),
                               if (checkpoint.audioFilePath != null &&
@@ -816,7 +816,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                           children: [
                                             Icon(Icons.storage,
                                                 size: 12,
-                                                color: AppColors
+                                                color: AppColors.of(context)
                                                     .sequencerLightText),
                                             const SizedBox(width: 3),
                                             Flexible(
@@ -824,7 +824,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                                                 _formatFileSize(snapshot.data!),
                                                 style: TextStyle(
                                                   fontSize: 11,
-                                                  color: AppColors
+                                                  color: AppColors.of(context)
                                                       .sequencerLightText,
                                                 ),
                                                 overflow: TextOverflow.ellipsis,
@@ -850,13 +850,13 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                     height: 44,
                     child: PopupMenuButton<String>(
                       icon: Icon(Icons.more_vert,
-                          size: 18, color: AppColors.sequencerLightText),
+                          size: 18, color: AppColors.of(context).sequencerLightText),
                       padding: EdgeInsets.zero,
-                      color: AppColors.sequencerSurfaceRaised,
+                      color: AppColors.of(context).sequencerSurfaceRaised,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(1.0),
                         side: BorderSide(
-                            color: AppColors.sequencerBorder, width: 0.5),
+                            color: AppColors.of(context).sequencerBorder, width: 0.5),
                       ),
                       onSelected: (value) {
                         if (value == 'delete') {
@@ -870,13 +870,13 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.delete_outline,
-                                  size: 16, color: AppColors.sequencerAccent),
+                                  size: 16, color: AppColors.of(context).sequencerAccent),
                               const SizedBox(width: 10),
                               Text(
                                 'Delete',
                                 style: TextStyle(
                                   fontSize: 13,
-                                  color: AppColors.sequencerAccent,
+                                  color: AppColors.of(context).sequencerAccent,
                                 ),
                               ),
                             ],
@@ -916,14 +916,14 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                           fit: StackFit.expand,
                           children: [
                             ColoredBox(
-                              color: AppColors.sequencerSurfaceRaised
+                              color: AppColors.of(context).sequencerSurfaceRaised
                                   .withOpacity(0.45),
                             ),
                             FractionallySizedBox(
                               alignment: Alignment.centerLeft,
                               widthFactor: progress.clamp(0.0, 1.0),
-                              child: const ColoredBox(
-                                color: AppColors.sequencerAccent,
+                              child: ColoredBox(
+                                color: AppColors.of(context).sequencerAccent,
                               ),
                             ),
                           ],
@@ -959,15 +959,15 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          foregroundColor: AppColors.sequencerText,
+                          foregroundColor: AppColors.of(context).sequencerText,
                           disabledForegroundColor:
-                              AppColors.sequencerLightText,
+                              AppColors.of(context).sequencerLightText,
                           side: BorderSide(
                             color: checkpoint.audioFilePath == null ||
                                     alreadyInLibrary
-                                ? AppColors.sequencerBorder
+                                ? AppColors.of(context).sequencerBorder
                                     .withValues(alpha: 0.45)
-                                : AppColors.sequencerBorder,
+                                : AppColors.of(context).sequencerBorder,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
@@ -986,8 +986,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                             letterSpacing: 0.45,
                             color: alreadyInLibrary ||
                                     checkpoint.audioFilePath == null
-                                ? AppColors.sequencerLightText
-                                : AppColors.sequencerText,
+                                ? AppColors.of(context).sequencerLightText
+                                : AppColors.of(context).sequencerText,
                           ),
                         ),
                       ),
@@ -1007,27 +1007,26 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                           shadowColor: Colors.transparent,
                           minimumSize: const Size(0, 40),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          backgroundColor: AppColors.sequencerPrimaryButton,
+                          backgroundColor: AppColors.of(context).sequencerPrimaryButton,
                           disabledBackgroundColor:
-                              AppColors.sequencerSurfaceRaised,
-                          foregroundColor: AppColors.sequencerText,
+                              AppColors.of(context).sequencerSurfaceRaised,
+                          foregroundColor: AppColors.of(context).filledActionText,
                           disabledForegroundColor:
-                              AppColors.sequencerLightText,
+                              AppColors.of(context).sequencerLightText,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
-                        child: Text(
-                          'SHARE',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.55,
-                            color: checkpoint.audioFilePath == null
-                                ? AppColors.sequencerLightText
-                                : AppColors.sequencerText,
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'SHARE',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.55,
+                            ),
                           ),
                         ),
                       ),
@@ -1048,7 +1047,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: AppColors.sequencerAccent,
+        backgroundColor: AppColors.of(context).sequencerAccent,
       ),
     );
   }
@@ -1059,7 +1058,8 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
   ) async {
     if (!shareContext.mounted) return;
     await Share.shareXFiles(
-      [XFile(resolvedPath, mimeType: 'audio/mpeg')],
+      [XFile(resolvedPath, mimeType: resolvedPath.toLowerCase().endsWith('.wav')
+          ? 'audio/wav' : 'audio/mpeg')],
       text: 'Check out my take!',
       sharePositionOrigin: getSharePositionOrigin(shareContext),
     );
@@ -1201,7 +1201,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SequencerBottomSheet.sectionLabel('Share as'),
+                  SequencerBottomSheet.sectionLabel(context, 'Share as'),
                   ListTile(
                     leading: const Icon(Icons.graphic_eq_outlined),
                     title: const Text('Audio'),
@@ -1211,10 +1211,10 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
                       await _shareResolvedAudio(resolved, shareContext);
                     },
                   ),
-                  const Divider(
+                  Divider(
                     height: 1,
                     thickness: 0.5,
-                    color: AppColors.sequencerBorder,
+                    color: AppColors.of(context).sequencerBorder,
                   ),
                   ListTile(
                     leading: const Icon(Icons.movie_creation_outlined),
@@ -1275,32 +1275,32 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.sequencerSurfaceRaised,
+        backgroundColor: AppColors.of(context).sequencerSurfaceRaised,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(1.0),
-          side: BorderSide(color: AppColors.sequencerBorder, width: 0.5),
+          side: BorderSide(color: AppColors.of(context).sequencerBorder, width: 0.5),
         ),
         title: Text(
           'Delete Take',
-          style: TextStyle(color: AppColors.sequencerText),
+          style: TextStyle(color: AppColors.of(context).sequencerText),
         ),
         content: Text(
           'Are you sure you want to delete this take?',
-          style: TextStyle(color: AppColors.sequencerLightText),
+          style: TextStyle(color: AppColors.of(context).sequencerLightText),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(
               'Cancel',
-              style: TextStyle(color: AppColors.sequencerLightText),
+              style: TextStyle(color: AppColors.of(context).sequencerLightText),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(
               'Delete',
-              style: TextStyle(color: AppColors.sequencerAccent),
+              style: TextStyle(color: AppColors.of(context).sequencerAccent),
             ),
           ),
         ],
@@ -1316,7 +1316,7 @@ class _PatternRecordingsOverlayState extends State<PatternRecordingsOverlay>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Take deleted'),
-            backgroundColor: AppColors.sequencerAccent,
+            backgroundColor: AppColors.of(context).sequencerAccent,
             duration: const Duration(seconds: 2),
           ),
         );

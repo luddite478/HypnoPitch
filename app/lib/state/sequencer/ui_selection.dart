@@ -9,6 +9,7 @@ class UiSelectionState extends ChangeNotifier {
   int? _selectedSampleSlot;
   int? _selectedSection;
   int? _selectedSectionGap;
+  bool _placingSectionCopy = false;
 
   // Notifiers for reactive UI (optional usage)
   final ValueNotifier<UiSelectionKind> kindNotifier = ValueNotifier<UiSelectionKind>(UiSelectionKind.none);
@@ -25,9 +26,17 @@ class UiSelectionState extends ChangeNotifier {
   int? get selectedSampleSlot => _selectedSampleSlot;
   int? get selectedSection => _selectedSection;
   int? get selectedSectionGap => _selectedSectionGap;
+  bool get placingSectionCopy => isSection && _placingSectionCopy;
+
+  void setSectionCopyPlacement(bool enabled) {
+    if (_placingSectionCopy == enabled || !isSection) return;
+    _placingSectionCopy = enabled;
+    notifyListeners();
+  }
 
   /// Mark sample bank selection as active and clear other selections
   void selectSampleBank(int slot) {
+    _placingSectionCopy = false;
     _kind = UiSelectionKind.sampleBank;
     _selectedSampleSlot = slot;
     _selectedSection = null; // Clear section selection
@@ -42,6 +51,7 @@ class UiSelectionState extends ChangeNotifier {
 
   /// Mark cells selection as active (clears all other selections)
   void selectCells() {
+    _placingSectionCopy = false;
     _kind = UiSelectionKind.cells;
     _selectedSampleSlot = null; // Clear sample bank selection
     _selectedSection = null; // Clear section selection
@@ -56,6 +66,7 @@ class UiSelectionState extends ChangeNotifier {
 
   /// Mark section selection as active (clears all other selections)
   void selectSection(int sectionIndex) {
+    _placingSectionCopy = false;
     _kind = UiSelectionKind.section;
     _selectedSection = sectionIndex;
     _selectedSectionGap = null; // Clear gap selection
@@ -70,6 +81,7 @@ class UiSelectionState extends ChangeNotifier {
 
   /// Mark section gap selection as active (clears all other selections)
   void selectSectionGap(int gapIndex) {
+    _placingSectionCopy = false;
     _kind = UiSelectionKind.sectionGap;
     _selectedSectionGap = gapIndex;
     _selectedSection = null; // Clear section selection
@@ -84,6 +96,7 @@ class UiSelectionState extends ChangeNotifier {
 
   /// Clear any selection
   void clear() {
+    _placingSectionCopy = false;
     _kind = UiSelectionKind.none;
     _selectedSampleSlot = null;
     _selectedSection = null;

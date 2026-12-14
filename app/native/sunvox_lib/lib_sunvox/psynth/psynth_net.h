@@ -67,6 +67,17 @@ void psynth_render_setup( int buf_size, stime_ticks_t out_time, void* in_buf, so
 void psynth_render_all( psynth_net* pnet );
 
 //Event handling:
+inline int psynth_encode_ctl_value( const psynth_ctl* ctl, int val, int scaled )
+{
+    if( scaled == 1 && ctl->type == 0 )
+        val = ctl->min + val * ( ctl->max - ctl->min ) / 0x8000;
+    else if( scaled == 2 ) val -= ctl->show_offset;
+    if( val < ctl->min ) val = ctl->min;
+    if( val > ctl->max ) val = ctl->max;
+    if( ctl->type == 0 && ctl->max != ctl->min )
+        val = ( val - ctl->min ) * 0x8000 / ( ctl->max - ctl->min );
+    return val;
+}
 PS_RETTYPE psynth_handle_event( uint mod_num, psynth_event* evt, psynth_net* pnet ); //Manual event handling (without psynth_render()); for psynth_sunvox_apply_module(), etc.
 PS_RETTYPE psynth_handle_ctl_event( uint mod_num, int ctl_num, int ctl_val, psynth_net* pnet );
 PS_RETTYPE psynth_do_command( uint mod_num, psynth_command cmd, psynth_net* pnet ); //Do simple command (without event parameters)

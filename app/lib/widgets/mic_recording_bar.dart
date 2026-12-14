@@ -27,7 +27,7 @@ class MicRecordingBar extends StatelessWidget {
     context.watch<EditState>();
     final playback = context.watch<PlaybackState>();
     return Material(
-      color: AppColors.sequencerSurfaceRaised,
+      color: AppColors.of(context).sequencerSurfaceRaised,
       elevation: 4,
       borderRadius: BorderRadius.circular(6),
       child: Padding(
@@ -70,8 +70,8 @@ class MicRecordingBar extends StatelessWidget {
                                   'MIC TEST → select cell → Play records → Stop saves'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: AppColors.sequencerText, fontSize: 10)),
+                      style: TextStyle(
+                          color: AppColors.of(context).sequencerText, fontSize: 10)),
                   if (mic.enabled)
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
@@ -92,7 +92,7 @@ class MicRecordingBar extends StatelessWidget {
                   style: TextButton.styleFrom(
                       foregroundColor: mic.recording || mic.armed
                           ? Colors.redAccent
-                          : AppColors.sequencerText),
+                          : AppColors.of(context).sequencerText),
                   onPressed: mic.enabled && !mic.busy ? mic.toggleArmed : null,
                   child: Text(
                       mic.calibrating
@@ -147,8 +147,8 @@ class MicRecordingBar extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   child: Text('${_modelLabels[mic.model] ?? 'ENHANCED'} ▾',
-                      style: const TextStyle(
-                          fontSize: 10, color: AppColors.sequencerLightText)),
+                      style: TextStyle(
+                          fontSize: 10, color: AppColors.of(context).sequencerLightText)),
                 ),
               ),
               PopupMenuButton<int>(
@@ -170,8 +170,8 @@ class MicRecordingBar extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       color: !mic.busy && !playback.isPlaying
-                          ? AppColors.sequencerLightText
-                          : AppColors.sequencerText.withValues(alpha: 0.5),
+                          ? AppColors.of(context).sequencerLightText
+                          : AppColors.of(context).sequencerText.withValues(alpha: 0.5),
                     ),
                   ),
                 ),

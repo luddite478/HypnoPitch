@@ -144,6 +144,7 @@ name does not establish that a widget is legacy or safe to replace wholesale.
 4. **Task-specific detail:**
    - [Microphone current implementation/handoff](features/microphone_recording_status.md).
    - [Section navigation stability review and tests](features/section_navigation_stability.md).
+   - [Code Simplification Plan](code_simplification_plan.md) for the proposed playback architecture.
    - [Offline auto-save](OFFLINE_AUTO_SAVE.md); confirm exact load/save behavior
      against `SequencerScreenV2` and the cache services.
    - [Data layout overview](features/sunvox_integration/data_architecture_overview.md)

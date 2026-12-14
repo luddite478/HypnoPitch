@@ -158,6 +158,51 @@ static void stopped_and_end_seeks(const char* first, const char* second) {
     puts("Song end request resumes its target; 1000 stopped selections stay stopped and silent");
 }
 
+static void stopped_cell_preview(const char* first, const char* second) {
+    Song song(first, second, false, true, false, true);
+    assert(sv_lock_slot(0) == 0);
+    g_master_final_amp = sv_new_module(0, "Amplifier", "MasterFinalOut", 0, 0, 0);
+    assert(g_master_final_amp > 0 && sv_connect_module(0, g_master_final_amp, 0) == 0);
+    for (int sampler : song.modules) {
+        assert(sv_disconnect_module(0, sampler, 0) == 0);
+        assert(sv_connect_module(0, sampler, g_master_final_amp) == 0);
+    }
+    assert(sv_unlock_slot(0) == 0);
+    assert(song.render(4800, 257) > 1);
+
+    playback_stop();
+    assert(sunvox_preview_cell(0, 0, 1.f, 1.f, .5f) == 0);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (playback_stop_fade_is_active()) {
+        assert(std::chrono::steady_clock::now() < deadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    poll_playback_once(); // Stop is still queued until the renderer runs.
+    assert(song.render(4800, 257) < 1e-8);
+    poll_playback_once();
+    assert(song.render(4800, 257) > 1);
+    assert(!g_sequencer_playing && g_current_step == -1 && sv_end_of_song(0) == 1);
+
+    sunvox_preview_stop();
+    assert(song.render(4800, 257) < 1e-8);
+    assert(sunvox_preview_cell(0, 0, 1.f, .5f, .5f) == 0);
+    assert(song.render(4800, 257) > .1 && sv_end_of_song(0) == 1);
+    sunvox_preview_stop();
+
+    table_set_section_fades(1, 0, 400, 0);
+    g_audio_device_initialized = 1;
+    assert(playback_start(120, 0) == 0);
+    song.render(200000, 257);
+    assert(sv_end_of_song(0) == 1);
+    for (int i = 0; i < 3; ++i) poll_playback_once();
+    assert(!g_sequencer_playing);
+    assert(sunvox_preview_cell(8, 0, 1.f, 1.f, .5f) == 0);
+    assert(song.render(4800, 257) > 1 && sv_end_of_song(0) == 1);
+    sunvox_preview_stop();
+    g_audio_device_initialized = 0;
+    puts("Cell audition works during the Stop fade, after Stop, and after a faded Song ending");
+}
+
 static void fade_cancellation(const char* first, const char* second) {
     Song song(first, second, false);
     song.render(480, 480);
@@ -272,8 +317,7 @@ static void mixer_burst(const char* first, const char* second) {
     puts("Mixer: 2000 requests retain the latest section controls without a queued backlog");
 }
 
-static void real_mixer_graph(const char* first, const char* second) {
-    Song song(first, second, false, true, false, true, {8, 8}, true, true);
+static void connect_mixer_graph() {
     assert(sv_lock_slot(0) == 0);
     for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer)
         for (int slot = 0; slot < 2; ++slot)
@@ -282,6 +326,11 @@ static void real_mixer_graph(const char* first, const char* second) {
     assert(connect_layer_reverb_graph() == 0);
     assert(connect_delay_graph() == 0);
     assert(sv_unlock_slot(0) == 0);
+}
+
+static void real_mixer_graph(const char* first, const char* second) {
+    Song song(first, second, false, true, false, true, {8, 8}, true, true);
+    connect_mixer_graph();
     table_set_section_layer_volume(0, 0, 128, 0);
     table_set_section_layer_volume(1, 0, 64, 0);
     for (int request = 0; request < 1000; ++request) {
@@ -292,7 +341,89 @@ static void real_mixer_graph(const char* first, const char* second) {
     }
     assert(song.render(4800, 257) > .1);
     assert(sunvox_wrapper_cell_source_frame(8, 0) >= 4500);
+    assert(sv_get_module_ctl_value(0, g_master_return_amp, 0, 0) == 85);
+    playback_set_master_reverb(.5f);
+    assert(sv_get_module_ctl_value(0, g_layer_send_amp[0], 0, 0) == 95);
+    playback_set_section_layer_reverb(1, 0, .5f, .5f, .5f);
+    assert(sv_get_module_ctl_value(0, g_layer_send_amp[0], 0, 0) == 95);
+    playback_set_master_reverb(1.f);
+    assert(sv_get_module_ctl_value(0, g_layer_send_amp[0], 0, 0) == 255);
+    playback_set_master_reverb(0.f);
+    assert(sv_get_module_ctl_value(0, g_layer_send_amp[0], 0, 0) == 0);
+
+    PlaybackLimiter limiter;
+    float quiet[] = { .2f, -.4f };
+    limiter.process(quiet, 1);
+    assert(quiet[0] == .2f && quiet[1] == -.4f);
+    float transient[] = { -2.f, 1.f, .2f, -.4f };
+    limiter.process(transient, 1);
+    assert(fabsf(transient[0] + PlaybackLimiter::ceiling) < 1e-6f);
+    assert(transient[0] == -2.f * transient[1]);
+    limiter.process(transient + 2, 1);
+    assert(transient[2] < .1f && transient[3] == -2.f * transient[2]);
+    std::vector<float> release(48000 * 2, .2f);
+    limiter.process(release.data(), 48000);
+    assert(release.front() < .1f && release.back() == .2f);
     puts("Production mixer graph: layer/master drive, EQ, volume, reverb and delay retain the target controls");
+}
+
+static void set_destination_mixer() {
+    table_set_section_layer_delay(1, 0, 1, 25, 0, 0);
+    table_set_section_layer_reverb(1, 0, 0, 128, 128, 0);
+    table_set_section_layer_volume(1, 0, 66, 0);
+    table_set_section_layer_eq(1, 0, -2, -7, -12, 0);
+    table_set_section_layer_delay(1, 3, 2, 45, 30, 0);
+    table_set_section_layer_reverb(1, 3, 90, 128, 128, 0);
+    table_set_section_layer_volume(1, 3, 5, 0);
+    table_set_section_layer_drive(1, 3, 0, .61f, 0);
+}
+
+static std::vector<float> render_song_mixer(const char* first, const char* second,
+        int block, bool split_at_boundary) {
+    Song song(first, second, false, true, false, true, {8, 8}, true, true);
+    connect_mixer_graph();
+    table_set_cell_ex(8, 12, 1, 1, 1, .5f, 0, 0);
+    table_set_section_layer_reverb(0, 0, 220, 128, 128, 0);
+    table_set_section_layer_delay(0, 0, 1, 25, 60, 0);
+    sunvox_wrapper_apply_section_mixer(0);
+
+    const int boundary = 96000; // Two 8-step passes at 120 BPM.
+    const int after = 22000;
+    if (split_at_boundary) {
+        // Keep both sections equal until the exact frame even if the
+        // automatic hook runs early. Then apply the new mix by hand.
+        table_set_section_layer_reverb(1, 0, 220, 128, 128, 0);
+        table_set_section_layer_delay(1, 0, 1, 25, 60, 0);
+        auto expected = capture(song, boundary, block);
+        set_destination_mixer();
+        sunvox_wrapper_apply_section_mixer(1);
+        const auto rest = capture(song, after, block);
+        expected.insert(expected.end(), rest.begin(), rest.end());
+        return expected;
+    }
+    set_destination_mixer();
+    auto audio = capture(song, boundary + after, block);
+    assert(g_playback_state.current_section == 0); // No control poll yet.
+    assert(sv_get_module_ctl_value(0, g_layer_post_eq_amp[3], SV_AMP_CTL_VOL, 0) == 10);
+    playback_set_section_layer_volume(0, 3, .8f);
+    assert(sv_get_module_ctl_value(0, g_layer_post_eq_amp[3], SV_AMP_CTL_VOL, 0) == 10);
+    playback_set_section_layer_volume(1, 3, .5f);
+    assert(sv_get_module_ctl_value(0, g_layer_post_eq_amp[3], SV_AMP_CTL_VOL, 0) == 128);
+    return audio;
+}
+
+static void automatic_mixer_boundary(const char* first, const char* second) {
+    for (int block : {64, 257, 480, 1024, 2048}) {
+        const auto expected = render_song_mixer(first, second, block, true);
+        const auto actual = render_song_mixer(first, second, block, false);
+        float error = 0.f;
+        // Include the audio on both sides of the boundary and the wet return.
+        for (size_t i = 0; i < actual.size(); ++i)
+            error = std::max(error, std::abs(actual[i] - expected[i]));
+        printf("Song mixer, %d-frame blocks, maximum waveform error %.8f\n", block, error);
+        fflush(stdout);
+        assert(error < 1e-5f);
+    }
 }
 
 static void controller_conversion(const char* first, const char* second) {
@@ -355,6 +486,77 @@ static void poller_after_seek(const char* first, const char* second) {
     assert(g_playback_state.current_section == 1);
 }
 
+// Use the production table, row hook and Sampler. Both columns share the same
+// module; pan isolates them so the other column can be compared sample for sample.
+static std::vector<float> render_cell_command(const char* first, const char* second,
+                                              int command, int block, bool boundary, int bpm) {
+    const int section = boundary ? 15 : 0;
+    Song song(first, second, false, false, false, true,
+        boundary ? std::vector<int>(17, 2) : std::vector<int>{8, 8});
+    table_clear_all_cells();
+    const int start = song.starts[section];
+    const int command_row = start + 2;
+    playback_set_bpm(bpm);
+    song.render(2048, 257); // Accept the queued tempo before the measured seek.
+    table_set_cell(start, 0, 0, .7f, 1, 0, 0);
+    table_set_cell(start, 1, 0, .7f, 1, 1, 0);
+    table_set_cell(command_row, 0, command, -1, -1, -1, 0);
+    if (!boundary) table_set_cell(start + 4, 0, 0, .7f, 1, 0, 0);
+    playback_set_section_loops_num(section, 1);
+    if (boundary) playback_set_section_loops_num(section + 1, 2);
+    switch_to_section(section);
+    return capture(song, (5 * 48000 * 60) / (4 * bpm), block);
+}
+
+static void cell_commands(const char* first, const char* second) {
+    for (int bpm : {96, 120, 150})
+    for (bool boundary : {false, true})
+    for (int block : {64, 257, 8192}) {
+        const auto baseline = render_cell_command(first, second, CELL_EMPTY, block, boundary, bpm);
+        const auto off = render_cell_command(first, second, CELL_NOTE_OFF, block, boundary, bpm);
+        const auto fade = render_cell_command(first, second, CELL_FADE, block, boundary, bpm);
+        const int step = 48000 * 60 / (4 * bpm);
+        for (int frame = 0; frame < (int)baseline.size() / 2; ++frame) {
+            assert(fabsf(off[2 * frame + 1] - baseline[2 * frame + 1]) < 1e-6f);
+            assert(fabsf(fade[2 * frame + 1] - baseline[2 * frame + 1]) < 1e-6f);
+            if (frame < 2 * step - 2) {
+                assert(fabsf(off[2 * frame] - baseline[2 * frame]) < 1e-6f);
+                assert(fabsf(fade[2 * frame] - baseline[2 * frame]) < 1e-6f);
+            }
+            if (frame >= 2 * step + 49 && frame < 4 * step - 2)
+                assert(fabsf(off[2 * frame]) < 1e-6f);
+            if (frame >= 3 * step + 2 && frame < 4 * step - 2)
+                assert(fabsf(fade[2 * frame]) < 1e-6f);
+            if (frame >= 2 * step + 2 && frame < 3 * step - 2) {
+                const float expected = 1.f - (frame - 2 * step + 1) / (float)step;
+                assert(fabsf(fade[2 * frame] - baseline[2 * frame] * expected) < 0.0004f);
+            }
+        }
+        if (!boundary) {
+            double retrigger = 0;
+            for (int frame = 4 * step + 240; frame < 5 * step; ++frame)
+                retrigger += fabsf(fade[2 * frame]);
+            assert(retrigger > 1);
+        }
+    }
+    puts("Cell commands: timing, one-step fade, shared sampler isolation, retrigger and supertrack handoff");
+}
+
+static void first_row_on_start(const char* first, const char* second) {
+    for (int block : {257, 1024}) {
+        Song song(first, second, false, true, false, true);
+        assert(sv_lock_slot(0) == 0);
+        assert(sv_stop_async(0) == 0);
+        assert(sv_unlock_slot(0) == 0);
+        song.render(512, 512);
+        assert(sv_end_of_song(0) == 1);
+        assert(sunvox_wrapper_seek_section(0, 1) == 0);
+        song.render(block, block);
+        assert(sunvox_wrapper_cell_source_frame(0, 0) == block);
+    }
+    puts("Pending start renders the first row at frame zero at both block sizes");
+}
+
 int main(int argc, char** argv) {
     char directory[] = "/tmp/hp-section-stress.XXXXXX";
     assert(mkdtemp(directory));
@@ -363,7 +565,10 @@ int main(int argc, char** argv) {
     wav(first.c_str(), 192000, 440); wav(second.c_str(), 192000, 660);
     const std::string which = argc > 1 ? argv[1] : "all";
     if (which == "all" || which == "state") poller_after_seek(first.c_str(), second.c_str());
-    if (which == "all" || which == "startup") startup_burst(first.c_str(), second.c_str());
+    if (which == "all" || which == "startup") {
+        first_row_on_start(first.c_str(), second.c_str());
+        startup_burst(first.c_str(), second.c_str());
+    }
     if (which == "all" || which == "song")
         for (uint32_t seed : {1u, 0x12345678u}) random_bursts(first.c_str(), second.c_str(), true, seed);
     if (which == "all" || which == "loop")
@@ -377,10 +582,15 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "tails")
         for (bool reverb : {false, true}) effect_tail(first.c_str(), second.c_str(), reverb);
     if (which == "all" || which == "mixer") mixer_burst(first.c_str(), second.c_str());
+    if (which == "all" || which == "song-mixer") automatic_mixer_boundary(first.c_str(), second.c_str());
     if (which == "all" || which == "graph") real_mixer_graph(first.c_str(), second.c_str());
     if (which == "all" || which == "controls") controller_conversion(first.c_str(), second.c_str());
+    if (which == "all" || which == "cell-commands") cell_commands(first.c_str(), second.c_str());
     if (which == "all" || which == "released") released_tails(first.c_str(), second.c_str());
-    if (which == "all" || which == "stopped") stopped_and_end_seeks(first.c_str(), second.c_str());
+    if (which == "all" || which == "stopped") {
+        stopped_and_end_seeks(first.c_str(), second.c_str());
+        stopped_cell_preview(first.c_str(), second.c_str());
+    }
     if (which == "all" || which == "fade") fade_cancellation(first.c_str(), second.c_str());
     if (which == "all" || which == "restart") stop_start_bursts(first.c_str(), second.c_str());
     unlink(first.c_str()); unlink(second.c_str()); rmdir(directory);

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../utils/app_colors.dart';import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../../utils/app_colors.dart';
 // Import colors from existing widget
 
@@ -101,6 +102,7 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
   }
   
   void _onItemTap(int index) {
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedIndex = index;
     });
@@ -146,7 +148,7 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
           Text(
             widget.title!,
             style: TextStyle(
-              color: AppColors.sequencerText,
+              color: AppColors.of(context).sequencerText,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -156,10 +158,10 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
         Container(
           height: widget.height,
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfacePressed,
-            borderRadius: BorderRadius.circular(2),
+            color: AppColors.of(context).sequencerSurfacePressed,
+            borderRadius: AppColors.of(context).padRadius(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 0.5,
             ),
           ),
@@ -197,18 +199,18 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
                             height: widget.centerTileSize,
                             decoration: BoxDecoration(
                               color: isSelected 
-                                  ? AppColors.sequencerSurfaceRaised
-                                  : AppColors.sequencerSurfaceBase,
-                              borderRadius: BorderRadius.circular(2),
+                                  ? AppColors.of(context).sequencerSurfaceRaised
+                                  : AppColors.of(context).sequencerSurfaceBase,
+                              borderRadius: AppColors.of(context).padRadius(2),
                               border: Border.all(
                                 color: isSelected 
-                                    ? AppColors.sequencerAccent
-                                    : AppColors.sequencerBorder,
+                                    ? AppColors.of(context).sequencerAccent
+                                    : AppColors.of(context).sequencerBorder,
                                 width: isSelected ? 1.0 : 0.5,
                               ),
                               boxShadow: isSelected ? [
                                 BoxShadow(
-                                  color: AppColors.sequencerShadow,
+                                  color: AppColors.of(context).sequencerShadow,
                                   blurRadius: 2,
                                   offset: const Offset(0, 1),
                                 ),
@@ -219,8 +221,8 @@ class _RevolverSelectorWidgetState extends State<RevolverSelectorWidget> {
                                 item.displayText,
                                 style: TextStyle(
                                   color: isSelected 
-                                      ? AppColors.sequencerAccent
-                                      : AppColors.sequencerLightText,
+                                      ? AppColors.of(context).sequencerAccent
+                                      : AppColors.of(context).sequencerLightText,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -279,4 +281,4 @@ List<RevolverItem> createKeyItems({int centerKey = 0, int range = 12}) {
   }
   
   return items;
-} 
+}

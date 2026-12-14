@@ -188,7 +188,7 @@ class _SectionRectangle extends StatelessWidget {
           color: const Color.fromARGB(255, 102, 102, 102),
           borderRadius: BorderRadius.circular(2),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -209,7 +209,7 @@ class _SectionRectangle extends StatelessWidget {
                         border: Border(
                           right: layerIndex < layersCount - 1
                               ? BorderSide(
-                                  color: AppColors.sequencerBorder,
+                                  color: AppColors.of(context).sequencerBorder,
                                   width: 0.5,
                                 )
                               : BorderSide.none,

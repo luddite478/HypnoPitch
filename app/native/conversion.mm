@@ -1,4 +1,7 @@
 #include "conversion.h"
+#include "playback.h"
+#include <algorithm>
+#include <memory>
 
 // Platform-specific includes and definitions
 #ifdef __APPLE__
@@ -78,7 +81,7 @@ static int validate_wav_header(const wav_header_t* header, int* out_bytes_per_fr
         prnt_err("🔴 [CONVERSION] Unsupported channel count: %u", header->num_channels);
         return -1;
     }
-    *out_bytes_per_frame = (header->bits_per_sample / 8) * header->num_channels;
+    if (out_bytes_per_frame) *out_bytes_per_frame = (header->bits_per_sample / 8) * header->num_channels;
     return 0;
 }
 
@@ -184,7 +187,8 @@ int conversion_init(void) {
     return 0;
 }
 
-int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, int bitrate_kbps) {
+static int encode_mp3(const char* wav_path, const char* mp3_path, int bitrate_kbps,
+    const uint32_t* render_generation) {
     if (!g_conversion_initialized) {
         prnt_err("🔴 [CONVERSION] Not initialized. Call conversion_init() first");
         return -1;
@@ -243,7 +247,7 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
     }
 
     double measured_lufs = -HUGE_VAL;
-    int meter_rc = meter_wav_pcm_ebur128(wav_file,
+    int meter_rc = render_generation ? 0 : meter_wav_pcm_ebur128(wav_file,
                                          wav_header_byte_len,
                                          &header,
                                          bytes_per_frame,
@@ -279,7 +283,7 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
         fclose(wav_file);
         return -1;
     }
-    while (true) {
+    while (!render_generation) {
         size_t bytes_read = fread(wav_buffer, 1, (size_t)wav_buffer_size, wav_file);
         int rf = (int)(bytes_read / (size_t)bytes_per_frame);
         if (rf <= 0) break;
@@ -360,7 +364,9 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
     int read_frames = 0;
     int write_bytes = 0;
 
+    bool write_failed = false;
     do {
+        if (render_generation && playback_render_cancelled(*render_generation)) break;
         size_t bytes_read = fread(wav_buffer, 1, (size_t)wav_buffer_size, wav_file);
         read_frames = (int)(bytes_read / (size_t)bytes_per_frame);
 
@@ -377,6 +383,8 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
                         sample = -1.0f;
                     pcm_buffer[i] = (short int)(sample * 32767.0f);
                 }
+            } else if (render_generation && header.audio_format == 1 && header.bits_per_sample == 16) {
+                memcpy(pcm_buffer, wav_buffer, (size_t)read_frames * bytes_per_frame);
             } else if (header.audio_format == 1 && header.bits_per_sample == 16) {
                 const int16_t* samps = (const int16_t*)wav_buffer;
                 for (int i = 0; i < read_frames * header.num_channels; i++) {
@@ -412,6 +420,7 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
         if (write_bytes > 0) {
             size_t written = fwrite(mp3_buffer, 1, (size_t)write_bytes, mp3_file);
             if (written != (size_t)write_bytes) {
+                write_failed = true;
                 prnt_err("🔴 [CONVERSION] Failed to write MP3 data");
                 break;
             }
@@ -425,7 +434,9 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
     free(mp3_buffer);
     lame_close(lame);
     fclose(wav_file);
-    fclose(mp3_file);
+    const bool close_failed = fclose(mp3_file) != 0;
+    if (render_generation && (playback_render_cancelled(*render_generation) ||
+        read_frames != 0 || write_bytes < 0 || write_failed || close_failed)) return -1;
 
     double duration_seconds = (double)total_samples_processed / (double)header.sample_rate;
     prnt("✅ [CONVERSION] Conversion completed successfully");
@@ -433,6 +444,104 @@ int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, in
          total_samples_processed, duration_seconds, header.sample_rate);
 
     return 0;
+}
+
+int conversion_convert_wav_to_mp3(const char* wav_path, const char* mp3_path, int bitrate_kbps) {
+    return encode_mp3(wav_path, mp3_path, bitrate_kbps, nullptr);
+}
+
+namespace {
+struct RenderFades {
+    int64_t in;
+    int64_t out;
+    int64_t frames;
+
+    double gain(int64_t frame) const {
+        const int64_t from_end = frames - 1 - frame;
+        const auto ramp = [](int64_t elapsed, int64_t length) {
+            if (elapsed >= length) return 1.0;
+            if (length == 1) return 0.0;
+            return .5 - .5 * cos(3.14159265358979323846 * elapsed / (length - 1));
+        };
+        return ramp(frame, in) * ramp(from_end, out);
+    }
+};
+}  // namespace
+
+int conversion_finish_render(const char* scratch, const char* pcm_path,
+    const char* mp3_path, int64_t frames, int fade_in_ms, int fade_out_ms,
+    uint32_t generation) {
+    if (frames <= 0 || fade_in_ms < 0 || fade_out_ms < 0 ||
+        fade_in_ms > 10000 || fade_out_ms > 10000) return -1;
+    using File = std::unique_ptr<FILE, decltype(&fclose)>;
+    File input(fopen(scratch, "rb"), fclose);
+    wav_header_t header{};
+    if (!input || fread(&header, sizeof(header), 1, input.get()) != 1 ||
+        validate_wav_header(&header, nullptr) != 0) return -1;
+    if (header.audio_format != 3 || header.bits_per_sample != 32 ||
+        header.num_channels != 2 || header.sample_rate != 48000 ||
+        memcmp(header.data, "data", 4) != 0 || frames > header.data_size / 8) return -1;
+
+    RenderFades fades{fade_in_ms * 48, fade_out_ms * 48, frames};
+    if (fades.in + fades.out > frames) {
+        fades.in = frames * fades.in / (fades.in + fades.out);
+        fades.out = frames - fades.in;
+    }
+    const auto destroy_meter = [](ebur128_state* meter) { ebur128_destroy(&meter); };
+    std::unique_ptr<ebur128_state, decltype(destroy_meter)> meter(
+        ebur128_init(2, 48000, EBUR128_MODE_I | EBUR128_MODE_TRUE_PEAK), destroy_meter);
+    if (!meter) return -1;
+    constexpr int block = 4096;
+    float pcm[block * 2];
+    const auto read_faded = [&](int64_t start, int count) {
+        if (fread(pcm, 2 * sizeof(float), count, input.get()) != (size_t)count) return false;
+        for (int frame = 0; frame < count; ++frame) {
+            const float gain = fades.gain(start + frame);
+            for (int channel = 0; channel < 2; ++channel) {
+                float& sample = pcm[frame * 2 + channel];
+                sample = isfinite(sample) ? sample * gain : 0.f;
+            }
+        }
+        return true;
+    };
+    for (int64_t start = 0; start < frames;) {
+        if (playback_render_cancelled(generation)) return -2;
+        const int count = std::min<int64_t>(block, frames - start);
+        if (!read_faded(start, count) ||
+            ebur128_add_frames_float(meter.get(), pcm, count) != EBUR128_SUCCESS) return -1;
+        start += count;
+    }
+    double lufs = -HUGE_VAL, left = 0, right = 0;
+    if (ebur128_loudness_global(meter.get(), &lufs) != EBUR128_SUCCESS ||
+        ebur128_true_peak(meter.get(), 0, &left) != EBUR128_SUCCESS ||
+        ebur128_true_peak(meter.get(), 1, &right) != EBUR128_SUCCESS) return -1;
+    double gain = isfinite(lufs) ? pow(10.0, (kAppRecordedAudioTargetIntegratedLufs - lufs) / 20.0) : 1.0;
+    const double peak = std::max(left, right);
+    if (peak > 0) gain = std::min(gain, pow(10.0, -1.0 / 20.0) / peak);
+
+    if (fseek(input.get(), sizeof(header), SEEK_SET) != 0) return -1;
+    File output(fopen(pcm_path, "wb"), fclose);
+    header.audio_format = 1;
+    header.bits_per_sample = 16;
+    header.block_align = 4;
+    header.byte_rate = 48000 * 4;
+    header.data_size = frames * 4;
+    header.chunk_size = header.data_size + 36;
+    if (!output || fwrite(&header, sizeof(header), 1, output.get()) != 1) return -1;
+    int16_t quantized[block * 2];
+    for (int64_t start = 0; start < frames;) {
+        if (playback_render_cancelled(generation)) return -2;
+        const int count = std::min<int64_t>(block, frames - start);
+        if (!read_faded(start, count)) return -1;
+        for (int i = 0; i < count * 2; ++i) {
+            quantized[i] = lround(fmax(-1.0, fmin(1.0, pcm[i] * gain)) * 32767.0);
+        }
+        if (fwrite(quantized, 2 * sizeof(int16_t), count, output.get()) != (size_t)count) return -1;
+        start += count;
+    }
+    if (fclose(output.release()) != 0) return -1;
+    if (mp3_path && (conversion_init() || encode_mp3(pcm_path, mp3_path, 320, &generation))) return -1;
+    return playback_render_cancelled(generation) ? -2 : 0;
 }
 
 int conversion_get_file_size(const char* file_path) {

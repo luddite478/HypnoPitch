@@ -16,7 +16,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.sequencerPageBackground,
+      backgroundColor: AppColors.of(context).sequencerPageBackground,
       appBar: AppHeaderWidget(
         mode: HeaderMode.sequencerSettings,
         title: 'Settings',
@@ -48,10 +48,10 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase,
+          color: AppColors.of(context).sequencerSurfaceBase,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -62,7 +62,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
               children: [
                 Icon(
                   Icons.volume_up,
-                  color: AppColors.sequencerAccent.withOpacity(0.5),
+                  color: AppColors.of(context).sequencerAccent.withOpacity(0.5),
                   size: 20,
                 ),
                 const SizedBox(width: 8),
@@ -71,7 +71,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.sequencerText.withOpacity(0.5),
+                    color: AppColors.of(context).sequencerText.withOpacity(0.5),
                   ),
                 ),
               ],
@@ -81,7 +81,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
               'Available when in sequencer screen',
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.sequencerText.withOpacity(0.5),
+                color: AppColors.of(context).sequencerText.withOpacity(0.5),
               ),
             ),
           ],
@@ -95,10 +95,10 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 1,
         ),
       ),
@@ -109,7 +109,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
             children: [
               Icon(
                 Icons.volume_up,
-                color: AppColors.sequencerAccent,
+                color: AppColors.of(context).sequencerAccent,
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -118,7 +118,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.sequencerText,
+                  color: AppColors.of(context).sequencerText,
                 ),
               ),
             ],
@@ -129,7 +129,7 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
               'No output devices available',
               style: TextStyle(
                 fontSize: 11,
-                color: AppColors.sequencerText.withOpacity(0.5),
+                color: AppColors.of(context).sequencerText.withOpacity(0.5),
               ),
             )
           else
@@ -150,13 +150,13 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: isActive 
-                          ? AppColors.sequencerAccent.withOpacity(0.2)
-                          : AppColors.sequencerSurfaceRaised,
+                          ? AppColors.of(context).sequencerAccent.withOpacity(0.2)
+                          : AppColors.of(context).sequencerSurfaceRaised,
                       borderRadius: BorderRadius.circular(4),
                       border: Border.all(
                         color: isActive 
-                            ? AppColors.sequencerAccent 
-                            : AppColors.sequencerBorder,
+                            ? AppColors.of(context).sequencerAccent
+                            : AppColors.of(context).sequencerBorder,
                         width: isActive ? 2 : 1,
                       ),
                     ),
@@ -165,8 +165,8 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
                         Icon(
                           device.isBluetooth ? Icons.bluetooth : Icons.speaker,
                           color: isActive 
-                              ? AppColors.sequencerAccent 
-                              : AppColors.sequencerText.withOpacity(0.7),
+                              ? AppColors.of(context).sequencerAccent
+                              : AppColors.of(context).sequencerText.withOpacity(0.7),
                           size: 20,
                         ),
                         const SizedBox(width: 12),
@@ -177,15 +177,15 @@ class _SequencerSettingsScreenState extends State<SequencerSettingsScreen> {
                               fontSize: 13,
                               fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
                               color: isActive 
-                                  ? AppColors.sequencerAccent 
-                                  : AppColors.sequencerText,
+                                  ? AppColors.of(context).sequencerAccent
+                                  : AppColors.of(context).sequencerText,
                             ),
                           ),
                         ),
                         if (isActive)
                           Icon(
                             Icons.check_circle,
-                            color: AppColors.sequencerAccent,
+                            color: AppColors.of(context).sequencerAccent,
                             size: 20,
                           ),
                       ],

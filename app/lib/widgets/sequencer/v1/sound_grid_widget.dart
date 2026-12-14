@@ -1,3 +1,5 @@
+import '../../../config/feature_flags.dart';
+import '../../../utils/musical_notes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -153,6 +155,11 @@ class GridCellDragData {
 
 enum GestureMode { undetermined, scrolling, selecting }
 
+String _commandText(CellCommand command) {
+  if (!simpleSequencerUi) return command.symbol;
+  return command == CellCommand.noteOff ? 'OFF' : 'FADE';
+}
+
 /// Row/cell geometry shared by [_SampleGridWidgetState._buildGridRow] and
 /// [_SampleGridWidgetState._positionToCellIndex]. Uses the grid viewport width
 /// from [LayoutBuilder] constraints only — not screen [MediaQuery] — and rounds
@@ -166,6 +173,7 @@ class _SoundGridRowLayoutMetrics {
     required this.actualCellSpacing,
     required this.actualCellWidth,
     required this.cellBlock,
+    this.sidePadding = 0,
   });
 
   final double actualRowHeight;
@@ -175,11 +183,16 @@ class _SoundGridRowLayoutMetrics {
   final double actualCellSpacing;
   final double actualCellWidth;
   final double cellBlock;
+  final double sidePadding;
+
+  double get firstCellLeft => actualRowNumberColumnWidth +
+      (sidePadding > 0 ? sidePadding : actualCellSpacing / 2);
 
   /// [viewportWidth] must be [LayoutBuilder.constraints.maxWidth] for this grid.
   static _SoundGridRowLayoutMetrics fromViewportWidth(
     double viewportWidth,
     int gridCols, {
+    required AppAppearance appearance,
     required double cellWidthPercent,
     required double cellHeightPercent,
     required double cellSpacingPercent,
@@ -187,8 +200,8 @@ class _SoundGridRowLayoutMetrics {
     required double rowNumberColumnWidthPercent,
   }) {
     const baseRowHeight = 50.0;
-    final actualRowHeight = baseRowHeight * (cellHeightPercent / 100.0);
-    final actualRowSpacing = baseRowHeight * (rowSpacingPercent / 100.0);
+    final actualRowHeight = appearance.isScore ? appearance.scoreRowHeight : baseRowHeight * (cellHeightPercent / 100.0);
+    final actualRowSpacing = appearance.isScore ? appearance.scoreRowGap : baseRowHeight * (rowSpacingPercent / 100.0);
     final rowBlock = actualRowHeight + actualRowSpacing;
     if (rowBlock <= 0 || viewportWidth <= 0) {
       return _SoundGridRowLayoutMetrics(
@@ -199,6 +212,30 @@ class _SoundGridRowLayoutMetrics {
         actualCellSpacing: 0,
         actualCellWidth: 0,
         cellBlock: 0,
+      );
+    }
+
+    if (appearance.isScore) {
+      final gutter = math.min(appearance.scoreGutterWidth, viewportWidth);
+      final available = viewportWidth - gutter;
+      final sidePadding =
+          math.min(appearance.scoreGridSidePadding, available / 4);
+      final laneWidth = available - 2 * sidePadding;
+      final gapCount = math.max(0, gridCols - 1);
+      final spacing = gapCount == 0
+          ? 0.0
+          : math.min(appearance.scoreColumnGap, laneWidth / (2 * gapCount));
+      final cellWidth =
+          gridCols == 0 ? 0.0 : (laneWidth - gapCount * spacing) / gridCols;
+      return _SoundGridRowLayoutMetrics(
+        actualRowHeight: actualRowHeight,
+        actualRowSpacing: actualRowSpacing,
+        rowBlock: rowBlock,
+        actualRowNumberColumnWidth: gutter,
+        actualCellSpacing: spacing,
+        actualCellWidth: cellWidth,
+        cellBlock: cellWidth + spacing,
+        sidePadding: sidePadding,
       );
     }
 
@@ -243,6 +280,137 @@ class _SoundGridRowLayoutMetrics {
       actualCellSpacing: actualCellSpacing,
       actualCellWidth: actualCellWidth,
       cellBlock: cellBlock,
+    );
+  }
+}
+
+class _CurrentStepBar extends StatefulWidget {
+  const _CurrentStepBar({
+    super.key,
+    required this.playback,
+    required this.section,
+    required this.row,
+    required this.rowCount,
+    required this.metrics,
+    required this.width,
+    required this.scroll,
+    required this.scrollOffset,
+  });
+
+  final PlaybackState playback;
+  final int section;
+  final int row;
+  final int rowCount;
+  final _SoundGridRowLayoutMetrics metrics;
+  final double width;
+  final ScrollController scroll;
+  final double Function() scrollOffset;
+
+  @override
+  State<_CurrentStepBar> createState() => _CurrentStepBarState();
+}
+
+class _CurrentStepBarState extends State<_CurrentStepBar>
+    with SingleTickerProviderStateMixin {
+  late final _position = ValueNotifier(widget.row.toDouble());
+  late final _ticker = createTicker(_tick);
+  Duration? _previousFrame;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) || widget.rowCount <= 1) {
+      _ticker.stop();
+      _snapToRow();
+    } else if (!_ticker.isActive) {
+      _ticker.start();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CurrentStepBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.row != oldWidget.row &&
+        (!_ticker.isActive || widget.row != oldWidget.row + 1)) {
+      _snapToRow();
+    }
+  }
+
+  void _snapToRow() {
+    _position.value = widget.row.toDouble();
+    _previousFrame = null;
+  }
+
+  void _tick(Duration elapsed) {
+    final previousFrame = _previousFrame;
+    _previousFrame = elapsed;
+    final observed = widget.playback.sectionPlaybackPosition(widget.section);
+    final hasPosition = observed >= 0 &&
+        observed >= widget.row - 1 &&
+        observed < widget.row + 2;
+    if (previousFrame == null) {
+      // The first history sample can still be on the previous row after a seek.
+      if (hasPosition && observed.floor() == widget.row) {
+        _position.value = observed;
+      }
+      return;
+    }
+
+    final seconds = (elapsed - previousFrame).inMicroseconds /
+        Duration.microsecondsPerSecond;
+    final advance = seconds * widget.playback.bpm / 15;
+    if (advance >= 1) {
+      _position.value = hasPosition ? observed : widget.row.toDouble();
+      return;
+    }
+    final predicted = _position.value + advance;
+    // Advance even when history repeats a sample. Correct small phase errors
+    // by changing speed gradually so the engine's tick size stays invisible.
+    final correction = hasPosition
+        ? (1 + (observed - predicted) * 3).clamp(0.7, 1.3)
+        : 1.0;
+    _position.value = (_position.value + advance * correction)
+        .clamp(math.max(0, widget.row - 1).toDouble(),
+            math.min(widget.rowCount.toDouble(), widget.row + 1.25));
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _position.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final metrics = widget.metrics;
+    return AnimatedBuilder(
+      animation: Listenable.merge([_position, widget.scroll]),
+      child: RepaintBoundary(
+        child: DecoratedBox(
+          key: const ValueKey('current-step-overlay'),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            color: Colors.white.withValues(alpha: 0.08),
+          ),
+        ),
+      ),
+      builder: (context, child) {
+        final top =
+            _position.value * metrics.rowBlock + metrics.actualRowSpacing / 2;
+        final sectionBottom = widget.rowCount * metrics.rowBlock;
+        return Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: top - widget.scrollOffset(),
+              width: widget.width,
+              height: (sectionBottom - top).clamp(0.0, metrics.actualRowHeight),
+              child: child!,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -526,6 +694,27 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   GestureMode _gestureMode = GestureMode.undetermined;
   static const double _gestureThreshold = 15.0;
   int _gridBuildCount = 0;
+  double? _lastRowExtent;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final colors = AppColors.of(context);
+    final oldExtent = _lastRowExtent;
+    final extent = colors.isScore ? colors.scoreRowHeight + colors.scoreRowGap : 30.0;
+    _lastRowExtent = extent;
+    final position = _gridScrollPosition;
+    if (oldExtent == null || oldExtent == extent || position == null || !position.hasPixels) return;
+    final anchor = position.pixels / oldExtent;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _lastRowExtent != extent) return;
+      final updated = _gridScrollPosition;
+      if (updated == null || !updated.hasContentDimensions) return;
+      updated.jumpTo(
+        (anchor * extent).clamp(updated.minScrollExtent, updated.maxScrollExtent),
+      );
+    });
+  }
 
   /// Last laid-out grid viewport from [LayoutBuilder.constraints] (same coordinate space as pan
   /// [localPosition]). Cached for timers/updates between builds; do not use [MediaQuery] size
@@ -546,8 +735,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       6.0; // Row number column width as % of total width
   static const Color rowNumberColumnColor =
       Color.fromARGB(121, 40, 46, 39); // Color for row number column
-  static const Color gridBackgroundColor = AppColors
-      .sequencerCellEmptyAlternate; // Gray background behind grid and buttons
+  Color get gridBackgroundColor => AppColors.of(context).sequencerCellEmptyAlternate; // Gray background behind grid and buttons
   static const Color cellBorderColor =
       Color.fromARGB(255, 77, 77, 77); // Border color for cells
   static const double cellBorderWidth = 1.0; // Border width for cells
@@ -768,6 +956,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final col =
         table.getLayerStartCol() + cellIndex % table.getVisibleCols().length;
     mic.selectColumn(col, row: cellIndex ~/ table.getVisibleCols().length);
+    if (AppColors.of(context).isScore) {
+      context.read<MultitaskPanelState>().showCellSettings();
+      return;
+    }
     final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
     final lane = _micLaneFor(
         table,
@@ -808,7 +1000,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final m = _SoundGridRowLayoutMetrics.fromViewportWidth(
       viewportWidth,
       gridCols,
-      cellWidthPercent: cellWidthPercent,
+      appearance: AppColors.of(context),
+        cellWidthPercent: cellWidthPercent,
       cellHeightPercent: cellHeightPercent,
       cellSpacingPercent: cellSpacingPercent,
       rowSpacingPercent: rowSpacingPercent,
@@ -820,12 +1013,14 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final rowIndex = ((scrollOffset + localPosition.dy) / m.rowBlock).floor();
     if (rowIndex < 0) return null;
 
-    final xInGrid = localPosition.dx - m.actualRowNumberColumnWidth;
-    if (xInGrid < 0) return null;
-    // Align hit testing with symmetric margins used in layout (s/2 on both sides)
-    final xAdjusted = xInGrid - (m.actualCellSpacing / 2);
+    final xAdjusted = localPosition.dx - m.firstCellLeft;
     int colIndex = (xAdjusted / m.cellBlock).floor();
     if (colIndex < 0) return null;
+    if (m.sidePadding > 0 &&
+        (colIndex >= gridCols ||
+            xAdjusted - colIndex * m.cellBlock >= m.actualCellWidth)) {
+      return null;
+    }
     if (colIndex >= gridCols) colIndex = gridCols - 1;
     return rowIndex * gridCols + colIndex;
   }
@@ -839,12 +1034,12 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final colors = sampleBankState.uiBankColors;
     if (sampleSlot >= 0 && sampleSlot < colors.length) {
       final originalColor = colors[sampleSlot];
-      return Color.lerp(originalColor, AppColors.sequencerCellFilled, 0.3) ??
-          AppColors.sequencerCellFilled;
+      return Color.lerp(originalColor, AppColors.of(context).sequencerCellFilled, 0.3) ??
+          AppColors.of(context).sequencerCellFilled;
     }
 
     // Fallback color for invalid sample slots
-    return AppColors.sequencerCellFilled;
+    return AppColors.of(context).sequencerCellFilled;
   }
 
   /// Flat index of the cell to highlight for Jump paste "copy" step: 0:0 if it has
@@ -868,7 +1063,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     bool hasSampleAt(int r, int c) {
       final step = sectionStart + r;
       final colAbs = layerStart + c;
-      return tableState.getCellNotifier(step, colAbs).value.sampleSlot >= 0;
+      return tableState.getCellNotifier(step, colAbs).value.isNotEmpty;
     }
 
     if (hasSampleAt(0, 0)) return 0;
@@ -892,7 +1087,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final bank = context.read<SampleBankState>();
     final step = table.getSectionStartStep(section) + index ~/ cols.length;
     final cell = table.getCellPointer(step, column);
-    if (cell.address != 0 && cell.ref.sample_slot >= 0) {
+    if (cell.address != 0 && cell.ref.sample_slot != -1) {
+      if (cell.ref.sample_slot < 0) return null;
       // A covering/wrapped waveform must not hide a real sound target from
       // selection, copy or DEL. Only empty continuation cells redirect.
       final sample = bank.getSampleData(cell.ref.sample_slot);
@@ -953,14 +1149,14 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               top: 0, bottom: 0), // Move entire sound grid structure
           decoration: BoxDecoration(
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 0,
             ),
             borderRadius: BorderRadius.circular(2), // Sharp corners
             boxShadow: [
               // Protruding effect
               BoxShadow(
-                color: AppColors.sequencerShadow,
+                color: AppColors.of(context).sequencerShadow,
                 blurRadius: 2,
                 offset: const Offset(0, 1),
               ),
@@ -981,8 +1177,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                   scaleFactorPerDepth: 0.02,
                   borderRadius: 2.0, // Sharp corners
                   cardColors: [
-                    AppColors.sequencerSurfaceBase,
-                    AppColors.sequencerSurfaceRaised,
+                    AppColors.of(context).sequencerSurfaceBase,
+                    AppColors.of(context).sequencerSurfaceRaised,
                   ],
                   activeCardIndex: tableState.uiCurrentSoundGridIndex,
                   cardBuilder: (index, width, height, depth) {
@@ -1070,8 +1266,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
-  /// Multi-select outline: strong bottom and left edges, softer top and right.
-  /// When two selected cells touch, shared edges use a thin seam so the block does not look doubled.
+  /// Cell outline used outside a dragged selection range.
   Border _selectionBorderForCell({
     required int index,
     required int gridCols,
@@ -1166,12 +1361,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             context.select((EditState e) => e.isInSelectionMode);
         final isActivePad =
             false; // UI-only highlight not yet wired in TableState
-        final isCurrentStep = widget.sectionIndexOverride == null &&
-            currentStep >= 0 &&
-            currentStep == absoluteStep;
         final placedSample =
             cellData.sampleSlot >= 0 ? cellData.sampleSlot : null;
         final hasPlacedSample = placedSample != null;
+        final command = cellData.command;
         final sourceCellKey = _cellKey(absoluteStep, absoluteCol);
         final isPendingMovedSource =
             _pendingMovedSourceCells.contains(sourceCellKey);
@@ -1180,9 +1373,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         final bank = context.read<SampleBankState>();
         final lane = _micLaneFor(
             tableState, bank, sectionIndex, absoluteCol, absoluteStep);
-        final showLane = lane?.contains(absoluteStep) ?? false;
+        final coveredByLane = lane?.contains(absoluteStep) ?? false;
+        final showLane = command == null && coveredByLane;
         _resolvePendingSourceCellIfCleared(
-            absoluteStep, absoluteCol, hasPlacedSample);
+            absoluteStep, absoluteCol, cellData.isNotEmpty);
 
         final micFill =
             context.select<MicRecordingState?, MicRecordingGridFill?>(
@@ -1197,9 +1391,13 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         final isMicTrail =
             micFill?.isTrail(absoluteStep, absoluteCol, currentStep) ?? false;
 
-        // 🎯 PERFORMANCE: Light bulb-bluish-white highlight for current step
+        final colors = AppColors.of(context);
+        final isScoreEvent = colors.isScore && hasPlacedSampleForDisplay &&
+            !isMicStart && !isMicTrail && !showLane;
         Color cellColor;
-        if (isMicStart || isMicTrail || showLane) {
+        if (!simpleSequencerUi && command != null && !isPendingMovedSource) {
+          cellColor = colors.sequencerSurfaceRaised;
+        } else if (isMicStart || isMicTrail || showLane) {
           cellColor = Color.alphaBlend(
               _getSampleColorForGrid(
                       isMicStart || isMicTrail
@@ -1207,20 +1405,15 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                           : lane!.slot,
                       context)
                   .withValues(alpha: 0.06),
-              AppColors.sequencerCellEmpty);
+              AppColors.of(context).sequencerCellEmpty);
         } else if (hasPlacedSampleForDisplay) {
           cellColor = _getSampleColorForGrid(placedSample, context);
         } else {
           // Alternate cell color for every 4th row (1, 5, 9, etc. in 1-indexed terms)
           final isAlternateRow = row % 4 == 0;
           cellColor = isAlternateRow
-              ? AppColors.sequencerCellEmptyAlternate
-              : AppColors.sequencerCellEmpty;
-        }
-        if (isMicColumn && !isMicStart && !isMicTrail) {
-          cellColor = Color.alphaBlend(
-              AppColors.sequencerMicColumnTint.withValues(alpha: 0.05),
-              cellColor);
+              ? AppColors.of(context).sequencerCellEmptyAlternate
+              : AppColors.of(context).sequencerCellEmpty;
         }
 
         return DragTarget<Object>(
@@ -1258,60 +1451,69 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               }
               _hideMovedSourceCellTemporarily(
                   data.sourceAbsoluteStep, data.sourceAbsoluteCol);
-              ts.setCell(targetStep, targetCol, data.sampleSlot, data.volume,
-                  data.pitch,
-                  pan: data.pan);
-              ts.clearCell(data.sourceAbsoluteStep, data.sourceAbsoluteCol);
+              ts.runCellBatchEdit(() {
+                ts.setCell(targetStep, targetCol, data.sampleSlot, data.volume,
+                    data.pitch, pan: data.pan);
+                ts.clearCell(data.sourceAbsoluteStep, data.sourceAbsoluteCol);
+              });
               Log.d(
                   ' [DRAG] Move cell [${data.sourceAbsoluteStep},${data.sourceAbsoluteCol}] → [$targetStep,$targetCol]');
             }
           },
           builder: (context, candidateData, rejectedData) {
+            final colors = AppColors.of(context);
             final bool isDragHovering = candidateData.isNotEmpty;
             final bool isSelected = selectedSet.contains(index);
-            final selectedBorder = _selectionCellIndices.contains(index) &&
+            final isRangeSelection =
+                isInSelectionMode && _selectionCellIndices.length > 1;
+            final hasCellSelection = _selectionCellIndices.contains(index) &&
+                    (!isMicColumn || isInSelectionMode) &&
                     !showLane &&
-                    context.read<EditState>().micLaneSelection == null
-                ? _selectionBorderForCell(
+                    context.read<EditState>().micLaneSelection == null;
+            final selectedBorder = !hasCellSelection ? null
+                : colors.usesSoftPads
+                  ? Border.all(color: colors.sequencerSelectionBorder.withValues(alpha: .85))
+                  : _selectionBorderForCell(
                     index: index,
                     gridCols: gridCols,
                     row: row,
                     col: col,
                     selectedSet: _selectionCellIndices,
-                  )
-                : null;
+                  );
+            final surfaceRadius = isScoreEvent || (colors.usesSoftPads && hasCellSelection && !isRangeSelection)
+                ? BorderRadius.circular(4)
+                : BorderRadius.zero;
 
-            final Widget surface = Container(
+            Widget buildSurface(Color fill, {LinearGradient? gradient}) => Container(
               key: cellTutorialKey,
               width: double.infinity,
               height: double.infinity,
-              foregroundDecoration: selectedBorder == null
+              foregroundDecoration: selectedBorder == null || isRangeSelection
                   ? null
-                  : BoxDecoration(border: selectedBorder),
+                  : BoxDecoration(border: selectedBorder, borderRadius: surfaceRadius),
               decoration: BoxDecoration(
                 color: isDragHovering
-                    ? AppColors.sequencerAccent.withOpacity(0.8)
-                    : cellColor,
-                borderRadius: BorderRadius.zero,
-                border: selectedBorder != null
+                    ? AppColors.of(context).sequencerAccent.withOpacity(0.8)
+                    : colors.usesSoftPads && hasCellSelection &&
+                            !isRangeSelection && !isScoreEvent && command == null
+                        ? colors.sequencerSelectedPad
+                        : fill,
+                gradient: isDragHovering ? null : gradient,
+                borderRadius: surfaceRadius,
+                border: colors.isScore ? null : selectedBorder != null
                     ? _transparentSelectionBorder(selectedBorder)
                     : isMicColumn || showLane || isMicStart || isMicTrail
                         ? null
-                        : isCurrentStep
+                        : isDragHovering
                             ? Border.all(
-                                color: const Color(0xFF87CEEB),
-                                width: 1.5,
+                                color: colors.sequencerAccent,
+                                width: 0.75,
                               )
-                            : isDragHovering
-                                ? Border.all(
-                                    color: AppColors.sequencerAccent,
-                                    width: 0.75,
-                                  )
-                                : Border.all(
-                                    color: cellBorderColor,
-                                    width: cellBorderWidth,
-                                  ),
-                boxShadow: isMicColumn || showLane || isMicStart || isMicTrail
+                            : Border.all(
+                                color: cellBorderColor,
+                                width: cellBorderWidth,
+                              ),
+                boxShadow: colors.isScore || isMicColumn || showLane || isMicStart || isMicTrail
                     ? null
                     : isSelected
                         ? [
@@ -1321,28 +1523,13 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                               blurRadius: 3,
                             ),
                           ]
-                        : isCurrentStep
-                            ? [
-                                BoxShadow(
-                                  color:
-                                      const Color(0xFF87CEEB).withOpacity(0.3),
-                                  blurRadius: 4,
-                                  spreadRadius: 1,
-                                  offset: const Offset(0, 0),
-                                ),
-                                BoxShadow(
-                                  color: AppColors.sequencerShadow,
-                                  blurRadius: 1,
-                                  offset: const Offset(0, 0.5),
-                                ),
-                              ]
-                            : [
-                                BoxShadow(
-                                  color: AppColors.sequencerShadow,
-                                  blurRadius: 1,
-                                  offset: const Offset(0, 0.5),
-                                ),
-                              ],
+                        : [
+                            BoxShadow(
+                              color: colors.sequencerShadow,
+                              blurRadius: 1,
+                              offset: const Offset(0, 0.5),
+                            ),
+                          ],
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -1354,7 +1541,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     children: [
                       Padding(
                         padding: EdgeInsets.all(actualPadding),
-                        child: hasPlacedSampleForDisplay &&
+                        child: command != null && !isPendingMovedSource
+                            ? (coveredByLane ? null : Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(_commandText(command),
+                                    semanticsLabel: command.label,
+                                    style: TextStyle(
+                                      fontFamily: colors.monoFamily,
+                                      color: colors.sequencerText,
+                                    ),
+                                  ),
+                                ),
+                              ))
+                            : hasPlacedSampleForDisplay &&
                                 !isMicStart &&
                                 !isMicTrail &&
                                 !showLane
@@ -1364,11 +1564,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 index,
                                 placedSample,
                                 isActivePad,
-                                isCurrentStep,
                                 isDragHovering)
-                            : _buildEmptyCellContent(),
+                            : colors.isScore && !showLane && !isMicStart && !isMicTrail
+                                ? Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 7),
+                                      child: Text('·', style: TextStyle(
+                                          fontFamily: colors.monoFamily,
+                                          color: colors.sequencerLightText)),
+                                    ),
+                                  )
+                                : _buildEmptyCellContent(),
                       ),
-                      if (mutedVisual)
+                      if (!colors.isScore && mutedVisual)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Container(
@@ -1376,7 +1585,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                             ),
                           ),
                         ),
-                      if (!mutedVisual && soloVisual)
+                      if (!colors.isScore && !mutedVisual && soloVisual)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Container(
@@ -1389,6 +1598,32 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 },
               ),
             );
+
+            Widget buildEventSurface(double volume) {
+              final brightness = mutedVisual
+                  ? (volume.isFinite ? volume.clamp(0.0, 1.0) : 1.0) * 0.35
+                  : volume;
+              return buildSurface(
+                  colors.eventFill(cellColor, volume: brightness),
+                  gradient: colors.scoreEventPanGradient(
+                    cellColor,
+                    volume: brightness,
+                    pan: cellData.pan,
+                  ),
+              );
+            }
+
+            final Widget surface;
+            if (isScoreEvent && cellData.volume < 0) {
+              surface = ValueListenableBuilder<double>(
+                valueListenable: bank.getSampleVolumeNotifier(placedSample),
+                builder: (context, volume, _) => buildEventSurface(volume),
+              );
+            } else {
+              surface = isScoreEvent
+                  ? buildEventSurface(cellData.volume)
+                  : buildSurface(cellColor);
+            }
 
             final Widget tutorialWrapped = shouldBlinkTutorialCell
                 ? _TutorialBlinkCell(child: surface)
@@ -1408,6 +1643,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 if (!canTapAnyGridCell && !canTapFirstTutorialCell) {
                   return;
                 }
+                if (colors.isScore) HapticFeedback.selectionClick();
                 if (micMode && !context.read<EditState>().isInSelectionMode) {
                   _selectMicColumn(index, context.read<MicRecordingState>());
                   return;
@@ -1442,7 +1678,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             final bool canDrag = !_editorLocked &&
                 !showLane &&
                 !micMode &&
-                hasPlacedSample &&
+                cellData.isNotEmpty &&
                 !isPendingMovedSource &&
                 !cellData.isProcessing &&
                 !isInSelectionMode &&
@@ -1450,7 +1686,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     TutorialInteractionTarget.sampleGrid);
 
             if (canDrag) {
-              final slot = placedSample;
+              final slot = cellData.sampleSlot;
               final dragData = GridCellDragData(
                 sourceAbsoluteStep: absoluteStep,
                 sourceAbsoluteCol: absoluteCol,
@@ -1459,49 +1695,72 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 pitch: cellData.pitch,
                 pan: cellData.pan,
               );
-              final Color feedbackColor = _getSampleColorForGrid(slot, context);
               gestureChild = LongPressDraggable<GridCellDragData>(
                 data: dragData,
-                feedback: _DragPulseShell(
-                  child: Material(
-                    color: feedbackColor,
-                    elevation: 4,
-                    shadowColor: Colors.black45,
-                    borderRadius: BorderRadius.circular(2),
-                    child: Container(
-                      width: 76,
-                      height: 42,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 4),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(2),
-                        border: Border.all(
-                          color: AppColors.sequencerBorder,
-                          width: 1,
+                feedback: Builder(
+                  builder: (_) {
+                    if (command != null) {
+                      return Material(
+                        color: simpleSequencerUi ? Colors.transparent : colors.sequencerSurfaceRaised,
+                        child: SizedBox(
+                          width: 76,
+                          height: 42,
+                          child: Center(child: Text(_commandText(command))),
                         ),
-                      ),
-                      child: Center(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: _buildCellDragFeedbackContent(
-                            context,
-                            slot,
-                            cellData.volume,
-                            cellData.pitch,
-                            cellData.pan,
+                      );
+                    }
+                    final volume = cellData.volume < 0
+                        ? bank.getSampleVolumeNotifier(slot).value
+                        : cellData.volume;
+                    final identity = _getSampleColorForGrid(slot, context);
+                    final radius = BorderRadius.circular(colors.isScore ? 4 : 2);
+                    return _DragPulseShell(
+                      child: Material(
+                        color: colors.eventFill(identity, volume: volume),
+                        elevation: 4,
+                        shadowColor: Colors.black45,
+                        borderRadius: radius,
+                        child: Container(
+                          width: 76,
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 4),
+                          decoration: BoxDecoration(
+                            borderRadius: radius,
+                            gradient: colors.scoreEventPanGradient(
+                              identity,
+                              volume: volume,
+                              pan: cellData.pan,
+                            ),
+                            border: Border.all(
+                              color: colors.sequencerBorder,
+                              width: 1,
+                            ),
+                          ),
+                          child: Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _buildCellDragFeedbackContent(
+                                context,
+                                slot,
+                                cellData.volume,
+                                cellData.pitch,
+                                cellData.pan,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
                 childWhenDragging: Container(
                   width: double.infinity,
                   height: double.infinity,
                   decoration: BoxDecoration(
                     color: row % 4 == 0
-                        ? AppColors.sequencerCellEmptyAlternate
-                        : AppColors.sequencerCellEmpty,
+                        ? AppColors.of(context).sequencerCellEmptyAlternate
+                        : AppColors.of(context).sequencerCellEmpty,
                     border: Border.all(
                       color: cellBorderColor,
                       width: cellBorderWidth,
@@ -1570,7 +1829,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 TutorialInteractionTarget.layerTab)) {
                               return;
                             }
-                            if (i != selectedLayer) {
+                            if (i != selectedLayer || AppColors.of(context).isScore) {
                               HapticFeedback.lightImpact();
                             }
                             debugPrint(
@@ -1646,7 +1905,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       int index,
       int sampleSlot,
       bool isActivePad,
-      bool isCurrentStep,
       bool isDragHovering) {
     // Get volume and pitch values from states
     final sectionStart = tableState.getSectionStartStep(
@@ -1673,6 +1931,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         return ValueListenableBuilder<double>(
           valueListenable: pitchNotifier,
           builder: (context, samplePitch, __) {
+            final colors = AppColors.of(context);
             // Treat sentinel values (-1.0) as "inherit from sample bank"
             final bool usesDefaultVolume = cellVolume < 0.0;
             final bool usesDefaultPitch = cellPitch < 0.0;
@@ -1682,6 +1941,38 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 usesDefaultVolume ? sampleVolume : cellVolume;
             final effectivePitch = usesDefaultPitch ? samplePitch : cellPitch;
             final effectivePan = usesDefaultPan ? 0.5 : cellPan.clamp(0.0, 1.0);
+
+            if (colors.isScore) {
+              final name = sliderPositionToNoteName(
+                pitchMultiplierToSliderPosition(effectivePitch.isFinite ? effectivePitch : 1),
+              );
+              final textColor = isDragHovering
+                  ? colors.sequencerPageBackground
+                  : colors.scoreEventText;
+              return Semantics(
+                label: '${isRecording ? 'Recording, ' : ''}$name, volume ${(effectiveVolume * 100).round()}, pan ${_formatPanDisplay(effectivePan)}',
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isRecording ? 'REC $name' : name,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: colors.monoFamily,
+                          fontSize: 11,
+                          color: textColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
 
             // Check if values are non-default (cell overrides)
             final hasVolumeOverride =
@@ -1700,10 +1991,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             }
 
             final Color effectsColor = (isActivePad || isDragHovering)
-                ? AppColors.sequencerPageBackground
-                : isCurrentStep
-                    ? Colors.white.withOpacity(0.9)
-                    : AppColors.sequencerLightText;
+                ? AppColors.of(context).sequencerPageBackground
+                : colors.sequencerLightText;
             final TextStyle effectsStyle = TextStyle(
               color: effectsColor,
               fontSize: effectsFontSize,
@@ -1716,7 +2005,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 decoration: BoxDecoration(
-                  color: AppColors.sequencerPageBackground.withOpacity(0.3),
+                  color: AppColors.of(context).sequencerPageBackground.withOpacity(0.3),
                   borderRadius: BorderRadius.circular(1),
                 ),
                 child: Text(
@@ -1795,6 +2084,19 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             final effectivePitch = usesDefaultPitch ? samplePitch : cellPitch;
             final effectivePan = usesDefaultPan ? 0.5 : cellPan.clamp(0.0, 1.0);
 
+            final colors = AppColors.of(context);
+            if (colors.isScore) {
+              return Text(
+                sliderPositionToNoteName(
+                  pitchMultiplierToSliderPosition(effectivePitch.isFinite ? effectivePitch : 1),
+                ),
+                style: TextStyle(
+                  color: colors.scoreEventText,
+                  fontFamily: colors.monoFamily,
+                ),
+              );
+            }
+
             // Match _buildSampleCellContent: only show non-default overrides.
             final hasVolumeOverride =
                 !usesDefaultVolume && (cellVolume - sampleVolume).abs() > 0.001;
@@ -1807,7 +2109,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             }
 
             final style = TextStyle(
-              color: AppColors.sequencerLightText,
+              color: AppColors.of(context).sequencerLightText,
               fontSize: effectsFontSize * 0.82,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.12,
@@ -1882,6 +2184,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     TableState tableState,
     int rowIndex, {
     required int currentStep,
+    required bool isCurrentRow,
     required Set<int> selectedSet,
     required TutorialStep tutorialStep,
     required AppState appState,
@@ -1893,6 +2196,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         final m = _SoundGridRowLayoutMetrics.fromViewportWidth(
           availableWidth,
           gridCols,
+          appearance: AppColors.of(context),
           cellWidthPercent: cellWidthPercent,
           cellHeightPercent: cellHeightPercent,
           cellSpacingPercent: cellSpacingPercent,
@@ -1900,58 +2204,79 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           rowNumberColumnWidthPercent: rowNumberColumnWidthPercent,
         );
 
+        final colors = AppColors.of(context);
         return Container(
+          decoration: colors.isScore ? BoxDecoration(color: colors.sequencerCellEmpty) : null,
+          foregroundDecoration: colors.isScore && rowIndex % 4 == 0
+              ? BoxDecoration(border: Border(top: BorderSide(
+                  color: colors.usesSoftPads
+                      ? colors.sequencerBorder.withValues(alpha: .4)
+                      : colors.sequencerBorder,
+                  strokeAlign: BorderSide.strokeAlignInside)))
+              : null,
           padding: EdgeInsets.symmetric(
             horizontal: 0,
             vertical: m.actualRowSpacing / 2, // Use calculated row spacing
           ),
           child: Row(
             children: [
-              // Row number column on the left
+              // Fit the complete step number inside the gutter at any text scale.
               Container(
                 width: m.actualRowNumberColumnWidth,
                 height: m.actualRowHeight,
-                decoration: BoxDecoration(
-                  color: rowNumberColumnColor,
-                  borderRadius: BorderRadius.zero, // Sharp corners
-                ),
-                child: Center(
-                  child: Text(
-                    '${rowIndex + 1}',
-                    style: TextStyle(
-                      color: AppColors.sequencerText,
-                      fontSize: 9,
-                      // fontWeight: FontWeight.bold,
-                      letterSpacing: 0.8,
+                color: colors.isScore ? colors.sequencerCellEmpty : rowNumberColumnColor,
+                alignment: Alignment.center,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: colors.isScore ? 2 : 0),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${rowIndex + 1}',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: isCurrentRow
+                            ? Colors.white
+                            : colors.isScore
+                                ? colors.sequencerLightText
+                                : colors.sequencerText,
+                        fontWeight: isCurrentRow ? FontWeight.w600 : null,
+                        fontFamily: colors.monoFamily,
+                        fontSize: colors.isScore ? 11 : 9,
+                        letterSpacing: colors.isScore ? 0 : 0.8,
+                      ),
                     ),
                   ),
                 ),
               ),
               // Grid cells
               Expanded(
-                child: Row(
-                  // Use explicit margins for spacing; avoid additional distribution that breaks hit-testing math
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: List.generate(gridCols, (colIndex) {
-                    final cellIndex = rowIndex * gridCols + colIndex;
-                    return Container(
-                      width: m.actualCellWidth,
-                      height: m.actualRowHeight,
-                      margin: EdgeInsets.symmetric(
-                        horizontal: m.actualCellSpacing /
-                            2, // Use calculated cell spacing
-                      ),
-                      child: _buildGridCell(
-                        context,
-                        tableState,
-                        cellIndex,
-                        currentStep: currentStep,
-                        selectedSet: selectedSet,
-                        tutorialStep: tutorialStep,
-                        appState: appState,
-                      ),
-                    );
-                  }),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: m.sidePadding),
+                  child: Row(
+                    spacing: colors.isScore ? m.actualCellSpacing : 0,
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: List.generate(gridCols, (colIndex) {
+                      final cellIndex = rowIndex * gridCols + colIndex;
+                      final cell = Container(
+                        width: colors.isScore ? null : m.actualCellWidth,
+                        height: m.actualRowHeight,
+                        margin: EdgeInsets.symmetric(
+                          horizontal: colors.isScore ? 0 : m.actualCellSpacing / 2,
+                        ),
+                        child: _buildGridCell(
+                          context,
+                          tableState,
+                          cellIndex,
+                          currentStep: currentStep,
+                          selectedSet: selectedSet,
+                          tutorialStep: tutorialStep,
+                          appState: appState,
+                        ),
+                      );
+                      return colors.isScore ? Expanded(child: cell) : cell;
+                    }),
+                  ),
                 ),
               ),
             ],
@@ -1972,6 +2297,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     required TutorialStep tutorialStep,
     required AppState appState,
   }) {
+    final colors = AppColors.of(context);
     return ValueListenableBuilder<int>(
       valueListenable: tableState.uiSelectedLayerNotifier,
       builder: (context, selectedLayer, _) {
@@ -1990,7 +2316,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 TutorialInteractionTarget.layerTab)) {
               return;
             }
-            if (gridIndex != selectedLayer) {
+            if (gridIndex != selectedLayer || AppColors.of(context).isScore) {
               HapticFeedback.lightImpact();
             }
             // Bring this grid to front and switch UI-visible layer
@@ -2006,38 +2332,40 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           child: TutorialPulseWidget(
             enabled: tutorialStep == TutorialStep.sequencerLayersHint &&
                 !appState.isLayersTabDone,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: colors.padRadius(),
             child: Container(
               width: tabWidth,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              foregroundDecoration: isActive && layerSettingsSelected
+              height: colors.usesSoftPads ? 32 : colors.isScore ? 28 : null,
+              padding: EdgeInsets.symmetric(horizontal: 4, vertical: colors.isScore ? 3 : 6),
+              foregroundDecoration: !colors.usesSoftPads && isActive && layerSettingsSelected
                   ? _layerTabSelectionOutline()
                   : null,
               decoration: BoxDecoration(
                 color: isActive
-                    ? AppColors.sequencerAccent
-                    : AppColors.sequencerSurfaceBase, // Inactive tabs recessed
-                borderRadius: BorderRadius.circular(2), // Sharp corners
-                border: Border.all(
-                  color: AppColors.sequencerBorder,
+                    ? colors.sequencerSelectedPad
+                    : colors.usesSoftPads ? colors.sequencerInactivePad
+                    : colors.isScore ? Colors.transparent : colors.sequencerSurfaceBase,
+                borderRadius: colors.padRadius(),
+                border: colors.isScore ? null : Border.all(
+                  color: AppColors.of(context).sequencerBorder,
                   width: 0.5,
                 ),
-                boxShadow: isActive
+                boxShadow: colors.isScore ? null : isActive
                     ? [
                         BoxShadow(
-                          color: AppColors.sequencerShadow,
+                          color: AppColors.of(context).sequencerShadow,
                           blurRadius: 1.5,
                           offset: const Offset(0, 1),
                         ),
                         BoxShadow(
-                          color: AppColors.sequencerSurfaceRaised,
+                          color: AppColors.of(context).sequencerSurfaceRaised,
                           blurRadius: 0.5,
                           offset: const Offset(0, -0.5),
                         ),
                       ]
                     : [
                         BoxShadow(
-                          color: AppColors.sequencerShadow,
+                          color: AppColors.of(context).sequencerShadow,
                           blurRadius: 1,
                           offset: const Offset(0, 0.5),
                         ),
@@ -2048,9 +2376,9 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                   sequencerLayerLabelForIndex(gridIndex),
                   style: TextStyle(
                     color: isActive
-                        ? AppColors.sequencerPageBackground
-                        : AppColors.sequencerLightText,
-                    fontSize: 14,
+                        ? colors.usesSoftPads ? colors.sequencerText : colors.sequencerPageBackground
+                        : colors.sequencerLightText,
+                    fontSize: colors.isScore ? 12 : 14,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 1,
                   ),
@@ -2125,15 +2453,15 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         width: width,
         height: height,
         decoration: BoxDecoration(
-          color: AppColors.sequencerSurfaceBase, // Full opacity background
+          color: AppColors.of(context).sequencerSurfaceBase, // Full opacity background
           borderRadius: BorderRadius.circular(2), // Sharp corners
           border: Border.all(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 0.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -2142,10 +2470,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         child: Container(
           margin: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: AppColors.sequencerSurfacePressed,
+            color: AppColors.of(context).sequencerSurfacePressed,
             borderRadius: BorderRadius.circular(2), // Sharp corners
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 0.5,
             ),
           ),
@@ -2155,14 +2483,14 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               children: [
                 Icon(
                   Icons.music_note,
-                  color: AppColors.sequencerLightText,
+                  color: AppColors.of(context).sequencerLightText,
                   size: 40,
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Layer ${actualSoundGridId + 1}',
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.5,
@@ -2181,12 +2509,12 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised, // Gray-beige surface
+        color: AppColors.of(context).sequencerSurfaceRaised, // Gray-beige surface
         borderRadius: BorderRadius.circular(2), // Sharp corners
         border: Border.all(
           color: context.read<EditState>().isInSelectionMode
-              ? AppColors.sequencerAccent
-              : AppColors.sequencerBorder, // Brown accent or subtle border
+              ? AppColors.of(context).sequencerAccent
+              : AppColors.of(context).sequencerBorder, // Brown accent or subtle border
           width: context.read<EditState>().isInSelectionMode
               ? 2
               : 1, // Thicker border when in selection mode
@@ -2194,19 +2522,19 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         boxShadow: [
           // Strong protruding effect for front card
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceRaised,
+            color: AppColors.of(context).sequencerSurfaceRaised,
             blurRadius: 2,
             offset: const Offset(0, -1),
           ),
           // Additional highlight for selection mode
           if (context.read<EditState>().isInSelectionMode)
             BoxShadow(
-              color: AppColors.sequencerAccent.withOpacity(0.3),
+              color: AppColors.of(context).sequencerAccent.withOpacity(0.3),
               blurRadius: 6,
               offset: const Offset(0, 0),
             ),
@@ -2263,8 +2591,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
     final sectionSteps = table.getSectionStepCount(section);
     final columns = table.getVisibleCols();
+    final colors = AppColors.of(context);
     final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
         viewportW, columns.length,
+        appearance: colors,
         cellWidthPercent: cellWidthPercent,
         cellHeightPercent: cellHeightPercent,
         cellSpacingPercent: cellSpacingPercent,
@@ -2275,13 +2605,21 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final bank = context.read<SampleBankState>();
     final children = <Widget>[];
     final edit = context.read<EditState>();
+    final selectedMicColumn = mic?.microphoneMode == true &&
+            !edit.isInSelectionMode &&
+            widget.sectionIndexOverride == null
+        ? mic?.selectedColumn
+        : null;
     for (var index = 0; index < columns.length; index++) {
       final column = columns[index];
       final lanes = _micLanesFor(table, bank, section, column);
       final live = fill != null && fill.col == column;
-      final left = metrics.actualRowNumberColumnWidth +
-          index * metrics.cellBlock +
-          metrics.actualCellSpacing / 2;
+      final left = metrics.firstCellLeft + index * metrics.cellBlock;
+      final muted = table.isLayerMuted(table.uiSelectedLayer) ||
+          table.isLayerColumnMuted(table.uiSelectedLayer, index);
+      final soloed = !muted && (table.isLayerSoloed(table.uiSelectedLayer) ||
+          table.isLayerColumnSoloed(table.uiSelectedLayer, index));
+      final micSelected = selectedMicColumn == column;
       final entries = live ? <_MicLaneVisual?>[null] : lanes;
       for (final lane in entries) {
         var count =
@@ -2374,10 +2712,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                 songMode: playback.songMode,
                 recording: live,
                 continuesBefore: lane?.continuesBefore ?? false,
-                muted: table.isLayerMuted(table.uiSelectedLayer) ||
-                    table.isLayerColumnMuted(table.uiSelectedLayer, index),
-                soloed: table.isLayerSoloed(table.uiSelectedLayer) ||
-                    table.isLayerColumnSoloed(table.uiSelectedLayer, index),
+                muted: muted,
+                soloed: soloed && !colors.isScore,
                 laneSteps: displayedSteps,
                 sourceStart: span.sourceStart,
                 sourceEnd: span.sourceEnd,
@@ -2435,11 +2771,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           ));
         }
       }
-      // Column selection can include empty rows for MIC arming. White
-      // outlines belong only to the actual recordings selected in that column.
-      if (selection?.column == index ||
+      // MIC column selection is shown by a tint across the whole column.
+      if (!micSelected && (selection?.column == index ||
           edit.isInSelectionMode ||
-          edit.hasSelection) {
+          edit.hasSelection)) {
         var piece = 0;
         for (final lane in lanes) {
           final anchorRow = lane.anchorStep - lane.sectionStart;
@@ -2470,52 +2805,102 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           }
         }
       }
+      if (lanes.isNotEmpty) {
+        final firstRow = math.max(0, (offset / metrics.rowBlock).floor());
+        final endRow = math.min(
+            sectionSteps, ((offset + viewportH) / metrics.rowBlock).ceil());
+        final start = table.getSectionStartStep(section);
+        for (var row = firstRow; row < endRow; row++) {
+          final step = start + row;
+          if (_pendingMovedSourceCells.contains(_cellKey(step, column)) ||
+              !lanes.any((lane) => lane.contains(step))) continue;
+          final command = table.getCellNotifier(step, column).value.command;
+          if (command == null) continue;
+          children.add(Positioned(
+            left: left,
+            top: row * metrics.rowBlock + metrics.actualRowSpacing / 2 - offset,
+            width: metrics.actualCellWidth,
+            height: metrics.actualRowHeight,
+            child: Center(
+              child: Text(_commandText(command),
+                semanticsLabel: command.label,
+                style: TextStyle(
+                  backgroundColor: simpleSequencerUi ? null : colors.sequencerSurfaceRaised,
+                  color: colors.sequencerText,
+                  fontFamily: colors.monoFamily,
+                ),
+              ),
+            ),
+          ));
+        }
+      }
+      final height = math.min(viewportH, sectionSteps * metrics.rowBlock - offset);
+      if (height > 0 && (micSelected || (colors.isScore && (muted || soloed)))) {
+        children.add(Positioned(
+          left: left,
+          top: 0,
+          width: metrics.actualCellWidth,
+          height: height,
+          child: DecoratedBox(
+            key: ValueKey(colors.isScore
+                ? 'score-column-$section-$column'
+                : 'mic-column-selection-$section-$column'),
+            decoration: BoxDecoration(
+              color: muted
+                  ? Colors.black.withValues(alpha: 0.16)
+                  : soloed
+                      ? const Color(0xFFF4D35E).withValues(alpha: 0.13)
+                      : colors.sequencerMicColumnTint.withValues(alpha: 0.07),
+            ),
+          ),
+        ));
+      }
     }
     return IgnorePointer(child: ClipRect(child: Stack(children: children)));
   }
 
   Widget _buildCurrentStepOverlay(
-      TableState table, int currentStep, double viewportW) {
-    final playback = context.watch<PlaybackState>();
-    final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
-    final row = currentStep - table.getSectionStartStep(section);
-    if (widget.sectionIndexOverride != null ||
-        !playback.isPlaying ||
-        playback.currentSection != section ||
-        row < 0 ||
-        row >= table.getSectionStepCount(section)) {
-      return const SizedBox.shrink();
-    }
+    TableState table,
+    int section,
+    int row,
+    double viewportW,
+  ) {
     final columns = table.getVisibleCols();
     if (columns.isEmpty) return const SizedBox.shrink();
+    final colors = AppColors.of(context);
     final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
         viewportW, columns.length,
+        appearance: colors,
         cellWidthPercent: cellWidthPercent,
         cellHeightPercent: cellHeightPercent,
         cellSpacingPercent: cellSpacingPercent,
         rowSpacingPercent: rowSpacingPercent,
         rowNumberColumnWidthPercent: rowNumberColumnWidthPercent);
-    return IgnorePointer(
-      child: ClipRect(
-        child: AnimatedBuilder(
-          animation: _scrollController,
-          builder: (context, _) => Stack(children: [
-            Positioned(
-              left: metrics.actualRowNumberColumnWidth,
-              top: row * metrics.rowBlock +
-                  metrics.actualRowSpacing / 2 -
-                  (_gridScrollPosition?.pixels ?? 0.0),
-              width: columns.length * metrics.cellBlock,
-              height: metrics.actualRowHeight,
-              child: ColoredBox(
-                key: const ValueKey('current-step-overlay'),
-                color: const Color(0xFF87CEEB).withValues(alpha: 0.4),
-              ),
-            ),
-          ]),
-        ),
-      ),
+    final gridLeft = colors.isScore
+        ? metrics.firstCellLeft
+        : metrics.actualRowNumberColumnWidth;
+    final gridWidth = columns.length * metrics.cellBlock -
+        (colors.isScore ? metrics.actualCellSpacing : 0);
+    if (gridWidth <= 0 || metrics.actualRowHeight <= 0) {
+      return const SizedBox.shrink();
+    }
+    final bar = _CurrentStepBar(
+      key: ValueKey((
+        section,
+        table.getSectionStartStep(section),
+        table.getSectionStepCount(section),
+        metrics.rowBlock,
+      )),
+      playback: context.read<PlaybackState>(),
+      section: section,
+      row: row,
+      rowCount: table.getSectionStepCount(section),
+      metrics: metrics,
+      width: gridLeft + gridWidth,
+      scroll: _scrollController,
+      scrollOffset: () => _gridScrollPosition?.pixels ?? 0,
     );
+    return IgnorePointer(child: ClipRect(child: bar));
   }
 
   Widget _buildGridContent(
@@ -2565,6 +2950,9 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     final cellIndex =
                         _positionToCellIndex(details.localPosition, viewportW);
                     if (cellIndex != null) {
+                      if (AppColors.of(context).isScore) {
+                        HapticFeedback.selectionClick();
+                      }
                       context.read<UiSelectionState>().selectCells();
                       context.read<EditState>().beginDragSelectionAt(cellIndex);
                     }
@@ -2607,10 +2995,23 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                             context.watch<EditState>().isInSelectionMode;
                         final locked = context.select<MicRecordingState?, bool>(
                             (mic) => mic?.lockEditor ?? false);
-                        final sectionStepCount = tableState.getSectionStepCount(
-                          widget.sectionIndexOverride ??
-                              tableState.uiSelectedSection,
+                        final section = widget.sectionIndexOverride ??
+                            tableState.uiSelectedSection;
+                        final sectionStepCount =
+                            tableState.getSectionStepCount(section);
+                        final playingSection = context.select(
+                          (PlaybackState playback) => playback.isPlaying
+                              ? playback.currentSection
+                              : null,
                         );
+                        final localStep = currentStep -
+                            tableState.getSectionStartStep(section);
+                        final currentRow = widget.sectionIndexOverride == null &&
+                                playingSection == section &&
+                                localStep >= 0 &&
+                                localStep < sectionStepCount
+                            ? localStep
+                            : null;
                         return Stack(children: [
                           ListView.builder(
                             controller: _scrollController,
@@ -2631,6 +3032,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                   tableState,
                                   index,
                                   currentStep: currentStep,
+                                  isCurrentRow: index == currentRow,
                                   selectedSet: selectedSet,
                                   tutorialStep: tutorialStep,
                                   appState: appState,
@@ -2650,7 +3052,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                       ? appState.gridStepRowControlsTutorialKey
                                       : null,
                                   child: Container(
-                                    margin: const EdgeInsets.only(
+                                    margin: AppColors.of(context).isScore ? EdgeInsets.zero : const EdgeInsets.only(
                                         bottom: 8, top: 4),
                                     child: _buildGridRowControls(
                                       tableState,
@@ -2669,10 +3071,21 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 _buildMicLaneOverlay(overlayContext, tableState,
                                     viewportW, viewportH),
                           )),
-                          Positioned.fill(
-                            child: _buildCurrentStepOverlay(
-                                tableState, currentStep, viewportW),
-                          ),
+                          if (currentRow != null)
+                            Positioned.fill(
+                              child: _buildCurrentStepOverlay(
+                                  tableState, section, currentRow, viewportW),
+                            ),
+                          if (isInSelectionMode &&
+                              _selectionCellIndices.length > 1 &&
+                              edit.micLaneSelection == null)
+                            Positioned.fill(
+                              child: _buildCellRangeOutline(
+                                viewportW,
+                                tableState.getVisibleCols().length,
+                                sectionStepCount,
+                              ),
+                            ),
                           // Keep the scroll view mounted as tutorial steps
                           // attach or remove the grid's highlight anchor.
                           if (showTutorialAnchor)
@@ -2773,7 +3186,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             color: gridBackgroundColor,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: AppColors.sequencerBorder,
+              color: AppColors.of(context).sequencerBorder,
               width: 0.5,
             ),
           ),
@@ -2860,6 +3273,37 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
   }
 
   Set<int> _selectionCellIndices = const {};
+
+  Widget _buildCellRangeOutline(double viewportWidth, int cols, int rows) {
+    final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
+      viewportWidth,
+      cols,
+      appearance: AppColors.of(context),
+      cellWidthPercent: cellWidthPercent,
+      cellHeightPercent: cellHeightPercent,
+      cellSpacingPercent: cellSpacingPercent,
+      rowSpacingPercent: rowSpacingPercent,
+      rowNumberColumnWidthPercent: rowNumberColumnWidthPercent,
+    );
+    final selectedCells = _selectionCellIndices;
+    return IgnorePointer(
+      child: ClipRect(
+        child: AnimatedBuilder(
+          animation: _scrollController,
+          builder: (context, _) => CustomPaint(
+            key: const ValueKey('grid-cell-range-outline'),
+            painter: _CellRangeOutlinePainter(
+              selectedCells: selectedCells,
+              metrics: metrics,
+              cols: cols,
+              rows: rows,
+              scrollOffset: _gridScrollPosition?.pixels ?? 0,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Timer? _rowHoldTimer;
   int? _rowHoldPointer;
@@ -2972,7 +3416,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final tutorial = widget.sectionIndexOverride == null &&
         tutorialStep == TutorialStep.sequencerSectionTwoStepsHint;
     return LayoutBuilder(builder: (context, constraints) {
-      final diameter = constraints.maxWidth >= 400 ? 56.0 : 48.0;
+      final colors = AppColors.of(context);
+      final diameter = colors.isScore ? 28.0 : constraints.maxWidth >= 400 ? 56.0 : 48.0;
       Widget button(String label, SectionResizeAction action, bool enabled,
           {GlobalKey? key}) {
         final rowAction = action == SectionResizeAction.addRow ||
@@ -2994,20 +3439,22 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     padding: EdgeInsets.zero,
                     fixedSize: Size.square(diameter),
                     visualDensity: VisualDensity.standard,
-                    shape: const CircleBorder(),
+                    shape: colors.isScore
+                        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(4))
+                        : const CircleBorder(),
                     side:
-                        BorderSide(color: AppColors.sequencerBorder, width: 1),
-                    backgroundColor: rowAction
-                        ? AppColors.sequencerSurfaceRaised
-                        : AppColors.sequencerAccent,
-                    foregroundColor: rowAction
-                        ? AppColors.sequencerText
-                        : AppColors.sequencerPageBackground,
-                    disabledBackgroundColor: AppColors.sequencerSurfacePressed,
+                        BorderSide(color: AppColors.of(context).sequencerBorder, width: 1),
+                    backgroundColor: colors.isScore ? colors.scoreFooter : rowAction
+                        ? AppColors.of(context).sequencerSurfaceRaised
+                        : AppColors.of(context).sequencerAccent,
+                    foregroundColor: colors.isScore ? colors.scoreFooterText : rowAction
+                        ? AppColors.of(context).sequencerText
+                        : AppColors.of(context).sequencerPageBackground,
+                    disabledBackgroundColor: AppColors.of(context).sequencerSurfacePressed,
                     disabledForegroundColor:
-                        AppColors.sequencerLightText.withValues(alpha: .4),
+                        AppColors.of(context).sequencerLightText.withValues(alpha: .4),
                     elevation: 1,
-                    shadowColor: AppColors.sequencerShadow,
+                    shadowColor: AppColors.of(context).sequencerShadow,
                   ),
                   onPressed: enabled &&
                           !_editorLocked &&
@@ -3022,7 +3469,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         }
                       : null,
                   child: Center(
-                      child: rowAction
+                      child: rowAction && !colors.isScore
                           ? Icon(
                               action == SectionResizeAction.addRow
                                   ? Icons.add
@@ -3055,6 +3502,29 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             : control;
       }
 
+      if (colors.isScore) {
+        return Container(
+          height: 36,
+          color: colors.scoreFooter,
+          padding: EdgeInsets.only(
+            left: colors.scoreGutterWidth + colors.scoreGridSidePadding,
+            right: colors.scoreGridSidePadding,
+          ),
+          child: Row(
+            spacing: colors.scoreColumnGap,
+            children: [
+              Expanded(child: button('−', SectionResizeAction.removeRow, steps > 4,
+                  key: tutorial && appState.showSectionTwoStepsDecreasePointer
+                      ? appState.sectionStepsDecreaseTutorialKey : null)),
+              Expanded(child: button('+', SectionResizeAction.addRow, total < tableState.maxSteps,
+                  key: tutorial && appState.showSectionTwoStepsIncreasePointer
+                      ? appState.sectionStepsIncreaseTutorialKey : null)),
+              Expanded(child: button('/2', SectionResizeAction.halveContents, (steps + 1) ~/ 2 >= 4)),
+              Expanded(child: button('2×', SectionResizeAction.doubleContents, total + steps <= tableState.maxSteps)),
+            ],
+          ),
+        );
+      }
       return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Center(
@@ -3087,6 +3557,90 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               ])));
     });
   }
+}
+
+class _CellRangeOutlinePainter extends CustomPainter {
+  const _CellRangeOutlinePainter({
+    required this.selectedCells,
+    required this.metrics,
+    required this.cols,
+    required this.rows,
+    required this.scrollOffset,
+  });
+
+  final Set<int> selectedCells;
+  final _SoundGridRowLayoutMetrics metrics;
+  final int cols;
+  final int rows;
+  final double scrollOffset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (cols == 0 || metrics.rowBlock <= 0 || metrics.actualCellWidth <= 0) {
+      return;
+    }
+    final border = _selectionOutlineBorder();
+    final strong = Path();
+    final light = Path();
+    // Share coordinates at the middle of each gutter and draw only exposed
+    // edges so a range stays continuous across both row and column spacing.
+    final gridLeft = metrics.firstCellLeft;
+    final gridRight =
+        gridLeft + cols * metrics.cellBlock - metrics.actualCellSpacing;
+    final firstBoundary = gridLeft - metrics.actualCellSpacing / 2;
+    final firstRow = math.max(0, (scrollOffset / metrics.rowBlock).floor() - 1);
+    final endRow = math.min(
+      rows,
+      ((scrollOffset + size.height) / metrics.rowBlock).ceil() + 1,
+    );
+    for (var row = firstRow; row < endRow; row++) {
+      final top = row * metrics.rowBlock - scrollOffset;
+      final bottom = (row + 1) * metrics.rowBlock - scrollOffset;
+      for (var col = 0; col < cols; col++) {
+        final index = row * cols + col;
+        if (!selectedCells.contains(index)) continue;
+        final left =
+            math.max(gridLeft, firstBoundary + col * metrics.cellBlock);
+        final right =
+            math.min(gridRight, firstBoundary + (col + 1) * metrics.cellBlock);
+        if (col == 0 || !selectedCells.contains(index - 1)) {
+          strong.moveTo(left, top);
+          strong.lineTo(left, bottom);
+        }
+        if (row + 1 == rows || !selectedCells.contains(index + cols)) {
+          strong.moveTo(left, bottom);
+          strong.lineTo(right, bottom);
+        }
+        if (row == 0 || !selectedCells.contains(index - cols)) {
+          light.moveTo(left, top);
+          light.lineTo(right, top);
+        }
+        if (col + 1 == cols || !selectedCells.contains(index + 1)) {
+          light.moveTo(right, top);
+          light.lineTo(right, bottom);
+        }
+      }
+    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.square;
+    paint
+      ..color = border.top.color
+      ..strokeWidth = border.top.width;
+    canvas.drawPath(light, paint);
+    paint
+      ..color = border.left.color
+      ..strokeWidth = border.left.width;
+    canvas.drawPath(strong, paint);
+  }
+
+  @override
+  bool shouldRepaint(_CellRangeOutlinePainter oldDelegate) =>
+      !setEquals(selectedCells, oldDelegate.selectedCells) ||
+      metrics != oldDelegate.metrics ||
+      cols != oldDelegate.cols ||
+      rows != oldDelegate.rows ||
+      scrollOffset != oldDelegate.scrollOffset;
 }
 
 Border _selectionOutlineBorder({
@@ -3230,29 +3784,29 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
           widget.isSelected ? _layerTabSelectionOutline() : null,
       decoration: BoxDecoration(
         color: widget.isActive
-            ? AppColors.sequencerAccent
-            : AppColors.sequencerSurfaceBase,
+            ? AppColors.of(context).sequencerAccent
+            : AppColors.of(context).sequencerSurfaceBase,
         borderRadius: BorderRadius.circular(2),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: widget.isActive
             ? [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1.5,
                   offset: const Offset(0, 1),
                 ),
                 BoxShadow(
-                  color: AppColors.sequencerSurfaceRaised,
+                  color: AppColors.of(context).sequencerSurfaceRaised,
                   blurRadius: 0.5,
                   offset: const Offset(0, -0.5),
                 ),
               ]
             : [
                 BoxShadow(
-                  color: AppColors.sequencerShadow,
+                  color: AppColors.of(context).sequencerShadow,
                   blurRadius: 1,
                   offset: const Offset(0, 0.5),
                 ),
@@ -3295,12 +3849,12 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
                     style: TextStyle(
                       color: mutedVisual
                           ? (widget.isActive
-                              ? AppColors.sequencerPageBackground
+                              ? AppColors.of(context).sequencerPageBackground
                                   .withOpacity(0.55)
-                              : AppColors.sequencerLightText.withOpacity(0.65))
+                              : AppColors.of(context).sequencerLightText.withOpacity(0.65))
                           : (widget.isActive
-                              ? AppColors.sequencerPageBackground
-                              : AppColors.sequencerLightText),
+                              ? AppColors.of(context).sequencerPageBackground
+                              : AppColors.of(context).sequencerLightText),
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 1,
@@ -3312,7 +3866,7 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
                       'M',
                       maxLines: 1,
                       style: TextStyle(
-                        color: AppColors.menuErrorColor,
+                        color: AppColors.of(context).menuErrorColor,
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
                       ),
@@ -3409,12 +3963,12 @@ class _DragPulseShellState extends State<_DragPulseShell>
           child: DecoratedBox(
             decoration: BoxDecoration(
               border: Border.all(
-                color: AppColors.sequencerAccent.withOpacity(0.45 + 0.45 * t),
+                color: AppColors.of(context).sequencerAccent.withOpacity(0.45 + 0.45 * t),
                 width: 1.5 + t,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.sequencerAccent.withOpacity(0.12 + 0.2 * t),
+                  color: AppColors.of(context).sequencerAccent.withOpacity(0.12 + 0.2 * t),
                   blurRadius: 6 + 8 * t,
                   spreadRadius: 0.5 * t,
                 ),
@@ -3475,18 +4029,18 @@ class _TutorialBlinkCellState extends State<_TutorialBlinkCell>
             IgnorePointer(
               child: Container(
                 decoration: BoxDecoration(
-                  color: AppColors.tutorialPulseColor.withOpacity(
+                  color: AppColors.of(context).tutorialPulseColor.withOpacity(
                     0.06 + (0.10 * _pulse.value),
                   ),
                   border: Border.all(
                     color:
-                        AppColors.tutorialPulseColor.withOpacity(borderOpacity),
+                        AppColors.of(context).tutorialPulseColor.withOpacity(borderOpacity),
                     width: 2.0,
                   ),
                   boxShadow: [
                     BoxShadow(
                       color:
-                          AppColors.tutorialPulseColor.withOpacity(glowOpacity),
+                          AppColors.of(context).tutorialPulseColor.withOpacity(glowOpacity),
                       blurRadius: 10 + (6 * _pulse.value),
                       spreadRadius: 0.5 + (1.0 * _pulse.value),
                     ),
@@ -3633,7 +4187,7 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
                         Icon(
                           Icons.keyboard_arrow_up,
                           size: 13,
-                          color: AppColors.sequencerLightText,
+                          color: AppColors.of(context).sequencerLightText,
                         ),
                         // Track area: thumb travels upward
                         SizedBox(
@@ -3648,7 +4202,7 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
                                   width: 2,
                                   height: 32,
                                   decoration: BoxDecoration(
-                                    color: AppColors.sequencerLightText,
+                                    color: AppColors.of(context).sequencerLightText,
                                     borderRadius: BorderRadius.circular(1),
                                   ),
                                 ),
@@ -3660,7 +4214,7 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
                                   width: 3,
                                   height: 7,
                                   decoration: BoxDecoration(
-                                    color: AppColors.sequencerLightText,
+                                    color: AppColors.of(context).sequencerLightText,
                                     borderRadius: BorderRadius.circular(1.5),
                                   ),
                                 ),
@@ -3685,12 +4239,12 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: isRecording
-                          ? AppColors.sequencerPrimaryButton
-                          : AppColors.sequencerSurfaceBase,
+                          ? AppColors.of(context).sequencerPrimaryButton
+                          : AppColors.of(context).sequencerSurfaceBase,
                       border: Border.all(
                         color: isRecording
-                            ? AppColors.sequencerPrimaryButton
-                            : AppColors.sequencerBorder,
+                            ? AppColors.of(context).sequencerPrimaryButton
+                            : AppColors.of(context).sequencerBorder,
                         width: 0.5,
                       ),
                     ),
@@ -3718,7 +4272,7 @@ class _RecLayerRecordButtonState extends State<_RecLayerRecordButton>
                           : Icon(
                               Icons.mic,
                               size: 22,
-                              color: AppColors.sequencerLightText,
+                              color: AppColors.of(context).sequencerLightText,
                             ),
                     ),
                   ),

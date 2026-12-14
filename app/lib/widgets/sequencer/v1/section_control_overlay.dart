@@ -36,10 +36,10 @@ class SectionControlOverlay extends StatelessWidget {
       height: headerHeight,
       decoration: BoxDecoration(
         // Header should be fully opaque so controls never appear translucent
-        color: AppColors.sequencerSurfaceRaised,
+        color: AppColors.of(context).sequencerSurfaceRaised,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -52,7 +52,7 @@ class SectionControlOverlay extends StatelessWidget {
             Text(
               'Section Settings',
               style: TextStyle(
-                color: AppColors.sequencerLightText,
+                color: AppColors.of(context).sequencerLightText,
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
@@ -70,10 +70,10 @@ class SectionControlOverlay extends StatelessWidget {
     return Container(
       // Opaque surface behind buttons to avoid any bleed-through from semi-transparent overlay
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceBase,
+        color: AppColors.of(context).sequencerSurfaceBase,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.sequencerBorder,
+            color: AppColors.of(context).sequencerBorder,
             width: 1,
           ),
         ),
@@ -92,7 +92,7 @@ class SectionControlOverlay extends StatelessWidget {
                 Text(
                   'Loop Count',
                   style: TextStyle(
-                    color: AppColors.sequencerLightText,
+                    color: AppColors.of(context).sequencerLightText,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                   ),
@@ -125,10 +125,10 @@ class SectionControlOverlay extends StatelessWidget {
                       width: screenSize.width * 0.15,
                       height: screenSize.height * 0.06,
                       decoration: BoxDecoration(
-                        color: AppColors.sequencerSurfacePressed,
+                        color: AppColors.of(context).sequencerSurfacePressed,
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: AppColors.sequencerAccent,
+                          color: AppColors.of(context).sequencerAccent,
                           width: 2,
                         ),
                       ),
@@ -136,7 +136,7 @@ class SectionControlOverlay extends StatelessWidget {
                         child: Text(
                           '${playbackState.currentSectionLoopsNum}',
                           style: TextStyle(
-                            color: AppColors.sequencerAccent,
+                            color: AppColors.of(context).sequencerAccent,
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                           ),
@@ -183,18 +183,18 @@ class SectionControlOverlay extends StatelessWidget {
         height: screenSize.height * 0.06,
         decoration: BoxDecoration(
           color: enabled 
-              ? AppColors.sequencerSurfaceRaised
-              : AppColors.sequencerSurfacePressed,
+              ? AppColors.of(context).sequencerSurfaceRaised
+              : AppColors.of(context).sequencerSurfacePressed,
           borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: enabled 
-                ? AppColors.sequencerAccent
-                : AppColors.sequencerBorder,
+                ? AppColors.of(context).sequencerAccent
+                : AppColors.of(context).sequencerBorder,
             width: 2,
           ),
           boxShadow: enabled ? [
             BoxShadow(
-              color: AppColors.sequencerShadow,
+              color: AppColors.of(context).sequencerShadow,
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -204,8 +204,8 @@ class SectionControlOverlay extends StatelessWidget {
           child: Icon(
             icon,
             color: enabled 
-                ? AppColors.sequencerAccent
-                : AppColors.sequencerBorder,
+                ? AppColors.of(context).sequencerAccent
+                : AppColors.of(context).sequencerBorder,
             size: screenSize.width * 0.06,
           ),
         ),

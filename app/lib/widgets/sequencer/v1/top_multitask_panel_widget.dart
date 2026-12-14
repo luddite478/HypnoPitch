@@ -34,7 +34,7 @@ class MultitaskPanelWidget extends StatelessWidget {
             // Show cell settings whenever any cell is selected, including empty cells.
             final bool hasSelectedCell = editState.selectedCells.isNotEmpty;
             if (!hasSelectedCell) {
-              return _buildPlaceholder();
+              return _buildPlaceholder(context);
             }
             final cellSettings = SoundSettingsWidget.forCell();
             return SoundSettingsWidget(
@@ -53,7 +53,7 @@ class MultitaskPanelWidget extends StatelessWidget {
             // If active sample slot is empty, show placeholder
             final bool hasSampleData = _hasActiveSampleData(sampleBankState);
             if (!hasSampleData) {
-              return _buildPlaceholder();
+              return _buildPlaceholder(context);
             }
             final sampleSettings = SoundSettingsWidget.forSample();
             return SoundSettingsWidget(
@@ -106,33 +106,33 @@ class MultitaskPanelWidget extends StatelessWidget {
 
           case MultitaskPanelMode.recordingWidget:
             // Recording widget removed - recordings now auto-save as messages
-            return _buildPlaceholder();
+            return _buildPlaceholder(context);
 
           case MultitaskPanelMode.placeholder:
-            return _buildPlaceholder();
+            return _buildPlaceholder(context);
         }
       },
     );
   }
 
-  Widget _buildPlaceholder() {
+  Widget _buildPlaceholder(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.sequencerSurfaceRaised,
-        borderRadius: BorderRadius.circular(2), // Sharp corners
+        color: AppColors.of(context).sequencerSurfaceRaised,
+        borderRadius: AppColors.of(context).panelRadius(),
         border: Border.all(
-          color: AppColors.sequencerBorder,
+          color: AppColors.of(context).sequencerBorder,
           width: 0.5,
         ),
         boxShadow: [
           // Protruding effect with multiple shadows
           BoxShadow(
-            color: AppColors.sequencerShadow,
+            color: AppColors.of(context).sequencerShadow,
             blurRadius: 3,
             offset: const Offset(0, 2),
           ),
           BoxShadow(
-            color: AppColors.sequencerSurfaceBase,
+            color: AppColors.of(context).sequencerSurfaceBase,
             blurRadius: 1,
             offset: const Offset(0, -1),
           ),

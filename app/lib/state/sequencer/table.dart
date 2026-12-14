@@ -546,6 +546,11 @@ class TableState extends ChangeNotifier {
     // debugPrint('✏️ [TABLE_STATE] Set cell [$step, $col]: slot=$sampleSlot, vol=${volume.toStringAsFixed(2)}');
   }
 
+  void setCellCommand(int step, int col, CellCommand command,
+      {bool undoRecord = true}) {
+    setCell(step, col, command.tag, -1, -1, undoRecord: undoRecord);
+  }
+
   bool setMicCellMetadata(int step, int col,
           {required int startFrame,
           required int passCount,
@@ -992,32 +997,33 @@ class TableState extends ChangeNotifier {
   }
 
   // Section management clipboard
-  int? _copiedSectionIndex;
+  int _copiedSectionId = 0;
 
-  bool get hasCopiedSection =>
-      _copiedSectionIndex != null && _copiedSectionIndex! < sectionsCount;
+  int get _copiedSectionIndex => _copiedSectionId == 0
+      ? -1
+      : _table_ffi.sectionIndexForId(_copiedSectionId);
+
+  bool get hasCopiedSection => _copiedSectionIndex >= 0;
+
+  bool canPasteSection(int targetSection) {
+    final source = _copiedSectionIndex;
+    return source >= 0 &&
+        targetSection >= 0 &&
+        targetSection < sectionsCount &&
+        targetSection != source;
+  }
 
   void copySectionToClipboard(int sectionIndex) {
-    _copiedSectionIndex = sectionIndex;
+    _copiedSectionId = _table_ffi.sectionId(sectionIndex);
     debugPrint('📋 [TABLE_STATE] Copied section $sectionIndex to clipboard');
     notifyListeners();
   }
 
-  // Helper: Validate clipboard has valid section
-  bool _hasValidClipboard() {
-    if (_copiedSectionIndex == null || _copiedSectionIndex! >= sectionsCount) {
-      debugPrint(
-          '⚠️ [TABLE_STATE] Cannot paste - no valid section in clipboard');
-      return false;
-    }
-    return true;
-  }
-
   // Helper: Insert section and reorder to target position
-  bool _insertSectionAt(int targetPosition, {int? copyFrom}) {
+  bool _insertEmptySectionAt(int targetPosition) {
     final newIndex = _sectionsCount;
     if (targetPosition < 0 || targetPosition > newIndex) return false;
-    appendSection(copyFrom: copyFrom, undoRecord: true);
+    appendSection(undoRecord: true);
     if (_sectionsCount <= newIndex) return false;
 
     if (newIndex != targetPosition) {
@@ -1028,37 +1034,41 @@ class TableState extends ChangeNotifier {
     return true;
   }
 
-  void pasteSection(int targetSection) {
+  bool pasteSection(int targetSection) {
     refreshReadBuffer();
-    if (!_hasValidClipboard()) return;
-
-    if (targetSection < 0 || targetSection >= sectionsCount) {
-      debugPrint('⚠️ [TABLE_STATE] Invalid target section: $targetSection');
-      return;
+    final source = _copiedSectionIndex;
+    if (source < 0 || targetSection < 0 || targetSection >= sectionsCount) {
+      return false;
     }
 
-    if (_table_ffi.tablePasteSection(_copiedSectionIndex!, targetSection, 1) ==
-        0) {
+    if (source == targetSection) return true;
+
+    if (_table_ffi.tablePasteSection(source, targetSection, 1) == 0) {
       debugPrint('⚠️ [TABLE_STATE] Section paste preparation failed');
-      return;
+      return false;
     }
     syncTableState();
 
     debugPrint(
-        '📋 [TABLE_STATE] Pasted section $_copiedSectionIndex contents into section $targetSection');
+        '📋 [TABLE_STATE] Pasted section $source contents into section $targetSection');
     notifyListeners();
+    return true;
   }
 
-  void pasteSectionAfter(int afterIndex) {
-    if (!_hasValidClipboard()) return;
-
-    if (!_insertSectionAt(afterIndex + 1, copyFrom: _copiedSectionIndex)) return;
+  bool pasteSectionAfter(int afterIndex) {
+    final source = _copiedSectionIndex;
+    if (source < 0) return false;
+    final target = afterIndex + 1;
+    if (_table_ffi.insertSectionCopy(source, target, 1) == 0) return false;
+    syncTableState();
+    setUiSelectedSection(target);
     debugPrint(
         '📋 [TABLE_STATE] Pasted section from clipboard after section $afterIndex');
+    return true;
   }
 
   bool addSectionAfter(int afterIndex) {
-    if (!_insertSectionAt(afterIndex + 1)) return false;
+    if (!_insertEmptySectionAt(afterIndex + 1)) return false;
     debugPrint('➕ [TABLE_STATE] Added new section after section $afterIndex');
     return true;
   }
@@ -1106,6 +1116,31 @@ class TableState extends ChangeNotifier {
     if (_sectionsPtr == ffi.nullptr || index >= _sectionsCount)
       return 16; // default
     return (_sectionsPtr + index).ref.num_steps;
+  }
+
+  ({int fadeIn, int fadeOut}) sectionFades(int index) {
+    if (_sectionsPtr == ffi.nullptr || index < 0 || index >= _sectionsCount) {
+      return (fadeIn: 0, fadeOut: 0);
+    }
+    final section = (_sectionsPtr + index).ref;
+    return (fadeIn: section.fade_in_ms, fadeOut: section.fade_out_ms);
+  }
+
+  void setSectionFades(int index, int fadeIn, int fadeOut, {bool undoRecord = true}) {
+    _table_ffi.setSectionFades(index, fadeIn, fadeOut, undoRecord ? 1 : 0);
+    syncTableState();
+  }
+
+  int sectionVolume(int index) {
+    if (_sectionsPtr == ffi.nullptr || index < 0 || index >= _sectionsCount) {
+      return 100;
+    }
+    return (_sectionsPtr + index).ref.volume_percent;
+  }
+
+  void setSectionVolume(int index, int percent, {bool undoRecord = true}) {
+    _table_ffi.setSectionVolume(index, percent, undoRecord ? 1 : 0);
+    syncTableState();
   }
 
   int getSectionStartStep([int? sectionIndex]) {
@@ -1196,7 +1231,7 @@ class TableState extends ChangeNotifier {
     for (final col in cols) {
       final cellPtr = getCellPointer(step, col);
       if (cellPtr.address == 0) continue;
-      if (cellPtr.ref.sample_slot < 0) {
+      if (cellPtr.ref.sample_slot == -1) {
         return col;
       }
     }

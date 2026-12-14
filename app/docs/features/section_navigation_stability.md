@@ -127,10 +127,12 @@ cursor reads return the existing busy result (-2) while that row is pending.
 The existing voice smoothing/anticlick remains; shared delay/reverb buffers are
 not cleaned during a section seek.
 
-Automatic Song mic continuity remains render-owned. Automatic **layer effect**
-changes still follow the native approximately 16 ms poller. The poller now uses
-a coherent current render position and immediate controller writes, but this
-does not make automatic effect transitions sample-exact.
+Automatic Song mic continuity and mixer changes use the render clock. The
+section's layer volume, EQ, drive, reverb send and delay controls take effect
+on the destination's first frame, including when it falls inside a callback
+buffer. The poller publishes the current position and repeat to the UI.
+Rendering retains the existing effect history. If a section changes the delay
+division, the new read position can reshape an existing echo.
 
 No project schema, Dart FFI state prefix, additional renderer or global command
 framework is introduced. The vendored engine has internal runtime fields and
@@ -147,6 +149,7 @@ production mobile boundary hooks in a temporary callback source.
 ```sh
 python3 app/tool_tests/run_mic_song_playback_test.py
 python3 app/tool_tests/run_mic_song_playback_test.py --test section_navigation_stress_test
+python3 app/tool_tests/run_mic_song_playback_test.py --test section_navigation_stress_test --case song-mixer
 python3 app/tool_tests/run_mic_song_playback_test.py --test section_navigation_stress_test --sanitize address
 python3 app/tool_tests/run_mic_song_playback_test.py --test section_navigation_stress_test --sanitize thread
 ```
