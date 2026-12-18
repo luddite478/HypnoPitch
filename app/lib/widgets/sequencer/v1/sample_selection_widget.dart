@@ -463,17 +463,8 @@ class _SampleSelectionWidgetState extends State<SampleSelectionWidget> {
               Expanded(
                 child: TextButton(
                   onPressed: _assigning ? null : () => insert(command),
-                  child: Text.rich(
-                    TextSpan(children: [
-                      TextSpan(
-                        text: '${command.symbol}  ',
-                        style: TextStyle(
-                          fontFamily: colors.monoFamily,
-                          color: colors.sequencerLightText,
-                        ),
-                      ),
-                      TextSpan(text: command.label),
-                    ]),
+                  child: Text(
+                    command.label,
                     style: TextStyle(color: colors.sequencerText, fontSize: 11),
                   ),
                 ),

@@ -225,6 +225,18 @@ class SampleAssetResolver {
     if (trimmed.isEmpty) return const {};
     final normalized = trimmed.replaceAll('\\', '/');
     final variants = <String>{normalized};
+    // A saved bundle or PAD path can include the original samples directory.
+    // Try that relative path before the less specific basename hints.
+    final samplesMarker = normalized.lastIndexOf('/samples/');
+    if (samplesMarker >= 0) {
+      final relative = normalized.substring(samplesMarker + 1);
+      variants.add(relative);
+      try {
+        variants.add(Uri.decodeFull(relative));
+      } on ArgumentError {
+        // The literal path may already match the manifest.
+      }
+    }
     void addBasenameAliases(String value) {
       final basename = p.basename(value);
       if (basename.isEmpty || basename == value) return;

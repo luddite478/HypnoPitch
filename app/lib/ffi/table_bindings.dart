@@ -93,8 +93,8 @@ class SectionData {
 }
 
 enum CellCommand {
-  noteOff(-2, 'note_off', '===', 'Note Off'),
-  fade(-3, 'fade', '~~~', 'Fade');
+  noteOff(-2, 'note_off', '===', 'NOTE OFF'),
+  fade(-3, 'fade', '~~~', 'FADE');
 
   const CellCommand(this.tag, this.snapshotName, this.symbol, this.label);
   final int tag;

@@ -257,10 +257,13 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
     if (AppColors.of(context).usesSoftPads) {
       final action = await showTrackActionMenu(context, origin);
       if (!mounted || action == null || _trackMenuBusy) return;
-      if (action == TrackMenuAction.export) {
-        await _renderAudioFromNavMenu(true, 0, 0, shareOrigin: origin);
-      } else if (await confirmTrackReset(context) == true && mounted) {
-        await _resetTrack();
+      switch (action) {
+        case TrackMenuAction.export:
+          await _renderAudioFromNavMenu(true, 0, 0, shareOrigin: origin);
+        case TrackMenuAction.reset:
+          if (await confirmTrackReset(context) == true && mounted) {
+            await _resetTrack();
+          }
       }
       return;
     }
@@ -269,6 +272,7 @@ class _SequencerScreenV2State extends State<SequencerScreenV2>
       barrierColor: Colors.black54,
       builder: (menuContext) => AlertDialog(
         contentPadding: const EdgeInsets.all(16),
+        scrollable: true,
         content: Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,

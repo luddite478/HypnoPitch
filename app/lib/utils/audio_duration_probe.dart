@@ -1,5 +1,7 @@
 import 'package:just_audio/just_audio.dart';
 
+import '../services/sample_asset_resolver.dart';
+
 /// One-shot duration probe for local audio files. Caches by [filePath].
 class AudioDurationProbe {
   AudioDurationProbe._();
@@ -39,7 +41,7 @@ class AudioDurationProbe {
     }
   }
 
-  /// [assetPath] is a Flutter asset key (e.g. `samples/drums/kick.wav`).
+  /// [assetPath] is a Flutter asset key (e.g. `samples/Drums/Kick/Kick.flac`).
   static Future<double?> secondsForBundleAsset(String assetPath) async {
     final key = _assetCacheKey(assetPath);
     if (_cache.containsKey(key)) {
@@ -69,7 +71,7 @@ class AudioDurationProbe {
     }
   }
 
-  /// Built-in manifest paths use bundle assets; custom library paths are local files.
+  /// Built-in samples may be in the Android asset pack or the Flutter bundle.
   static Future<double?> secondsForSampleBrowserPath({
     required String path,
     required bool isCustom,
@@ -77,6 +79,20 @@ class AudioDurationProbe {
     if (isCustom) {
       return secondsForFilePath(path);
     }
-    return secondsForBundleAsset(path);
+    final resolver = SampleAssetResolver.instance;
+    final sample = await resolver.resolveBuiltInSamplePathHint(path);
+    if (sample == null) return null;
+    final assetPath = sample.assetPathForLoad;
+    final key = _assetCacheKey(assetPath);
+    final cached = _cache[key];
+    if (cached != null) return cached;
+    final localPath = await resolver.copyAssetToTempFile(
+      assetPath,
+      prefix: 'duration_${sample.canonicalId}_',
+    );
+    if (localPath == null) return null;
+    final seconds = await secondsForFilePath(localPath);
+    if (seconds != null) _cache[key] = seconds;
+    return seconds;
   }
 }

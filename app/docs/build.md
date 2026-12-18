@@ -1,5 +1,13 @@
 # Building and Environment Configuration
 
+The built-in sample library uses 44.1 kHz, 16-bit mono FLAC. Provision
+`app/samples/` locally before building and use the same catalog as
+`app/samples_manifest.json`. iOS bundles these files through Flutter. Use
+`app/build-android-pad-release.sh` for the production Android AAB so the files
+ship once in the install-time asset pack.
+[Sample maintenance](features/sequencer/sample_identity_and_missing_recovery.md)
+· [Android asset delivery](features/android_pad_asset_delivery.md)
+
 This document outlines the process for building the Rehorsed app for different environments (`stage` and `prod`), with a focus on how deep linking domains are configured for each platform.
 
 ## iOS Builds

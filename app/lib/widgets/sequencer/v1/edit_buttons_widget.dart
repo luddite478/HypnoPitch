@@ -59,6 +59,11 @@ class EditButtonsWidget extends StatelessWidget {
             final colors = AppColors.of(context);
             if (colors.isScore || tableState.uiEditButtonsLayoutMode ==
                 EditButtonsLayoutMode.v2) {
+              final pasteSection =
+                  uiSelection.isSection ? uiSelection.selectedSection : null;
+              final canPaste = pasteSection != null
+                  ? tableState.canPasteSection(pasteSection)
+                  : editState.hasClipboardData && editState.hasSelection;
               // V2: Text buttons, equal size via percents, right-aligned, with small inactive left chevron
               final buttonHeight = colors.isScore ? 48.0 :
                   (panelHeight * _v2ButtonHeightPercent).clamp(20.0, 64.0);
@@ -309,29 +314,27 @@ class EditButtonsWidget extends StatelessWidget {
                           label: 'PASTE',
                           height: buttonHeight,
                           fontSize: textFontSize,
-                          enabled: (editState.hasClipboardData &&
-                                  editState.hasSelection) ||
-                              (tableState.hasCopiedSection &&
-                                  uiSelection.isSection),
-                          onPressed: ((editState.hasClipboardData &&
-                                      editState.hasSelection) ||
-                                  (tableState.hasCopiedSection &&
-                                      uiSelection.isSection))
+                          enabled: canPaste,
+                          onPressed: canPaste
                               ? () {
                                   if (!appState.canInteractWithTutorialTarget(
                                       TutorialInteractionTarget.pasteButton)) {
                                     return;
                                   }
-                                  HapticFeedback.lightImpact();
-                                  if (uiSelection.isSection &&
-                                      tableState.hasCopiedSection) {
-                                    // Paste section contents INTO selected section (replace)
-                                    tableState.pasteSection(
-                                        uiSelection.selectedSection!);
+                                  if (pasteSection != null) {
+                                    if (!tableState.pasteSection(pasteSection)) {
+                                      ScaffoldMessenger.maybeOf(context)
+                                          ?.showSnackBar(const SnackBar(
+                                        content:
+                                            Text('Could not replace the pattern.'),
+                                      ));
+                                      return;
+                                    }
                                     uiSelection.setSectionCopyPlacement(false);
                                   } else {
                                     editState.pasteCells();
                                   }
+                                  HapticFeedback.lightImpact();
                                   appState.markPasteAction();
                                   appState.markJumpValuePasteAction();
                                 }

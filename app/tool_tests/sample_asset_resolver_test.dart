@@ -1,9 +1,45 @@
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hypnopitch/services/sample_asset_resolver.dart';
+import 'package:hypnopitch/services/sample_reference_resolver.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('loads migrated bundle bytes for a legacy WAV project reference',
+      () async {
+    dotenv.testLoad(fileInput: '');
+    final assets = SampleAssetResolver.instance;
+    final manifest = await assets.loadSamplesManifest();
+    final sample = manifest.entries.firstWhere((e) {
+      final paths = (e.value as Map)['legacy_paths'] as List?;
+      return paths?.any((path) =>
+              path is String && path.endsWith('.wav') && path.contains(' ')) ??
+          false;
+    });
+    final entry = sample.value as Map;
+    final legacyPath = (entry['legacy_paths'] as List).firstWhere(
+      (path) => path is String && path.endsWith('.wav') && path.contains(' '),
+    ) as String;
+    final reference = await SampleReferenceResolver.instance.resolve(
+      filePathHint:
+          '/previous/install/flutter_assets/${Uri.encodeFull(legacyPath)}',
+    );
+    expect(reference.kind, SampleReferenceKind.builtIn);
+    expect(reference.canonicalSampleId, sample.key);
+    expect(reference.assetPath, entry['path']);
+    final bytes = await assets.loadAudioBytes(reference.assetPath!);
+    expect(bytes!.take(4), 'fLaC'.codeUnits);
+
+    final byShippedWavHash = await SampleReferenceResolver.instance.resolve(
+      sampleId: '52f8042ac22e',
+    );
+    expect(byShippedWavHash.kind, SampleReferenceKind.builtIn);
+    expect(byShippedWavHash.assetPath, 'samples/Acoustic/Accordion 1 A0.flac');
+  });
+
   group('SampleAssetResolver.buildBuiltInAliasMapFromManifest', () {
     test('resolves canonical ids, legacy ids, and hash aliases', () {
       final aliases = SampleAssetResolver.buildBuiltInAliasMapFromManifest({

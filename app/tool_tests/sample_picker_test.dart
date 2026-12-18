@@ -106,6 +106,18 @@ void main() {
     expect(find.byTooltip('Next sample'), findsOneWidget);
     expect(find.text('SELECT'), findsWidgets);
   });
+
+  testWidgets('cell commands show uppercase labels without symbols',
+      (tester) async {
+    final browser = _Browser(targetStep: 0, targetCol: 0);
+    addTearDown(browser.dispose);
+    await _showPicker(tester, browser);
+
+    expect(find.text('NOTE OFF'), findsOneWidget);
+    expect(find.text('FADE'), findsOneWidget);
+    expect(find.textContaining('==='), findsNothing);
+    expect(find.textContaining('~~~'), findsNothing);
+  });
 }
 
 Future<void> _showPicker(
@@ -138,10 +150,16 @@ bool _isHighlighted(WidgetTester tester, String sample) {
 }
 
 class _Browser extends SampleBrowserState {
-  _Browser({this.targetSamplePath});
+  _Browser({this.targetSamplePath, this.targetStep, this.targetCol});
 
   @override
   final String? targetSamplePath;
+
+  @override
+  final int? targetStep;
+
+  @override
+  final int? targetCol;
 
   @override
   bool get isLoading => false;

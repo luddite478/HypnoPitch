@@ -42,16 +42,16 @@ Future<TrackMenuAction?> showTrackActionMenu(
                       Expanded(
                         child: _TrackPad(
                           label: 'EXPORT',
-                          onPressed: () =>
-                              Navigator.pop(context, TrackMenuAction.export),
+                          onPressed: () => Navigator.pop(
+                              context, TrackMenuAction.export),
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: _TrackPad(
                           label: 'RESET',
-                          onPressed: () =>
-                              Navigator.pop(context, TrackMenuAction.reset),
+                          onPressed: () => Navigator.pop(
+                              context, TrackMenuAction.reset),
                         ),
                       ),
                     ],
@@ -239,10 +239,12 @@ class _TrackPad extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     return TextButton(
-      onPressed: onPressed == null ? null : () {
-        HapticFeedback.lightImpact();
-        onPressed!();
-      },
+      onPressed: onPressed == null
+          ? null
+          : () {
+              HapticFeedback.lightImpact();
+              onPressed!();
+            },
       style: TextButton.styleFrom(
         backgroundColor: colors.sequencerSurfaceRaised,
         foregroundColor:

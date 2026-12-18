@@ -95,6 +95,7 @@ class SectionCreationOverlay extends StatelessWidget {
     required String text,
     required VoidCallback onPressed,
   }) {
+    final colors = AppColors.of(context);
     Widget child = GestureDetector(
       onTap: () {
         HapticFeedback.lightImpact();
@@ -106,14 +107,14 @@ class SectionCreationOverlay extends StatelessWidget {
           vertical: MediaQuery.of(context).size.height * 0.02,
         ),
         decoration: BoxDecoration(
-          color: AppColors.of(context).sequencerAccent,
-          borderRadius: AppColors.of(context).padRadius(2),
+          color: colors.sequencerActionIdle,
+          borderRadius: colors.padRadius(2),
         ),
         child: Center(
           child: Text(
             text,
             style: TextStyle(
-              color: Colors.white,
+              color: colors.sequencerActionIdleText,
               fontSize: 16,
               fontWeight: FontWeight.w600,
             ),

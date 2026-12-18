@@ -10,6 +10,24 @@ SAMPLES_DIR="${SAMPLES_DIR:-samples}"
 MANIFEST_FILE="${SAMPLES_MANIFEST_FILE:-samples_manifest.json}"
 MIGRATIONS_FILE="${SAMPLE_IDENTITY_MIGRATIONS_FILE:-sample_identity_migrations.json}"
 
+python3 - "$SAMPLES_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+from sample_scanner import AUDIO_EXTENSIONS
+
+root = Path(sys.argv[1])
+audio = [
+    path for path in root.rglob("*")
+    if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS
+]
+if not audio:
+    sys.exit(f"No built-in audio found in {root}")
+for path in audio:
+    if path.suffix != ".flac":
+        sys.exit(f"Built-in samples must use .flac: {path}")
+PY
+
 echo "📂 Scanning built-in samples → ${MANIFEST_FILE}..."
 SAMPLE_SCANNER_ARGS=(--samples-dir "$SAMPLES_DIR" --output-file "$MANIFEST_FILE")
 if [[ -f "$MIGRATIONS_FILE" ]]; then
@@ -26,25 +44,18 @@ if ! command -v yq >/dev/null 2>&1; then
   exit 1
 fi
 
-ASSET_DIRS=$(find "$SAMPLES_DIR/" -type d | sort)
-TEMP_ASSETS=$(mktemp)
-echo "$ASSET_DIRS" > "$TEMP_ASSETS"
-cleanup() {
-  rm -f "$TEMP_ASSETS"
-}
-trap cleanup EXIT
-
-yq eval '.flutter.assets = []' -i pubspec.yaml
-
-while IFS= read -r asset_dir; do
-  if [[ -n "$asset_dir" ]]; then
-    normalized_path=$(echo "${asset_dir%/}" | sed 's|//|/|g')
-    yq eval ".flutter.assets += [\"$normalized_path/\"]" -i pubspec.yaml
-  fi
-done < "$TEMP_ASSETS"
-
-yq eval '.flutter.assets += [".env"]' -i pubspec.yaml
-yq eval '.flutter.assets += ["icons/"]' -i pubspec.yaml
-yq eval ".flutter.assets += [\"$MANIFEST_FILE\"]" -i pubspec.yaml
+export BUILTIN_ASSET_ROOT="${SAMPLES_DIR%/}/"
+export BUILTIN_ASSET_DIRS
+BUILTIN_ASSET_DIRS=$(find "${SAMPLES_DIR%/}" -type d | LC_ALL=C sort | sed 's|$|/|')
+export BUILTIN_MANIFEST_ASSET="$MANIFEST_FILE"
+if [[ "$(yq '.flutter.assets[] | select(split(strenv(BUILTIN_ASSET_ROOT)) | .[0] == "")' pubspec.yaml)" != "$BUILTIN_ASSET_DIRS" ]] ||
+   ! yq -e '.flutter.assets[] | select(. == strenv(BUILTIN_MANIFEST_ASSET))' pubspec.yaml >/dev/null; then
+  yq -i '.flutter.assets = (
+    strenv(BUILTIN_ASSET_DIRS) | split("\n")
+  ) + (
+    .flutter.assets | map(select(split(strenv(BUILTIN_ASSET_ROOT)) | .[0] != "")) |
+    map(select(. != strenv(BUILTIN_MANIFEST_ASSET)))
+  ) + [strenv(BUILTIN_MANIFEST_ASSET)]' pubspec.yaml
+fi
 
 echo "✅ Built-in sample manifest and assets are prepared."

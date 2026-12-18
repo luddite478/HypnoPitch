@@ -1,38 +1,57 @@
 #!/usr/bin/env python3
-"""Convert WAVs in place to mono, 44.1 kHz, 16-bit PCM."""
+"""Back up a built-in WAV library and replace it with 44.1 kHz mono 16-bit FLAC."""
 
 import argparse
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
-import wave
 
 
-def matches_target(path):
-    try:
-        with wave.open(str(path), "rb") as sound:
-            return (
-                sound.getnchannels() == 1
-                and sound.getframerate() == 44100
-                and sound.getsampwidth() == 2
-                and sound.getcomptype() == "NONE"
-                and sound.getnframes() > 0
-            )
-    except (wave.Error, EOFError):
-        return False
+def convert(source, target, raw_pcm):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+            "-xerror", "-y", "-i", str(source), "-map", "0:a:0",
+            "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", "-f", "s16le",
+            str(raw_pcm),
+        ],
+        check=True,
+    )
+    if not raw_pcm.stat().st_size:
+        raise ValueError(f"Empty input: {source}")
+    encode_flac(raw_pcm, target)
+
+
+def encode_flac(raw_pcm, target):
+    subprocess.run(
+        [
+            "flac", "-s", "-8", "--verify", "--no-padding", "--no-seektable",
+            "--force-raw-format", "--endian=little", "--sign=signed",
+            "--channels=1", "--bps=16", "--sample-rate=44100",
+            "-o", str(target), str(raw_pcm),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        ["metaflac", "--remove", "--block-type=VORBIS_COMMENT", "--dont-use-padding",
+         str(target)],
+        check=True,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--backup-parent", type=Path, help="Directory outside the sample library")
     args = parser.parse_args()
     folder = args.folder.resolve()
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        parser.error("ffmpeg must be installed and on PATH")
     if not folder.is_dir():
         parser.error(f"directory does not exist: {folder}")
+    for executable in ("ffmpeg", "flac", "metaflac"):
+        if shutil.which(executable) is None:
+            parser.error(f"{executable} must be installed and on PATH")
 
     samples = sorted(
         path for path in folder.rglob("*")
@@ -40,45 +59,37 @@ def main():
     )
     if not samples:
         parser.error(f"no WAV files under {folder}")
+    for source in samples:
+        if source.with_suffix(".flac").exists():
+            parser.error(f"FLAC output already exists for {source}")
 
-    to_convert = [path for path in samples if not matches_target(path)]
-    if not to_convert:
-        print(f"All {len(samples)} WAV files already match the target.")
-        return
+    backup_parent = args.backup_parent.resolve() if args.backup_parent else folder.parent
+    if backup_parent == folder or folder in backup_parent.parents:
+        parser.error("the backup must be outside the sample library")
+    backup_parent.mkdir(parents=True, exist_ok=True)
+    backup = Path(mkdtemp(prefix="hypnopitch-original-wavs-", dir=backup_parent))
+    for source in samples:
+        original = backup / source.relative_to(folder)
+        original.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, original)
+    print(f"Backed up {len(samples)} WAV files in {backup}", flush=True)
 
     with TemporaryDirectory(prefix=".sample-conversion-", dir=folder.parent) as temporary:
         staging = Path(temporary)
-        for source in to_convert:
-            target = staging / source.relative_to(folder)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                [
-                    ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                    "-xerror", "-n", "-i", str(source), "-map", "0:a:0",
-                    "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(target),
-                ],
-                check=True,
-            )
-            if not matches_target(target):
-                raise RuntimeError(f"Unexpected output format or empty audio: {source}")
+        for source in samples:
+            relative = source.relative_to(folder)
+            convert(backup / relative, staging / "flac" / relative.with_suffix(".flac"),
+                    staging / "audio.pcm")
 
-        backup = Path(mkdtemp(prefix="hypnopitch-original-wavs-"))
-        for source in to_convert:
-            original = backup / source.relative_to(folder)
-            original.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, original)
-        print(f"Originals backed up in {backup}", flush=True)
+        # Keep the library intact if decoding or encoding fails. Publish all
+        # verified FLACs before retiring their matching source files.
+        for source in samples:
+            target = source.with_suffix(".flac")
+            (staging / "flac" / target.relative_to(folder)).replace(target)
+        for source in samples:
+            source.unlink()
 
-        for source in to_convert:
-            target = staging / source.relative_to(folder)
-            shutil.copymode(source, target)
-            target.replace(source)
-
-    for sample in samples:
-        if not matches_target(sample):
-            raise RuntimeError(f"Verification failed: {sample}")
-    print(f"Verified {len(samples)} WAVs: {len(to_convert)} converted in place, "
-          f"{len(samples) - len(to_convert)} already matched.")
+    print(f"Converted {len(samples)} samples to FLAC.")
 
 
 if __name__ == "__main__":

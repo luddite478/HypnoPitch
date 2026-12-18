@@ -384,6 +384,7 @@ def _previous_indexes(
     by_sha256: Dict[str, List[str]] = {}
     by_legacy_hash: Dict[str, List[str]] = {}
     by_path: Dict[str, List[str]] = {}
+    by_retired_path_stem: Dict[str, List[str]] = {}
 
     for sample_id, entry in previous_samples.items():
         _append_index(by_sha256, _entry_sha256(entry), sample_id)
@@ -391,11 +392,16 @@ def _previous_indexes(
         sample_path = _entry_path(entry)
         if sample_path:
             _append_index(by_path, sample_path, sample_id)
+            if not _path_exists_under_workspace(sample_path, workspace_root):
+                _append_index(
+                    by_retired_path_stem, str(Path(sample_path).with_suffix("")), sample_id
+                )
 
     return {
         "by_sha256": by_sha256,
         "by_legacy_hash": by_legacy_hash,
         "by_path": by_path,
+        "by_retired_path_stem": by_retired_path_stem,
     }
 
 
@@ -471,6 +477,22 @@ def _choose_canonical_id(
                         "--allow-revised-builtin-audio after intentional re-encode."
                     )
             return migrated_id
+
+    # A format change can keep the current folder and filename stem of a sample
+    # whose canonical id still comes from an older folder or name.
+    previous_format_id = _single_candidate(
+        previous_indexes["by_retired_path_stem"],
+        str(Path(relative_file_path).with_suffix("")),
+        collision_label="former path without extension",
+    )
+    if previous_format_id:
+        if not allow_revised_builtin:
+            raise ValueError(
+                f"Built-in sample '{previous_format_id}' changed format to "
+                f"'{relative_file_path}'. Re-run the scanner with "
+                "--allow-revised-builtin-audio after intentional re-encode."
+            )
+        return previous_format_id
 
     previous_same_id = previous_samples.get(path_derived_id)
     if previous_same_id is not None:

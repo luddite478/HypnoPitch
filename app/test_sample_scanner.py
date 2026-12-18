@@ -7,6 +7,40 @@ import sample_scanner
 
 
 class SampleScannerIdentityTest(unittest.TestCase):
+    def test_format_change_preserves_id_from_older_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            samples_dir = root / "samples"
+            samples_dir.mkdir()
+            (samples_dir / "New Kick.flac").write_bytes(b"re-encoded audio")
+            old_id = "builtin.old_kick"
+            wav_path = "samples/New Kick.wav"
+            previous_manifest = root / "previous_manifest.json"
+            previous_manifest.write_text(json.dumps({"samples": {old_id: {
+                "path": wav_path,
+                "sha256": "1" * 64,
+                "legacy_hash_12": "1" * 12,
+                "aliases": ["earlier_hash"],
+                "legacy_paths": ["samples/Old Kick.wav"],
+            }}}))
+            args = dict(
+                samples_dir=str(samples_dir),
+                previous_manifest_path=str(previous_manifest),
+            )
+            with self.assertRaisesRegex(ValueError, "--allow-revised-builtin-audio"):
+                sample_scanner.scan_samples_directory(**args)
+            scanned = sample_scanner.scan_samples_directory(
+                **args, allow_revised_builtin=True,
+            )
+            self.assertEqual(set(scanned["samples"]), {old_id})
+            entry = scanned["samples"][old_id]
+            self.assertEqual(entry["path"], "samples/New Kick.flac")
+            self.assertIn("earlier_hash", entry["aliases"])
+            self.assertIn("1" * 12, entry["aliases"])
+            self.assertIn(wav_path, entry["legacy_paths"])
+            self.assertIn("samples/Old Kick.wav", entry["legacy_paths"])
+            self.assertIn("samples/New%20Kick.wav", entry["legacy_asset_keys"])
+
     def test_folder_migration_preserves_previous_id_for_reencoded_audio(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

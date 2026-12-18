@@ -4,7 +4,7 @@ This project now uses an Android install-time asset pack for built-in samples so
 
 ## What changed
 
-- `samples/` is packaged into `android/samples_pack` (asset pack name: `samples_pack`).
+- Built-in FLAC files under `samples/` are packaged into `android/samples_pack` (asset pack name: `samples_pack`).
 - Android release builds should use `build-android-pad-release.sh`.
 - iOS behavior is unchanged and still uses bundled Flutter assets from `pubspec.yaml`.
 - Dart sample loading now goes through `SampleAssetResolver`.
@@ -28,7 +28,7 @@ Run from `app/`:
 
 The script does this:
 
-1. Syncs `samples/` into `android/samples_pack/src/main/assets/samples/`.
+1. Syncs FLAC files into `android/samples_pack/src/main/assets/samples/` and removes stale assets, including WAVs from earlier builds.
 2. Creates a temporary Android-only pubspec by removing `- samples/...` Flutter asset lines.
 3. Runs `flutter pub get`.
 4. Builds `flutter build appbundle --flavor prod --release`.
@@ -43,8 +43,8 @@ Output:
 After each release build:
 
 1. Confirm the app bundle exists.
-2. Confirm `samples_pack` entries exist in the AAB.
-3. Confirm `base/assets/flutter_assets` no longer contains `samples/...`.
+2. Confirm the sample paths under `samples_pack/assets/samples/` match `samples_manifest.json`.
+3. Confirm the AAB has no WAVs under `samples/` and no built-in sample files under `base/assets/flutter_assets/samples/`.
 4. Upload to Play Console and verify base module warning is gone.
 
 ## Runtime behavior
@@ -68,5 +68,5 @@ After each release build:
 
 ### iOS regression
 
-- iOS still relies on `pubspec.yaml` sample asset entries.
+- iOS bundles the same FLAC files through the directory entries in `pubspec.yaml`. The shared preparation step checks the built-in sample format and keeps other Flutter assets registered.
 - If iOS cannot load samples, verify `pubspec.yaml` was restored after Android build.

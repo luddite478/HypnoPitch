@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import '../../../utils/app_colors.dart';
 import 'package:provider/provider.dart';
 import '../../../state/sequencer/table.dart';
@@ -690,11 +691,8 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
                     vertical: math.min(6.0, headerHeight * 0.1),
                   ),
                   decoration: BoxDecoration(
-                    color: colors.usesSoftPads ? colors.sequencerPageBackground : colors.sequencerControlGroup,
+                    color: colors.sequencerControlGroup,
                     borderRadius: colors.padRadius(6),
-                    border: colors.usesSoftPads
-                        ? Border.all(color: colors.sequencerBorder.withValues(alpha: .55))
-                        : null,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1964,7 +1962,7 @@ class _SoundSettingsWidgetState extends State<SoundSettingsWidget> {
   }
 
   String _formatCellSampleLabel(String rawName) {
-    final trimmed = rawName.trim();
+    final trimmed = p.withoutExtension(rawName.trim()).trimRight();
     if (trimmed.isEmpty) return 'SELECT SAMPLE';
     final withoutPrefix = trimmed.replaceFirst(
       RegExp(r'^_?sample[_\-\s]*', caseSensitive: false),

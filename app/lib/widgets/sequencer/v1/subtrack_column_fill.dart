@@ -10,11 +10,13 @@ import '../../peak_strokes.dart';
 /// A complete vertical mic lane. A page holds at most four waveform strips.
 class SubtrackColumnFill extends StatelessWidget {
   final int passCount, activePass, songLoops, laneSteps;
-  final bool songMode, selected, muted, soloed, recording, continuesBefore;
+  final bool songMode, muted, soloed, recording, continuesBefore;
   final double sourceStart, sourceEnd;
   final Color color;
   final List<MicLanePart> parts;
   final double? playbackProgress;
+  final double? volume;
+  final double pan;
   final MicLaneSongProjection? songProjection;
 
   const SubtrackColumnFill({
@@ -26,7 +28,8 @@ class SubtrackColumnFill extends StatelessWidget {
     required this.color,
     this.parts = const [],
     this.laneSteps = 0,
-    this.selected = false,
+    this.volume,
+    this.pan = -1,
     this.muted = false,
     this.soloed = false,
     this.recording = false,
@@ -39,7 +42,22 @@ class SubtrackColumnFill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = AppColors.of(context).sequencerCellEmpty;
+    final appearance = AppColors.of(context);
+    final level = volume;
+    final tint = _RecordingTint(
+      background: appearance.sequencerCellEmpty,
+      identity: color,
+      event: level != null && appearance.isScore
+          ? appearance.eventFill(color, volume: level)
+          : null,
+      pan: level == null
+          ? null
+          : appearance.scoreEventPanGradient(
+              color,
+              volume: level,
+              pan: pan,
+            ),
+    );
     final page = activePass < 0 ? 0 : activePass ~/ 4;
     final lastPage = math.max(0, (passCount - 1) ~/ 4);
     final visiblePage = page.clamp(0, lastPage);
@@ -48,7 +66,7 @@ class SubtrackColumnFill extends StatelessWidget {
         if (songProjection != null)
           CustomPaint(
               painter: _SongTakePainter(songProjection!, activePass,
-                  playbackProgress, color, background, continuesBefore),
+                  playbackProgress, tint, continuesBefore),
               child: const SizedBox.expand())
         else
           AnimatedSwitcher(
@@ -71,8 +89,7 @@ class SubtrackColumnFill extends StatelessWidget {
                   activePass,
                   songLoops,
                   songMode,
-                  color,
-                  background,
+                  tint,
                   parts,
                   visiblePage * 4,
                   laneSteps,
@@ -87,21 +104,6 @@ class SubtrackColumnFill extends StatelessWidget {
             color: muted
                 ? Colors.black.withValues(alpha: 0.26)
                 : const Color(0xFFF4D35E).withValues(alpha: 0.18),
-          ),
-        if (selected)
-          DecoratedBox(
-            key: const ValueKey('mic-lane-selection'),
-            decoration: BoxDecoration(
-                border: Border(
-              top: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.52), width: 1),
-              right: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.52), width: 1),
-              bottom: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.78), width: 2),
-              left: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.78), width: 2),
-            )),
           ),
         if (recording) const _RecordingLanePulse(),
       ]),
@@ -191,19 +193,78 @@ class MicLaneCounter extends StatelessWidget {
       );
 }
 
+class _RecordingTint {
+  const _RecordingTint({
+    required this.background,
+    required this.identity,
+    required this.event,
+    required this.pan,
+  });
+
+  final Color background;
+  final Color identity;
+  final Color? event;
+  final LinearGradient? pan;
+
+  Paint stripPaint(double width,
+      {required bool playing, bool beyondSong = false}) {
+    if (beyondSong) {
+      return Paint()
+        ..color =
+            Color.alphaBlend(Colors.grey.withValues(alpha: .10), background);
+    }
+    final fill = event;
+    if (fill == null) {
+      return Paint()
+        ..color = Color.alphaBlend(
+          identity.withValues(alpha: playing ? .34 : .18),
+          background,
+        );
+    }
+
+    // Pan spans the whole recording. Keep idle strips dim enough for the
+    // playing strip to stand out even on the quiet side at full pan.
+    final strength = playing ? 1.0 : .36;
+    final gradient = pan;
+    if (gradient == null) {
+      return Paint()..color = Color.lerp(background, fill, strength)!;
+    }
+    return Paint()
+      ..shader = LinearGradient(
+        begin: gradient.begin,
+        end: gradient.end,
+        stops: gradient.stops,
+        colors: [
+          for (final stop in gradient.colors)
+            Color.lerp(background, stop, strength)!,
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, width, 1));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _RecordingTint &&
+      background == other.background &&
+      identity == other.identity &&
+      event == other.event &&
+      pan == other.pan;
+
+  @override
+  int get hashCode => Object.hash(background, identity, event, pan);
+}
+
 class _SubtrackPainter extends CustomPainter {
   final int count, active, songLoops, first, laneSteps;
   final bool songMode;
   final double sourceStart, sourceEnd;
-  final Color color, background;
+  final _RecordingTint tint;
   final List<MicLanePart> parts;
   const _SubtrackPainter(
       this.count,
       this.active,
       this.songLoops,
       this.songMode,
-      this.color,
-      this.background,
+      this.tint,
       this.parts,
       this.first,
       this.laneSteps,
@@ -220,22 +281,26 @@ class _SubtrackPainter extends CustomPainter {
     size = Size(size.width, fullHeight);
     final visible = math.min(count, 4);
     final width = size.width / visible;
+    final activeTint = tint.stripPaint(size.width, playing: true);
+    final idleTint = tint.stripPaint(size.width, playing: false);
+    final beyondTint =
+        tint.stripPaint(size.width, playing: false, beyondSong: true);
     for (var i = 0; i < visible; i++) {
       final pass = first + i;
       if (pass >= count) continue;
       final playing = pass == active;
       final beyondSong = songMode && pass >= songLoops && !playing;
-      final base = beyondSong ? Colors.grey : color;
       final part = pass < parts.length ? parts[pass] : null;
       final height = part != null && part.visibleSteps > 0 && laneSteps > 0
           ? size.height * part.visibleSteps / laneSteps
           : size.height;
       canvas.drawRect(
           Rect.fromLTWH(i * width, 0, width, height),
-          Paint()
-            ..color = Color.alphaBlend(
-                base.withValues(alpha: beyondSong ? .10 : playing ? .34 : .18),
-                background));
+          beyondSong
+              ? beyondTint
+              : playing
+                  ? activeTint
+                  : idleTint);
       if (part != null && part.peaks.isNotEmpty) {
         drawVerticalPeakStrokes(
             canvas: canvas,
@@ -277,8 +342,7 @@ class _SubtrackPainter extends CustomPainter {
       old.active != active ||
       old.songLoops != songLoops ||
       old.songMode != songMode ||
-      old.color != color ||
-      old.background != background ||
+      old.tint != tint ||
       old.parts != parts ||
       old.first != first ||
       old.laneSteps != laneSteps;
@@ -290,10 +354,15 @@ class _SongTakePainter extends CustomPainter {
   final MicLaneSongProjection projection;
   final int activePart;
   final double? progress;
-  final Color color, background;
+  final _RecordingTint tint;
   final bool continuesBefore;
-  const _SongTakePainter(this.projection, this.activePart, this.progress,
-      this.color, this.background, this.continuesBefore);
+  const _SongTakePainter(
+    this.projection,
+    this.activePart,
+    this.progress,
+    this.tint,
+    this.continuesBefore,
+  );
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -311,6 +380,8 @@ class _SongTakePainter extends CustomPainter {
     if (visible <= 0) return;
     final width = size.width / visible;
     final rowHeight = size.height / projection.sectionSteps;
+    final activeTint = tint.stripPaint(size.width, playing: true);
+    final idleTint = tint.stripPaint(size.width, playing: false);
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     for (final slice in projection.slices) {
@@ -320,9 +391,7 @@ class _SongTakePainter extends CustomPainter {
       final height = slice.steps * rowHeight;
       final playing = identical(slice, active);
       canvas.drawRect(Rect.fromLTWH(x, top, width, height),
-          Paint()
-            ..color = Color.alphaBlend(
-                color.withValues(alpha: playing ? .34 : .18), background));
+          playing ? activeTint : idleTint);
       final peaks = projection.parts[slice.part].peaks;
       if (peaks.length > 1) {
         drawVerticalPeakStrokes(
@@ -349,7 +418,6 @@ class _SongTakePainter extends CustomPainter {
       projection != oldDelegate.projection ||
       activePart != oldDelegate.activePart ||
       progress != oldDelegate.progress ||
-      color != oldDelegate.color ||
-      background != oldDelegate.background ||
+      tint != oldDelegate.tint ||
       continuesBefore != oldDelegate.continuesBefore;
 }

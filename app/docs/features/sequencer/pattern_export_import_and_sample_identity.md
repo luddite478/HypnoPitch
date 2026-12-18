@@ -98,7 +98,7 @@ The importer validates and accepts v1/v2/v3 and prefers the newer nested blocks 
 - Manifest entry fields include:
   - `path` (original asset-relative path)
   - `asset_key` (scanner-generated safe load key; preferred on iOS)
-  - optional `legacy_paths[]` / `legacy_asset_keys[]` for compatibility after folder-prefix migrations
+  - optional `legacy_paths[]` / `legacy_asset_keys[]` for compatibility after moves and format changes
   - `sha256`
   - `legacy_hash_12`
   - `aliases[]`
@@ -106,6 +106,7 @@ The importer validates and accepts v1/v2/v3 and prefers the newer nested blocks 
   - UI metadata (`display_name`, `display_path`, `source_file_name`)
 - Resolution uses aliases: canonical id, `legacy_hash_12`, `aliases[]`, optional `legacy_ids[]`.
 - Once a built-in sample ships, its canonical id should stay stable even if the file is renamed or moved inside `app/samples/`.
+- The built-in library uses FLAC. A saved WAV path or hash still resolves to its canonical sample and loads the current FLAC. Imported files continue to use their original file format.
 - ID slug normalization uses deterministic replacements (including `# -> ___sharp___` in IDs) while UI labels stay human-friendly (`#` shown where relevant).
 
 ### Maintaining built-in samples safely

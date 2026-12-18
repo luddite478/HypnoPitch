@@ -275,7 +275,9 @@ class SampleBrowserState extends ChangeNotifier {
     for (final entry in entries) {
       _currentItems.add(
         SampleItem(
-          name: LibrarySamplesState.formatSampleLabel(entry.fileName),
+          name: LibrarySamplesState.formatSampleLabel(
+            p.withoutExtension(entry.fileName),
+          ),
           isFolder: false,
           path: entry.filePath,
           sampleId: entry.id,

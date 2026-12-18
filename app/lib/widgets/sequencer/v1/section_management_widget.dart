@@ -111,52 +111,25 @@ class SectionManagementWidget extends StatelessWidget {
               (sectionHeight > 0 ? sectionHeight : maxHeight)
                   .clamp(minSafeHeight, maxHeight);
 
-          final target = tableState.uiSelectedSection;
-          return Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    height: safeSectionHeight,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: _buildSectionElements(
-                        context,
-                        tableState,
-                        playbackState,
-                        uiSelection,
-                        sectionWidth,
-                        gapWidth,
-                        safeSectionHeight,
-                        fontSize,
-                      ),
-                    ),
-                  ),
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              height: safeSectionHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: _buildSectionElements(
+                  context,
+                  tableState,
+                  playbackState,
+                  uiSelection,
+                  sectionWidth,
+                  gapWidth,
+                  safeSectionHeight,
+                  fontSize,
                 ),
               ),
-              if (tableState.canPasteSection(target))
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.of(context).sequencerText,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: () {
-                    if (tableState.pasteSection(target)) {
-                      HapticFeedback.lightImpact();
-                      uiSelection.setSectionCopyPlacement(false);
-                    } else {
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not replace the pattern.'),
-                        ),
-                      );
-                    }
-                  },
-                  child: const Text('Paste over'),
-                ),
-            ],
+            ),
           );
         },
       ),

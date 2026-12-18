@@ -259,16 +259,16 @@ void main() {
   testWidgets('selected built-in sample shows spaces in the cell header',
       (tester) async {
     await pumpPanel(tester,
-        selectedSampleName: 'sample_178%20BD2.wav',
+        selectedSampleName: 'sample_178%20BD2.flac',
         selectedSampleId: 'builtin.noise.clicks.178_bd2');
-    expect(find.text('178 BD2.wav'), findsOneWidget);
+    expect(find.text('178 BD2'), findsOneWidget);
   });
 
   testWidgets('selected local sample keeps literal percent characters',
       (tester) async {
     await pumpPanel(tester,
-        selectedSampleName: 'Hit%20.wav', selectedSampleId: 'local_hit');
-    expect(find.text('Hit%20.wav'), findsOneWidget);
+        selectedSampleName: 'Hit%20.v2.AIFF', selectedSampleId: 'local_hit');
+    expect(find.text('Hit%20.v2'), findsOneWidget);
   });
 
   Future<void> tapHeader(WidgetTester tester, String label) async {

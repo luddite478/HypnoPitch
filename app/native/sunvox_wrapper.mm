@@ -1435,7 +1435,7 @@ int sunvox_wrapper_load_unused_sample(int sample_slot, const char* file_path) {
     };
     // Modules and graph were allocated at init. Each Sampler protects its own
     // chunk loading with a mutex; rendering try-locks that *unused* module.
-    // Do not hold the global slot lock while decoding a WAV.
+    // Decode the sample without holding the global slot lock.
     for (int layer = 0; layer < MAX_LAYERS_PER_SECTION; ++layer) {
         int module = get_sampler_module_for_layer_slot(layer, sample_slot);
         if (module < 0 || sunvox_load_timed_sample(SUNVOX_SLOT, module, file_path, -1) < 0) return -1;

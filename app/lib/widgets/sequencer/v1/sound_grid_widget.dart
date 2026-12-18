@@ -30,6 +30,7 @@ import '../../../config/debug_flags.dart';
 import 'line_mic_waveform_widget.dart';
 import '../../tutorial_pulse_widget.dart';
 import 'sequencer_layer_label.dart';
+import 'selection_outline.dart';
 import 'microphone_editor_lock.dart';
 import 'subtrack_column_fill.dart';
 import '../../../state/sequencer/mic_lane_layout.dart';
@@ -128,7 +129,11 @@ class PositionRetainedScrollPhysics extends ScrollPhysics {
 
 class SampleGridWidget extends StatefulWidget {
   final int? sectionIndexOverride;
-  const SampleGridWidget({super.key, this.sectionIndexOverride});
+
+  const SampleGridWidget({
+    super.key,
+    this.sectionIndexOverride,
+  });
 
   @override
   State<SampleGridWidget> createState() => _SampleGridWidgetState();
@@ -160,10 +165,12 @@ String _commandText(CellCommand command) {
   return command == CellCommand.noteOff ? 'OFF' : 'FADE';
 }
 
-/// Row/cell geometry shared by [_SampleGridWidgetState._buildGridRow] and
-/// [_SampleGridWidgetState._positionToCellIndex]. Uses the grid viewport width
-/// from [LayoutBuilder] constraints only — not screen [MediaQuery] — and rounds
-/// down per `docs/dart_ui_guide/flutter_overflow_prevention_guide.md`.
+const _pewterRowHeight = 31.0;
+const _pewterRowGap = 5.0;
+const _pewterColumnGap = 3.0;
+
+/// Grid geometry shared by row layout, hit testing and overlays. The width
+/// comes from the grid's [LayoutBuilder] constraints.
 class _SoundGridRowLayoutMetrics {
   const _SoundGridRowLayoutMetrics({
     required this.actualRowHeight,
@@ -193,6 +200,7 @@ class _SoundGridRowLayoutMetrics {
     double viewportWidth,
     int gridCols, {
     required AppAppearance appearance,
+    required bool compact,
     required double cellWidthPercent,
     required double cellHeightPercent,
     required double cellSpacingPercent,
@@ -200,8 +208,12 @@ class _SoundGridRowLayoutMetrics {
     required double rowNumberColumnWidthPercent,
   }) {
     const baseRowHeight = 50.0;
-    final actualRowHeight = appearance.isScore ? appearance.scoreRowHeight : baseRowHeight * (cellHeightPercent / 100.0);
-    final actualRowSpacing = appearance.isScore ? appearance.scoreRowGap : baseRowHeight * (rowSpacingPercent / 100.0);
+    final actualRowHeight = appearance.isScore
+        ? (compact ? _pewterRowHeight : appearance.scoreRowHeight)
+        : baseRowHeight * (cellHeightPercent / 100.0);
+    final actualRowSpacing = appearance.isScore
+        ? (compact ? _pewterRowGap : appearance.scoreRowGap)
+        : baseRowHeight * (rowSpacingPercent / 100.0);
     final rowBlock = actualRowHeight + actualRowSpacing;
     if (rowBlock <= 0 || viewportWidth <= 0) {
       return _SoundGridRowLayoutMetrics(
@@ -216,7 +228,7 @@ class _SoundGridRowLayoutMetrics {
     }
 
     if (appearance.isScore) {
-      final gutter = math.min(appearance.scoreGutterWidth, viewportWidth);
+      final gutter = math.min(compact ? 24.0 : appearance.scoreGutterWidth, viewportWidth);
       final available = viewportWidth - gutter;
       final sidePadding =
           math.min(appearance.scoreGridSidePadding, available / 4);
@@ -224,7 +236,8 @@ class _SoundGridRowLayoutMetrics {
       final gapCount = math.max(0, gridCols - 1);
       final spacing = gapCount == 0
           ? 0.0
-          : math.min(appearance.scoreColumnGap, laneWidth / (2 * gapCount));
+          : math.min(compact ? _pewterColumnGap : appearance.scoreColumnGap,
+              laneWidth / (2 * gapCount));
       final cellWidth =
           gridCols == 0 ? 0.0 : (laneWidth - gapCount * spacing) / gridCols;
       return _SoundGridRowLayoutMetrics(
@@ -284,42 +297,59 @@ class _SoundGridRowLayoutMetrics {
   }
 }
 
-class _CurrentStepBar extends StatefulWidget {
-  const _CurrentStepBar({
-    super.key,
+class _CurrentStepIndicator extends StatefulWidget {
+  const _CurrentStepIndicator({
     required this.playback,
     required this.section,
     required this.row,
     required this.rowCount,
-    required this.metrics,
-    required this.width,
-    required this.scroll,
-    required this.scrollOffset,
+    required this.firstStep,
+    required this.child,
   });
 
   final PlaybackState playback;
   final int section;
-  final int row;
+  final int? row;
   final int rowCount;
-  final _SoundGridRowLayoutMetrics metrics;
-  final double width;
-  final ScrollController scroll;
-  final double Function() scrollOffset;
+  final int firstStep;
+  final Widget child;
 
   @override
-  State<_CurrentStepBar> createState() => _CurrentStepBarState();
+  State<_CurrentStepIndicator> createState() => _CurrentStepIndicatorState();
 }
 
-class _CurrentStepBarState extends State<_CurrentStepBar>
+class _CurrentStepIndicatorState extends State<_CurrentStepIndicator>
     with SingleTickerProviderStateMixin {
-  late final _position = ValueNotifier(widget.row.toDouble());
+  late final _displayRow = ValueNotifier<int?>(widget.row);
+  late double _position = widget.row?.toDouble() ?? 0;
   late final _ticker = createTicker(_tick);
   Duration? _previousFrame;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context) || widget.rowCount <= 1) {
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CurrentStepIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final row = widget.row;
+    if (widget.section != oldWidget.section ||
+        widget.firstStep != oldWidget.firstStep ||
+        widget.rowCount != oldWidget.rowCount ||
+        (row != oldWidget.row &&
+            (!_ticker.isActive || row == null ||
+                oldWidget.row == null || row != oldWidget.row! + 1))) {
+      _snapToRow();
+    }
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    if (widget.row == null ||
+        MediaQuery.disableAnimationsOf(context) ||
+        widget.rowCount <= 1) {
       _ticker.stop();
       _snapToRow();
     } else if (!_ticker.isActive) {
@@ -327,31 +357,26 @@ class _CurrentStepBarState extends State<_CurrentStepBar>
     }
   }
 
-  @override
-  void didUpdateWidget(covariant _CurrentStepBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.row != oldWidget.row &&
-        (!_ticker.isActive || widget.row != oldWidget.row + 1)) {
-      _snapToRow();
-    }
-  }
-
   void _snapToRow() {
-    _position.value = widget.row.toDouble();
+    _position = widget.row?.toDouble() ?? 0;
+    _displayRow.value = widget.row;
     _previousFrame = null;
   }
 
   void _tick(Duration elapsed) {
+    final row = widget.row!;
+    final displayed = _displayRow.value!;
     final previousFrame = _previousFrame;
     _previousFrame = elapsed;
     final observed = widget.playback.sectionPlaybackPosition(widget.section);
     final hasPosition = observed >= 0 &&
-        observed >= widget.row - 1 &&
-        observed < widget.row + 2;
+        observed < widget.rowCount &&
+        observed >= row - 1 &&
+        observed < row + 2;
     if (previousFrame == null) {
       // The first history sample can still be on the previous row after a seek.
-      if (hasPosition && observed.floor() == widget.row) {
-        _position.value = observed;
+      if (hasPosition && observed.floor() == row) {
+        _position = observed;
       }
       return;
     }
@@ -360,62 +385,44 @@ class _CurrentStepBarState extends State<_CurrentStepBar>
         Duration.microsecondsPerSecond;
     final advance = seconds * widget.playback.bpm / 15;
     if (advance >= 1) {
-      _position.value = hasPosition ? observed : widget.row.toDouble();
+      _position = hasPosition ? observed : row.toDouble();
+      _displayRow.value = math.max(displayed, _position.floor());
       return;
     }
-    final predicted = _position.value + advance;
-    // Advance even when history repeats a sample. Correct small phase errors
-    // by changing speed gradually so the engine's tick size stays invisible.
+    final predicted = _position + advance;
+    // Keep timing between audio samples, but only paint whole rows. An
+    // observed step boundary can move the highlight immediately.
     final correction = hasPosition
         ? (1 + (observed - predicted) * 3).clamp(0.7, 1.3)
         : 1.0;
-    _position.value = (_position.value + advance * correction)
-        .clamp(math.max(0, widget.row - 1).toDouble(),
-            math.min(widget.rowCount.toDouble(), widget.row + 1.25));
+    _position = (_position + advance * correction)
+        .clamp(math.max(0, row - 1).toDouble(),
+            math.min(widget.rowCount.toDouble(), row + 1.25));
+    final confirmedRow = hasPosition ? observed.floor() : row;
+    _displayRow.value = math.max(displayed,
+        math.max(confirmedRow, _position.floor()).clamp(0, widget.rowCount - 1));
   }
 
   @override
   void dispose() {
     _ticker.dispose();
-    _position.dispose();
+    _displayRow.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final metrics = widget.metrics;
-    return AnimatedBuilder(
-      animation: Listenable.merge([_position, widget.scroll]),
-      child: RepaintBoundary(
-        child: DecoratedBox(
-          key: const ValueKey('current-step-overlay'),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
-            color: Colors.white.withValues(alpha: 0.08),
-          ),
-        ),
-      ),
-      builder: (context, child) {
-        final top =
-            _position.value * metrics.rowBlock + metrics.actualRowSpacing / 2;
-        final sectionBottom = widget.rowCount * metrics.rowBlock;
-        return Stack(
-          children: [
-            Positioned(
-              left: 0,
-              top: top - widget.scrollOffset(),
-              width: widget.width,
-              height: (sectionBottom - top).clamp(0.0, metrics.actualRowHeight),
-              child: child!,
-            ),
-          ],
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) =>
+      ChangeNotifierProvider<ValueNotifier<int?>>.value(
+        value: _displayRow,
+        child: widget.child,
+      );
 }
 
 class _SampleGridWidgetState extends State<SampleGridWidget> {
+  bool get _usesPewter => AppColors.of(context).usesSoftPads;
+  static const _pewterGridSurface = Color(0xFF1E1E1E);
+  double get _gridTopInset => _usesPewter ? 2.0 : 0.0;
+
   int _laneSection = -1,
       _laneEpoch = -1,
       _laneBankVersion = -1,
@@ -701,7 +708,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     super.didChangeDependencies();
     final colors = AppColors.of(context);
     final oldExtent = _lastRowExtent;
-    final extent = colors.isScore ? colors.scoreRowHeight + colors.scoreRowGap : 30.0;
+    final extent = !colors.isScore
+        ? 30.0
+        : _usesPewter
+            ? _pewterRowHeight + _pewterRowGap
+            : colors.scoreRowHeight + colors.scoreRowGap;
     _lastRowExtent = extent;
     final position = _gridScrollPosition;
     if (oldExtent == null || oldExtent == extent || position == null || !position.hasPixels) return;
@@ -1001,6 +1012,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       viewportWidth,
       gridCols,
       appearance: AppColors.of(context),
+      compact: _usesPewter,
         cellWidthPercent: cellWidthPercent,
       cellHeightPercent: cellHeightPercent,
       cellSpacingPercent: cellSpacingPercent,
@@ -1010,7 +1022,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     if (m.rowBlock <= 0 || m.cellBlock <= 0) return null;
 
     final scrollOffset = _gridScrollPosition?.pixels ?? 0.0;
-    final rowIndex = ((scrollOffset + localPosition.dy) / m.rowBlock).floor();
+    final rowIndex = ((scrollOffset + localPosition.dy - _gridTopInset) /
+        m.rowBlock).floor();
     if (rowIndex < 0) return null;
 
     final xAdjusted = localPosition.dx - m.firstCellLeft;
@@ -1127,6 +1140,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final appState = context.read<AppState>();
     final layerSettingsSelected = context.select<MultitaskPanelState, bool>(
         (panel) => panel.currentMode == MultitaskPanelMode.layerSettings);
+    final cellsSelected =
+        context.select<UiSelectionState, bool>((state) => state.isCells);
     return Consumer<TableState>(
       builder: (context, tableState, child) {
         final int numSoundGrids =
@@ -1165,7 +1180,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           child: isFlat
               ? _buildFlatTabs(
                   tableState,
-                  layerSettingsSelected: layerSettingsSelected,
+                  layerSettingsSelected: layerSettingsSelected && !cellsSelected,
                   tutorialStep: tutorialStep,
                   appState: appState,
                 )
@@ -1279,7 +1294,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final hasTop = row > 0 && selectedSet.contains(index - gridCols);
     final hasBottom = selectedSet.contains(index + gridCols);
 
-    return _selectionOutlineBorder(
+    return selectionOutlineBorder(
       hasLeft: hasLeft,
       hasRight: hasRight,
       hasTop: hasTop,
@@ -1292,6 +1307,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     BuildContext context,
     TableState tableState,
     int index, {
+    required _SoundGridRowLayoutMetrics metrics,
     required int currentStep,
     required Set<int> selectedSet,
     required TutorialStep tutorialStep,
@@ -1411,9 +1427,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         } else {
           // Alternate cell color for every 4th row (1, 5, 9, etc. in 1-indexed terms)
           final isAlternateRow = row % 4 == 0;
-          cellColor = isAlternateRow
-              ? AppColors.of(context).sequencerCellEmptyAlternate
-              : AppColors.of(context).sequencerCellEmpty;
+          cellColor = _usesPewter && colors.isScore
+              ? _pewterGridSurface
+              : isAlternateRow
+                  ? colors.sequencerCellEmptyAlternate
+                  : colors.sequencerCellEmpty;
         }
 
         return DragTarget<Object>(
@@ -1462,6 +1480,34 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           },
           builder: (context, candidateData, rejectedData) {
             final colors = AppColors.of(context);
+            final stepHighlight =
+                context.select<ValueNotifier<int?>, int>((playhead) {
+              final activeRow = playhead.value;
+              if (activeRow == null) return 0;
+              if (row == activeRow) return 2;
+              final rowCount = tableState.getSectionStepCount(sectionIndex);
+              return rowCount > 1 && row == (activeRow - 1) % rowCount ? 1 : 0;
+            });
+            Color highlight(Color fill) {
+              if (stepHighlight == 0) return fill;
+              if (!hasPlacedSampleForDisplay || showLane || isMicTrail || isMicStart) {
+                return Color.alphaBlend(
+                  Colors.white.withValues(alpha: stepHighlight == 2 ? .075 : .001),
+                  fill,
+                );
+              }
+              final brightness = stepHighlight == 2 ? 1.46 : 1.007;
+              final saturation = stepHighlight == 2 ? 1.12 : 1.0;
+              final neutral = .213 * fill.r + .715 * fill.g + .072 * fill.b;
+              double channel(double value) =>
+                  ((neutral + (value - neutral) * saturation) * brightness)
+                      .clamp(0.0, 1.0);
+              return fill.withValues(
+                red: channel(fill.r),
+                green: channel(fill.g),
+                blue: channel(fill.b),
+              );
+            }
             final bool isDragHovering = candidateData.isNotEmpty;
             final bool isSelected = selectedSet.contains(index);
             final isRangeSelection =
@@ -1470,17 +1516,30 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                     (!isMicColumn || isInSelectionMode) &&
                     !showLane &&
                     context.read<EditState>().micLaneSelection == null;
-            final selectedBorder = !hasCellSelection ? null
-                : colors.usesSoftPads
-                  ? Border.all(color: colors.sequencerSelectionBorder.withValues(alpha: .85))
-                  : _selectionBorderForCell(
+            final pewterSingle =
+                _usesPewter && hasCellSelection && !isRangeSelection;
+            final pewterRange = _usesPewter && isRangeSelection && hasCellSelection;
+            final selectedNote = (pewterSingle || pewterRange) &&
+                hasPlacedSampleForDisplay && !isMicStart && !isMicTrail;
+            Color selectionFill(Color color) {
+              final base = highlight(color);
+              if (!pewterRange || !selectedNote) return base;
+              return base.withValues(
+                red: (base.r * 1.10).clamp(0.0, 1.0),
+                green: (base.g * 1.10).clamp(0.0, 1.0),
+                blue: (base.b * 1.10).clamp(0.0, 1.0),
+              );
+            }
+            final selectedBorder = !hasCellSelection || _usesPewter
+                ? null
+                : _selectionBorderForCell(
                     index: index,
                     gridCols: gridCols,
                     row: row,
                     col: col,
                     selectedSet: _selectionCellIndices,
                   );
-            final surfaceRadius = isScoreEvent || (colors.usesSoftPads && hasCellSelection && !isRangeSelection)
+            final surfaceRadius = isScoreEvent || stepHighlight != 0
                 ? BorderRadius.circular(4)
                 : BorderRadius.zero;
 
@@ -1494,11 +1553,17 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               decoration: BoxDecoration(
                 color: isDragHovering
                     ? AppColors.of(context).sequencerAccent.withOpacity(0.8)
-                    : colors.usesSoftPads && hasCellSelection &&
-                            !isRangeSelection && !isScoreEvent && command == null
-                        ? colors.sequencerSelectedPad
-                        : fill,
-                gradient: isDragHovering ? null : gradient,
+                    : selectionFill(fill),
+                gradient: isDragHovering || gradient == null
+                    ? null
+                    : stepHighlight == 0 && !pewterRange
+                        ? gradient
+                        : LinearGradient(
+                            begin: gradient.begin,
+                            end: gradient.end,
+                            stops: gradient.stops,
+                            colors: gradient.colors.map(selectionFill).toList(),
+                          ),
                 borderRadius: surfaceRadius,
                 border: colors.isScore ? null : selectedBorder != null
                     ? _transparentSelectionBorder(selectedBorder)
@@ -1515,7 +1580,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                               ),
                 boxShadow: colors.isScore || isMicColumn || showLane || isMicStart || isMicTrail
                     ? null
-                    : isSelected
+                    : isSelected && !_usesPewter &&
+                            (hasPlacedSampleForDisplay || command != null)
                         ? [
                             BoxShadow(
                               color: Colors.black.withValues(alpha: 0.24),
@@ -1567,15 +1633,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 isDragHovering)
                             : colors.isScore && !showLane && !isMicStart && !isMicTrail
                                 ? Align(
-                                    alignment: Alignment.centerLeft,
+                                    alignment: _usesPewter
+                                        ? Alignment.center : Alignment.centerLeft,
                                     child: Padding(
-                                      padding: const EdgeInsets.only(left: 7),
+                                      padding: EdgeInsets.only(left: _usesPewter ? 0 : 7),
                                       child: Text('·', style: TextStyle(
                                           fontFamily: colors.monoFamily,
-                                          color: colors.sequencerLightText)),
+                                          color: stepHighlight == 2
+                                              ? colors.sequencerText
+                                              : _usesPewter
+                                                  ? const Color(0xFF6F6F6B)
+                                                  : colors.sequencerLightText)),
                                     ),
                                   )
-                                : _buildEmptyCellContent(),
+                                : const SizedBox.shrink(),
                       ),
                       if (!colors.isScore && mutedVisual)
                         Positioned.fill(
@@ -1613,7 +1684,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               );
             }
 
-            final Widget surface;
+            Widget surface;
             if (isScoreEvent && cellData.volume < 0) {
               surface = ValueListenableBuilder<double>(
                 valueListenable: bank.getSampleVolumeNotifier(placedSample),
@@ -1623,6 +1694,46 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               surface = isScoreEvent
                   ? buildEventSurface(cellData.volume)
                   : buildSurface(cellColor);
+            }
+
+            if (pewterSingle && !isMicStart && !isMicTrail) {
+              surface = CustomPaint(
+                foregroundPainter: const PewterSelectionPainter(radius: 4),
+                child: surface,
+              );
+            }
+            if (selectedNote) {
+              final targetScale = pewterRange ? 1.015 : 1.035;
+              // A single lifted note can use the full gap. Two lifted neighbors
+              // can each use half so their surfaces never overlap.
+              final gapFactor = _usesPewter && !pewterRange ? 2.0 : 1.0;
+              final scale = math.min(
+                targetScale,
+                1.0 + gapFactor * math.min(
+                  math.max(0, metrics.actualCellSpacing - (pewterRange ? 1 : 0)) /
+                      metrics.actualCellWidth,
+                  math.max(0, metrics.actualRowSpacing - (pewterRange ? 1 : 0)) /
+                      metrics.actualRowHeight,
+                ),
+              );
+              surface = Transform.scale(
+                key: ValueKey(pewterRange ? 'selected-range-note-lift' : 'selected-note-lift'),
+                scale: scale,
+                transformHitTests: false,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0x73000000),
+                        offset: Offset(0, pewterRange ? 2 : 3),
+                        blurRadius: pewterRange ? 6 : 8,
+                      ),
+                    ],
+                  ),
+                  child: surface,
+                ),
+              );
             }
 
             final Widget tutorialWrapped = shouldBlinkTutorialCell
@@ -2054,11 +2165,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
-  Widget _buildEmptyCellContent() {
-    // Return a simple container to maintain consistent cell size
-    return const SizedBox.shrink();
-  }
-
   /// Compact K + V line for drag feedback (opaque; uses effective pitch/volume).
   Widget _buildCellDragFeedbackContent(
     BuildContext context,
@@ -2159,26 +2265,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     return 'P${panSteps.abs() * -1}';
   }
 
-  Widget _buildGridCell(
-    BuildContext context,
-    TableState tableState,
-    int index, {
-    required int currentStep,
-    required Set<int> selectedSet,
-    required TutorialStep tutorialStep,
-    required AppState appState,
-  }) {
-    return _buildEnhancedGridCell(
-      context,
-      tableState,
-      index,
-      currentStep: currentStep,
-      selectedSet: selectedSet,
-      tutorialStep: tutorialStep,
-      appState: appState,
-    );
-  }
-
   Widget _buildGridRow(
     BuildContext context,
     TableState tableState,
@@ -2197,6 +2283,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           availableWidth,
           gridCols,
           appearance: AppColors.of(context),
+          compact: _usesPewter,
           cellWidthPercent: cellWidthPercent,
           cellHeightPercent: cellHeightPercent,
           cellSpacingPercent: cellSpacingPercent,
@@ -2206,8 +2293,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 
         final colors = AppColors.of(context);
         return Container(
-          decoration: colors.isScore ? BoxDecoration(color: colors.sequencerCellEmpty) : null,
-          foregroundDecoration: colors.isScore && rowIndex % 4 == 0
+          decoration: colors.isScore
+              ? BoxDecoration(color: _usesPewter ? _pewterGridSurface : colors.sequencerCellEmpty)
+              : null,
+          foregroundDecoration: colors.isScore && !_usesPewter && rowIndex % 4 == 0
               ? BoxDecoration(border: Border(top: BorderSide(
                   color: colors.usesSoftPads
                       ? colors.sequencerBorder.withValues(alpha: .4)
@@ -2224,7 +2313,9 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
               Container(
                 width: m.actualRowNumberColumnWidth,
                 height: m.actualRowHeight,
-                color: colors.isScore ? colors.sequencerCellEmpty : rowNumberColumnColor,
+                color: colors.isScore
+                    ? (_usesPewter ? _pewterGridSurface : colors.sequencerCellEmpty)
+                    : rowNumberColumnColor,
                 alignment: Alignment.center,
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: colors.isScore ? 2 : 0),
@@ -2238,7 +2329,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         color: isCurrentRow
                             ? Colors.white
                             : colors.isScore
-                                ? colors.sequencerLightText
+                                ? (_usesPewter ? const Color(0xFF6B6B67) : colors.sequencerLightText)
                                 : colors.sequencerText,
                         fontWeight: isCurrentRow ? FontWeight.w600 : null,
                         fontFamily: colors.monoFamily,
@@ -2264,10 +2355,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                         margin: EdgeInsets.symmetric(
                           horizontal: colors.isScore ? 0 : m.actualCellSpacing / 2,
                         ),
-                        child: _buildGridCell(
+                        child: _buildEnhancedGridCell(
                           context,
                           tableState,
                           cellIndex,
+                          metrics: m,
                           currentStep: currentStep,
                           selectedSet: selectedSet,
                           tutorialStep: tutorialStep,
@@ -2574,6 +2666,28 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     );
   }
 
+  Widget _liftRecordingSpan(
+    Widget child, {
+    required _SoundGridRowLayoutMetrics metrics,
+    required double height,
+    required bool openTop,
+    required bool openBottom,
+  }) {
+    // The width and height can grow into adjacent gutters, up to half a gap
+    // on either side. Linked recordings stay flush with the section edge.
+    final scaleX = 1.0 + math.min(0.035,
+        metrics.actualCellSpacing / metrics.actualCellWidth);
+    final scaleY = openTop || openBottom
+        ? 1.0
+        : 1.0 + math.min(0.035, metrics.actualRowSpacing / height);
+    return Transform(
+      alignment: Alignment.center,
+      transform: Matrix4.diagonal3Values(scaleX, scaleY, 1),
+      transformHitTests: false,
+      child: child,
+    );
+  }
+
   Widget _buildMicLaneOverlay(BuildContext context, TableState table,
       double viewportW, double viewportH) {
     return ValueListenableBuilder<int>(
@@ -2587,7 +2701,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       double viewportW, double viewportH) {
     final playback = context.watch<PlaybackState>();
     final mic = context.watch<MicRecordingState?>();
-    final selection = context.watch<EditState>().micLaneSelection;
     final section = widget.sectionIndexOverride ?? table.uiSelectedSection;
     final sectionSteps = table.getSectionStepCount(section);
     final columns = table.getVisibleCols();
@@ -2595,16 +2708,20 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
         viewportW, columns.length,
         appearance: colors,
+        compact: _usesPewter,
         cellWidthPercent: cellWidthPercent,
         cellHeightPercent: cellHeightPercent,
         cellSpacingPercent: cellSpacingPercent,
         rowSpacingPercent: rowSpacingPercent,
         rowNumberColumnWidthPercent: rowNumberColumnWidthPercent);
-    final offset = _gridScrollPosition?.pixels ?? 0.0;
+    final offset = (_gridScrollPosition?.pixels ?? 0.0) - _gridTopInset;
     final fill = mic?.gridFillForSection(section);
     final bank = context.read<SampleBankState>();
     final children = <Widget>[];
     final edit = context.read<EditState>();
+    final selectedTargets = widget.sectionIndexOverride == null && edit.hasSelection
+        ? edit.selectedTargetIndices
+        : const <int>{};
     final selectedMicColumn = mic?.microphoneMode == true &&
             !edit.isInSelectionMode &&
             widget.sectionIndexOverride == null
@@ -2620,6 +2737,13 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       final soloed = !muted && (table.isLayerSoloed(table.uiSelectedLayer) ||
           table.isLayerColumnSoloed(table.uiSelectedLayer, index));
       final micSelected = selectedMicColumn == column;
+      final selectedLanes = <_MicLaneVisual>{
+        if (!live && (!micSelected || _usesPewter))
+          for (final lane in lanes)
+            if (selectedTargets.contains(
+                (lane.anchorStep - lane.sectionStart) * columns.length + index))
+              lane,
+      };
       final entries = live ? <_MicLaneVisual?>[null] : lanes;
       for (final lane in entries) {
         var count =
@@ -2697,31 +2821,74 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           final top = span.startRow * metrics.rowBlock - offset;
           final height = span.steps * metrics.rowBlock;
           if (top + height <= 0 || top >= viewportH) continue;
-          children.add(Positioned(
-              left: left,
-              top: top,
-              width: metrics.actualCellWidth,
+          final key = ValueKey(
+              'mic-lane-$section-$column-${live ? 'live' : lane!.anchorStep}-$piece');
+          final identity = _getSampleColorForGrid(
+              live ? fill.sampleSlot : lane!.slot, context);
+          Widget buildFill({double? volume, double pan = -1}) {
+            return SubtrackColumnFill(
+              key: key,
+              passCount: count,
+              activePass: active,
+              playbackProgress: progress,
+              songLoops: playback.getSectionLoopsNum(section),
+              songMode: playback.songMode,
+              recording: live,
+              continuesBefore: lane?.continuesBefore ?? false,
+              muted: muted,
+              soloed: soloed && !colors.isScore,
+              laneSteps: displayedSteps,
+              sourceStart: span.sourceStart,
+              sourceEnd: span.sourceEnd,
+              parts: displayedParts,
+              songProjection: lane?.songProjection,
+              color: identity,
+              volume: volume,
+              pan: pan,
+            );
+          }
+
+          Widget waveform = live || !colors.isScore
+              ? buildFill()
+              : ValueListenableBuilder<CellData>(
+                  valueListenable: table.getCellNotifier(lane!.anchorStep, column),
+                  builder: (context, cell, _) {
+                    if (cell.volume >= 0) {
+                      return buildFill(volume: cell.volume, pan: cell.pan);
+                    }
+                    return ValueListenableBuilder<double>(
+                      valueListenable: bank.getSampleVolumeNotifier(lane.slot),
+                      builder: (context, volume, _) =>
+                          buildFill(volume: volume, pan: cell.pan),
+                    );
+                  },
+                );
+          if (_usesPewter && lane != null && selectedLanes.contains(lane) &&
+              lane.songProjection == null && identical(displayedLayout, lane.layout)) {
+            final openTop = lane.continuesBefore && span.startRow < .0001;
+            final openBottom = lane.continuesAfter &&
+                span.startRow + span.steps >= sectionSteps - .0001;
+            waveform = _liftRecordingSpan(
+              ClipRRect(
+                borderRadius: BorderRadius.vertical(
+                  top: openTop ? Radius.zero : const Radius.circular(4),
+                  bottom: openBottom ? Radius.zero : const Radius.circular(4),
+                ),
+                child: waveform,
+              ),
+              metrics: metrics,
               height: height,
-              child: SubtrackColumnFill(
-                key: ValueKey(
-                    'mic-lane-$section-$column-${live ? 'live' : lane!.anchorStep}-$piece'),
-                passCount: count,
-                activePass: active,
-                playbackProgress: progress,
-                songLoops: playback.getSectionLoopsNum(section),
-                songMode: playback.songMode,
-                recording: live,
-                continuesBefore: lane?.continuesBefore ?? false,
-                muted: muted,
-                soloed: soloed && !colors.isScore,
-                laneSteps: displayedSteps,
-                sourceStart: span.sourceStart,
-                sourceEnd: span.sourceEnd,
-                parts: displayedParts,
-                songProjection: lane?.songProjection,
-                color: _getSampleColorForGrid(
-                    live ? fill.sampleSlot : lane!.slot, context),
-              )));
+              openTop: openTop,
+              openBottom: openBottom,
+            );
+          }
+          children.add(Positioned(
+            left: left,
+            top: top,
+            width: metrics.actualCellWidth,
+            height: height,
+            child: waveform,
+          ));
           if (isSubtracks) {
             final counterTop = math.max(0.0, top);
             final counterHeight = math.min(metrics.actualRowHeight,
@@ -2771,38 +2938,56 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
           ));
         }
       }
-      // MIC column selection is shown by a tint across the whole column.
-      if (!micSelected && (selection?.column == index ||
-          edit.isInSelectionMode ||
-          edit.hasSelection)) {
-        var piece = 0;
-        for (final lane in lanes) {
-          final anchorRow = lane.anchorStep - lane.sectionStart;
-          if (!edit.isRecordingSelected(anchorRow * columns.length + index)) {
-            continue;
-          }
-          for (final span in lane.selectionSpans) {
-            final top = span.startRow * metrics.rowBlock - offset;
-            final height = span.steps * metrics.rowBlock;
-            if (top + height <= 0 || top >= viewportH) continue;
-            children.add(Positioned(
-              left: left,
-              top: top,
-              width: metrics.actualCellWidth,
-              height: height,
-              child: DecoratedBox(
-                key: ValueKey(piece++ == 0
-                    ? 'mic-lane-selection'
-                    : 'mic-lane-selection-$column-${lane.anchorStep}-${span.startRow}'),
-                decoration: BoxDecoration(
-                    border: _selectionOutlineBorder(
-                        top: !(lane.continuesBefore && span.startRow < 0.0001),
-                        bottom: !(lane.continuesAfter &&
-                            span.startRow + span.steps >=
-                                sectionSteps - 0.0001))),
+      var selectionPiece = 0;
+      for (final lane in selectedLanes) {
+        for (final span in lane.selectionSpans) {
+          final top = span.startRow * metrics.rowBlock - offset;
+          final height = span.steps * metrics.rowBlock;
+          if (top + height <= 0 || top >= viewportH) continue;
+          final openTop = lane.continuesBefore && span.startRow < .0001;
+          final openBottom = lane.continuesAfter &&
+              span.startRow + span.steps >= sectionSteps - .0001;
+          final key = ValueKey(selectionPiece++ == 0
+              ? 'mic-lane-selection'
+              : 'mic-lane-selection-$column-${lane.anchorStep}-${span.startRow}');
+          Widget outline;
+          if (_usesPewter) {
+            outline = CustomPaint(
+              key: key,
+              painter: PewterSelectionPainter(
+                radius: 4,
+                paintOutsideShadow: true,
+                openTop: openTop,
+                openBottom: openBottom,
               ),
-            ));
+            );
+            if (lane.songProjection == null) {
+              outline = _liftRecordingSpan(
+                outline,
+                metrics: metrics,
+                height: height,
+                openTop: openTop,
+                openBottom: openBottom,
+              );
+            }
+          } else {
+            outline = DecoratedBox(
+              key: key,
+              decoration: BoxDecoration(
+                border: selectionOutlineBorder(
+                  top: !openTop,
+                  bottom: !openBottom,
+                ),
+              ),
+            );
           }
+          children.add(Positioned(
+            left: left,
+            top: top,
+            width: metrics.actualCellWidth,
+            height: height,
+            child: outline,
+          ));
         }
       }
       if (lanes.isNotEmpty) {
@@ -2835,7 +3020,10 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
         }
       }
       final height = math.min(viewportH, sectionSteps * metrics.rowBlock - offset);
-      if (height > 0 && (micSelected || (colors.isScore && (muted || soloed)))) {
+      final showDestinationTint =
+          micSelected && (!_usesPewter || selectedLanes.isEmpty);
+      if (height > 0 &&
+          (showDestinationTint || (colors.isScore && (muted || soloed)))) {
         children.add(Positioned(
           left: left,
           top: 0,
@@ -2859,50 +3047,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
     return IgnorePointer(child: ClipRect(child: Stack(children: children)));
   }
 
-  Widget _buildCurrentStepOverlay(
-    TableState table,
-    int section,
-    int row,
-    double viewportW,
-  ) {
-    final columns = table.getVisibleCols();
-    if (columns.isEmpty) return const SizedBox.shrink();
-    final colors = AppColors.of(context);
-    final metrics = _SoundGridRowLayoutMetrics.fromViewportWidth(
-        viewportW, columns.length,
-        appearance: colors,
-        cellWidthPercent: cellWidthPercent,
-        cellHeightPercent: cellHeightPercent,
-        cellSpacingPercent: cellSpacingPercent,
-        rowSpacingPercent: rowSpacingPercent,
-        rowNumberColumnWidthPercent: rowNumberColumnWidthPercent);
-    final gridLeft = colors.isScore
-        ? metrics.firstCellLeft
-        : metrics.actualRowNumberColumnWidth;
-    final gridWidth = columns.length * metrics.cellBlock -
-        (colors.isScore ? metrics.actualCellSpacing : 0);
-    if (gridWidth <= 0 || metrics.actualRowHeight <= 0) {
-      return const SizedBox.shrink();
-    }
-    final bar = _CurrentStepBar(
-      key: ValueKey((
-        section,
-        table.getSectionStartStep(section),
-        table.getSectionStepCount(section),
-        metrics.rowBlock,
-      )),
-      playback: context.read<PlaybackState>(),
-      section: section,
-      row: row,
-      rowCount: table.getSectionStepCount(section),
-      metrics: metrics,
-      width: gridLeft + gridWidth,
-      scroll: _scrollController,
-      scrollOffset: () => _gridScrollPosition?.pixels ?? 0,
-    );
-    return IgnorePointer(child: ClipRect(child: bar));
-  }
-
   Widget _buildGridContent(
     TableState tableState, {
     required TutorialStep tutorialStep,
@@ -2919,7 +3063,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             tutorialStep == TutorialStep.sequencerSectionsNavigateHint ||
             tutorialStep == TutorialStep.sequencerLayersHint);
     return Container(
-      color: gridBackgroundColor,
+      color: _usesPewter && AppColors.of(context).isScore
+          ? _pewterGridSurface : gridBackgroundColor,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final viewportW = constraints.maxWidth;
@@ -3012,8 +3157,17 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 localStep < sectionStepCount
                             ? localStep
                             : null;
-                        return Stack(children: [
+                        return _CurrentStepIndicator(
+                          playback: context.read<PlaybackState>(),
+                          section: section,
+                          row: currentRow,
+                          firstStep: tableState.getSectionStartStep(section),
+                          rowCount: sectionStepCount,
+                          child: Stack(children: [
                           ListView.builder(
+                            padding: _usesPewter
+                                ? EdgeInsets.only(top: _gridTopInset)
+                                : null,
                             controller: _scrollController,
                             physics: !locked &&
                                     (isInSelectionMode ||
@@ -3071,11 +3225,6 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 _buildMicLaneOverlay(overlayContext, tableState,
                                     viewportW, viewportH),
                           )),
-                          if (currentRow != null)
-                            Positioned.fill(
-                              child: _buildCurrentStepOverlay(
-                                  tableState, section, currentRow, viewportW),
-                            ),
                           if (isInSelectionMode &&
                               _selectionCellIndices.length > 1 &&
                               edit.micLaneSelection == null)
@@ -3095,7 +3244,8 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
                                 child: const SizedBox.expand(),
                               ),
                             ),
-                        ]);
+                          ]),
+                        );
                       },
                     );
                   },
@@ -3279,6 +3429,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
       viewportWidth,
       cols,
       appearance: AppColors.of(context),
+      compact: _usesPewter,
       cellWidthPercent: cellWidthPercent,
       cellHeightPercent: cellHeightPercent,
       cellSpacingPercent: cellSpacingPercent,
@@ -3294,10 +3445,11 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             key: const ValueKey('grid-cell-range-outline'),
             painter: _CellRangeOutlinePainter(
               selectedCells: selectedCells,
+              pewter: _usesPewter,
               metrics: metrics,
               cols: cols,
               rows: rows,
-              scrollOffset: _gridScrollPosition?.pixels ?? 0,
+              scrollOffset: (_gridScrollPosition?.pixels ?? 0) - _gridTopInset,
             ),
           ),
         ),
@@ -3511,7 +3663,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
             right: colors.scoreGridSidePadding,
           ),
           child: Row(
-            spacing: colors.scoreColumnGap,
+            spacing: _usesPewter ? _pewterColumnGap : colors.scoreColumnGap,
             children: [
               Expanded(child: button('−', SectionResizeAction.removeRow, steps > 4,
                   key: tutorial && appState.showSectionTwoStepsDecreasePointer
@@ -3562,6 +3714,7 @@ class _SampleGridWidgetState extends State<SampleGridWidget> {
 class _CellRangeOutlinePainter extends CustomPainter {
   const _CellRangeOutlinePainter({
     required this.selectedCells,
+    required this.pewter,
     required this.metrics,
     required this.cols,
     required this.rows,
@@ -3569,6 +3722,7 @@ class _CellRangeOutlinePainter extends CustomPainter {
   });
 
   final Set<int> selectedCells;
+  final bool pewter;
   final _SoundGridRowLayoutMetrics metrics;
   final int cols;
   final int rows;
@@ -3579,7 +3733,11 @@ class _CellRangeOutlinePainter extends CustomPainter {
     if (cols == 0 || metrics.rowBlock <= 0 || metrics.actualCellWidth <= 0) {
       return;
     }
-    final border = _selectionOutlineBorder();
+    if (pewter) {
+      _paintPewterRange(canvas);
+      return;
+    }
+    final border = selectionOutlineBorder();
     final strong = Path();
     final light = Path();
     // Share coordinates at the middle of each gutter and draw only exposed
@@ -3634,51 +3792,66 @@ class _CellRangeOutlinePainter extends CustomPainter {
     canvas.drawPath(strong, paint);
   }
 
+  void _paintPewterRange(Canvas canvas) {
+    var firstRow = rows;
+    var lastRow = -1;
+    var firstCol = cols;
+    var lastCol = -1;
+    for (final index in selectedCells) {
+      final row = index ~/ cols;
+      if (row < 0 || row >= rows) continue;
+      final col = index % cols;
+      firstRow = math.min(firstRow, row);
+      lastRow = math.max(lastRow, row);
+      firstCol = math.min(firstCol, col);
+      lastCol = math.max(lastCol, col);
+    }
+    if (lastRow < firstRow) return;
+    final left = metrics.firstCellLeft + firstCol * metrics.cellBlock;
+    final top = firstRow * metrics.rowBlock + metrics.actualRowSpacing / 2 -
+        scrollOffset;
+    final width = (lastCol - firstCol) * metrics.cellBlock +
+        metrics.actualCellWidth;
+    final height = (lastRow - firstRow) * metrics.rowBlock +
+        metrics.actualRowHeight;
+    final rect = Rect.fromLTWH(left, top, width, height);
+    paintPewterSelectionEdges(canvas,
+        RRect.fromRectAndRadius(rect.inflate(2), const Radius.circular(4)),
+        range: true);
+    final paint = Paint()..color = const Color(0x2EA8A8A2);
+    canvas.save();
+    canvas.clipRect(rect);
+    for (final index in selectedCells) {
+      final row = index ~/ cols;
+      final col = index % cols;
+      final cellLeft = metrics.firstCellLeft + col * metrics.cellBlock;
+      final cellTop = row * metrics.rowBlock + metrics.actualRowSpacing / 2 -
+          scrollOffset;
+      if (col < lastCol && selectedCells.contains(index + 1)) {
+        canvas.drawRect(Rect.fromLTWH(
+          cellLeft + metrics.actualCellWidth + metrics.actualCellSpacing / 2 - .5,
+          cellTop - metrics.actualRowSpacing / 2, 1, metrics.rowBlock,
+        ), paint);
+      }
+      if (row < lastRow && selectedCells.contains(index + cols)) {
+        canvas.drawRect(Rect.fromLTWH(
+          cellLeft - metrics.actualCellSpacing / 2,
+          cellTop + metrics.actualRowHeight + metrics.actualRowSpacing / 2 - .5,
+          metrics.cellBlock, 1,
+        ), paint);
+      }
+    }
+    canvas.restore();
+  }
+
   @override
   bool shouldRepaint(_CellRangeOutlinePainter oldDelegate) =>
+      pewter != oldDelegate.pewter ||
       !setEquals(selectedCells, oldDelegate.selectedCells) ||
       metrics != oldDelegate.metrics ||
       cols != oldDelegate.cols ||
       rows != oldDelegate.rows ||
       scrollOffset != oldDelegate.scrollOffset;
-}
-
-Border _selectionOutlineBorder({
-  bool top = true,
-  bool bottom = true,
-  bool hasLeft = false,
-  bool hasRight = false,
-  bool hasTop = false,
-  bool hasBottom = false,
-}) {
-  const heavyW = 3.25;
-  const lightW = 0.85;
-  const seamW = 1.0;
-  final strong = AppColors.sequencerSelectionBorder.withValues(alpha: 0.72);
-  final light = AppColors.sequencerSelectionBorder.withValues(alpha: 0.52);
-  final seam = AppColors.sequencerSelectionBorder.withValues(alpha: 0.30);
-  return Border(
-    left: BorderSide(
-      width: hasLeft ? seamW : heavyW,
-      color: hasLeft ? seam : strong,
-    ),
-    top: top
-        ? BorderSide(
-            width: hasTop ? seamW : lightW,
-            color: hasTop ? seam : light,
-          )
-        : BorderSide.none,
-    right: BorderSide(
-      width: hasRight ? seamW : lightW,
-      color: hasRight ? seam : light,
-    ),
-    bottom: bottom
-        ? BorderSide(
-            width: hasBottom ? seamW : heavyW,
-            color: hasBottom ? seam : strong,
-          )
-        : BorderSide.none,
-  );
 }
 
 Border _transparentSelectionBorder(Border border) => Border(
@@ -3689,7 +3862,7 @@ Border _transparentSelectionBorder(Border border) => Border(
     );
 
 BoxDecoration _layerTabSelectionOutline() =>
-    BoxDecoration(border: _selectionOutlineBorder());
+    BoxDecoration(border: selectionOutlineBorder());
 
 class _LayerTabLabel extends StatefulWidget {
   final String label;
@@ -3778,39 +3951,20 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
   @override
   Widget build(BuildContext context) {
     final bool mutedVisual = widget.isMuted;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-      foregroundDecoration:
-          widget.isSelected ? _layerTabSelectionOutline() : null,
+    final colors = AppColors.of(context);
+    final label = Container(
       decoration: BoxDecoration(
-        color: widget.isActive
-            ? AppColors.of(context).sequencerAccent
-            : AppColors.of(context).sequencerSurfaceBase,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(
-          color: AppColors.of(context).sequencerBorder,
-          width: 0.5,
-        ),
-        boxShadow: widget.isActive
-            ? [
+        color: widget.isActive ? const Color(0xFF3A3B36) : const Color(0xFF222220),
+        borderRadius: BorderRadius.circular(3),
+        boxShadow: widget.isSelected
+            ? const [
                 BoxShadow(
-                  color: AppColors.of(context).sequencerShadow,
-                  blurRadius: 1.5,
-                  offset: const Offset(0, 1),
-                ),
-                BoxShadow(
-                  color: AppColors.of(context).sequencerSurfaceRaised,
-                  blurRadius: 0.5,
-                  offset: const Offset(0, -0.5),
+                  color: Color(0x7A000000),
+                  blurRadius: 8,
+                  offset: Offset(0, 3),
                 ),
               ]
-            : [
-                BoxShadow(
-                  color: AppColors.of(context).sequencerShadow,
-                  blurRadius: 1,
-                  offset: const Offset(0, 0.5),
-                ),
-              ],
+            : null,
       ),
       child: Stack(
         children: [
@@ -3847,16 +4001,14 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
                     softWrap: false,
                     overflow: TextOverflow.visible,
                     style: TextStyle(
-                      color: mutedVisual
-                          ? (widget.isActive
-                              ? AppColors.of(context).sequencerPageBackground
-                                  .withOpacity(0.55)
-                              : AppColors.of(context).sequencerLightText.withOpacity(0.65))
-                          : (widget.isActive
-                              ? AppColors.of(context).sequencerPageBackground
-                              : AppColors.of(context).sequencerLightText),
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontFamily: colors.monoFamily,
+                      color: widget.isActive
+                          ? (widget.isSelected
+                              ? const Color(0xFFF4F4F0)
+                              : const Color(0xFFF0F0EC))
+                          : const Color(0xFF7C7C77),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
                       letterSpacing: 1,
                     ),
                   ),
@@ -3889,6 +4041,24 @@ class _LayerTabLabelState extends State<_LayerTabLabel>
             ),
           ),
         ],
+      ),
+    );
+    final face = widget.isSelected
+        ? Transform.scale(
+            key: const ValueKey('selected-pewter-tab'),
+            scale: 1.035,
+            transformHitTests: false,
+            child: CustomPaint(
+              foregroundPainter: const PewterSelectionPainter(radius: 3),
+              child: label,
+            ),
+          )
+        : label;
+    return Semantics(
+      selected: widget.isSelected,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+        child: face,
       ),
     );
   }

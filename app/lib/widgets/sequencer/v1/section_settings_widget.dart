@@ -8,7 +8,9 @@ import 'package:provider/provider.dart';
 import '../../../state/app_state.dart';
 import '../../../state/sequencer/table.dart';
 import '../../../state/sequencer/playback.dart';
+import '../../../state/sequencer/slider_overlay.dart';
 import '../../tutorial_pulse_widget.dart';
+import 'generic_slider.dart';
 import 'wheel_select_widget.dart';
 
 const sectionFadeDurations = <int>[
@@ -21,9 +23,9 @@ String sectionFadeDurationLabel(int ms) =>
 
 enum _SectionMode {
   loops('LOOPS'),
+  volume('VOL'),
   fadeIn('FADE IN'),
-  fadeOut('FADE OUT'),
-  volume('VOL');
+  fadeOut('FADE OUT');
 
   const _SectionMode(this.label);
 
@@ -126,8 +128,12 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
                     child: switch (_mode) {
                       _SectionMode.loops => _buildLoopsControl(
                           playbackState, currentSection, padding, appState),
-                      _SectionMode.volume =>
-                        _buildVolumeWheel(tableState, currentSection),
+                      _SectionMode.volume => _buildVolumeSlider(
+                          tableState,
+                          currentSection,
+                          innerHeightAdj * _sliderTileHeightPercent,
+                          padding,
+                        ),
                       _ => _buildFadeWheel(tableState, currentSection),
                     },
 
@@ -180,22 +186,36 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
     return 'Section ${currentSection + 1}';
   }
 
-  Widget _buildVolumeWheel(TableState table, int section) {
-    return NotificationListener<ScrollEndNotification>(
-      key: ValueKey((section, _SectionMode.volume)),
-      onNotification: (notification) {
-        final metrics = notification.metrics;
-        if (metrics is FixedExtentMetrics) {
-          table.setSectionVolume(section, metrics.itemIndex);
-        }
-        return false;
-      },
-      child: WheelSelectWidget(
-        value: table.sectionVolume(section),
-        minValue: 0,
-        maxValue: 100,
-        valueFormatter: (value) => '$value%',
-        onValueChanged: (_) {},
+  Widget _buildVolumeSlider(
+    TableState table,
+    int section,
+    double height,
+    double padding,
+  ) {
+    final colors = AppColors.of(context);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: padding * 0.5,
+        vertical: padding * 0.3,
+      ),
+      decoration: colors.softParameterWell ?? BoxDecoration(
+        color: colors.sequencerSurfaceRaised,
+        borderRadius: colors.padRadius(2),
+        border: Border.all(color: colors.sequencerBorder),
+      ),
+      child: GenericSlider(
+        key: ValueKey((section, _SectionMode.volume)),
+        value: table.sectionVolume(section) / 100,
+        min: 0,
+        max: 1,
+        divisions: 100,
+        type: SliderType.volume,
+        height: height,
+        sliderOverlay: context.read<SliderOverlayState>(),
+        contextLabel: _getContextLabel(section),
+        onChanged: (_) {},
+        onChangeEnd: (value) =>
+            table.setSectionVolume(section, (value * 100).round()),
       ),
     );
   }
@@ -247,7 +267,7 @@ class _SectionSettingsWidgetState extends State<SectionSettingsWidget> {
             for (final mode in [
               _SectionMode.loops,
               if (simpleSequencerUi) ...[
-                _SectionMode.fadeIn, _SectionMode.fadeOut, _SectionMode.volume,
+                _SectionMode.volume, _SectionMode.fadeIn, _SectionMode.fadeOut,
               ],
             ])
               Padding(

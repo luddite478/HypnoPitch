@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 // duplicate import removed
 import 'package:provider/provider.dart';
 import '../../../state/app_state.dart';
+import '../../../state/sequencer/edit.dart';
 import '../../../state/sequencer/section_settings.dart';
 import '../../../state/sequencer/multitask_panel.dart';
 import '../../../state/sequencer/undo_redo.dart';
 import '../../../state/sequencer/table.dart';
 import '../../../state/sequencer/playback.dart';
 import '../../../utils/app_colors.dart';
+import 'selection_outline.dart';
 
 enum SideControlSide { left, right }
 
@@ -32,11 +34,15 @@ class SoundGridSideControlWidget extends StatelessWidget {
     final sectionSettings = context.watch<SectionSettingsState>();
     final multitaskPanel = context.watch<MultitaskPanelState>();
     final playbackState = context.watch<PlaybackState>();
-    // final editState = context.watch<EditState>(); // reserved for future selection-mode awareness
     final undoRedo = context.watch<UndoRedoState>();
     final tableState = context.watch<TableState>();
     final openNavMenu = onOpenNavMenu;
     final colors = AppColors.of(context);
+    final sectionMenuSelected =
+        multitaskPanel.currentMode == MultitaskPanelMode.sectionSettings;
+    final activeRailFill = colors.usesSoftPads
+        ? colors.sequencerSelectedPad
+        : colors.sequencerPrimaryButton;
     return Builder(
       builder: (context) {
         return LayoutBuilder(
@@ -100,7 +106,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
                                 onPressed: () => _openTrackMenu(buttonContext),
                                 child: Center(
                                   child: Semantics(
-                                    label: 'Export or reset',
+                                    label: 'Track menu',
                                     button: true,
                                     child: Container(
                                       width: 28,
@@ -160,15 +166,18 @@ class SoundGridSideControlWidget extends StatelessWidget {
                               : null,
                           size: buttonWidth,
                           sectionNumber: tableState.uiSelectedSection + 1,
+                          selectedFill:
+                              sectionMenuSelected ? activeRailFill : null,
                           onPressed: () {
                             if (!appState.canInteractWithTutorialTarget(
                                 TutorialInteractionTarget.sectionSettingsButton)) {
                               return;
                             }
                             HapticFeedback.lightImpact();
-                            if (multitaskPanel.currentMode == MultitaskPanelMode.sectionSettings) {
+                            if (sectionMenuSelected) {
                               multitaskPanel.showPlaceholder();
                             } else {
+                              context.read<EditState>().clearSelection();
                               multitaskPanel.showSectionSettings();
                             }
                           },
@@ -183,9 +192,7 @@ class SoundGridSideControlWidget extends StatelessWidget {
                           icon: Icons.repeat,
                           color: playbackState.songModeNotifier.value == false ? Colors.white : AppColors.of(context).sequencerLightText,
                           backgroundColor: playbackState.songModeNotifier.value == false
-                              ? (colors.usesSoftPads
-                                  ? colors.sequencerSelectedPad
-                                  : colors.sequencerPrimaryButton)
+                              ? activeRailFill
                               : null,
                           onPressed: appState.canInteractWithTutorialTarget(
                             TutorialInteractionTarget.songModeButton,
@@ -471,12 +478,14 @@ Widget _railButton(
 class _SectionControlButton extends StatelessWidget {
   final double size;
   final int sectionNumber;
+  final Color? selectedFill;
   final VoidCallback onPressed;
 
   const _SectionControlButton({
     super.key,
     required this.size,
     required this.sectionNumber,
+    required this.selectedFill,
     required this.onPressed,
   });
 
@@ -484,11 +493,15 @@ class _SectionControlButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final playbackState = context.watch<PlaybackState>();
     final colors = AppColors.of(context);
+    final selected = selectedFill != null;
+    final selectedText = colors.isScore ? colors.filledActionText : Colors.white;
 
-    return _railButton(
+    final button = _railButton(
       context,
       width: size,
       onPressed: onPressed,
+      backgroundColor: selectedFill,
+      animatePress: false,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final halfH = (constraints.maxHeight - 1) / 2;
@@ -512,7 +525,8 @@ class _SectionControlButton extends StatelessWidget {
                         softWrap: false,
                         overflow: TextOverflow.visible,
                         style: TextStyle(
-                          color: AppColors.of(context).sequencerLightText,
+                          color:
+                              selected ? selectedText : colors.sequencerLightText,
                           fontSize: topFontSize,
                           fontWeight: colors.usesSoftPads ? FontWeight.w600 : FontWeight.w700,
                           fontFamily: colors.usesSoftPads ? 'Space Grotesk' : null,
@@ -555,12 +569,15 @@ class _SectionControlButton extends StatelessWidget {
                                       ? (currentLoopZeroBased + 1).clamp(1, total)
                                       : currentLoopZeroBased % total + 1;
                                   final label = '$displayCurrent/$total';
-                                  final color = colors.usesSoftPads
-                                      ? colors.sequencerLightText : Color.lerp(
-                                    AppColors.of(context).menuErrorColor,
-                                    AppColors.of(context).sequencerLightText,
-                                    0.5,
-                                  )!;
+                                  final color = selected
+                                      ? selectedText
+                                      : colors.usesSoftPads
+                                          ? colors.sequencerLightText
+                                          : Color.lerp(
+                                              colors.menuErrorColor,
+                                              colors.sequencerLightText,
+                                              0.5,
+                                            )!;
                                   return Text(
                                     label,
                                     maxLines: 1,
@@ -589,6 +606,27 @@ class _SectionControlButton extends StatelessWidget {
           );
         },
       ),
+    );
+    Widget face = button;
+    if (selected) {
+      face = colors.usesSoftPads
+          ? CustomPaint(
+              foregroundPainter: PewterSelectionPainter(
+                radius: colors.padRadius().topLeft.x,
+              ),
+              child: button,
+            )
+          : DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(border: selectionOutlineBorder()),
+              child: button,
+            );
+    }
+    return Semantics(
+      label: 'Section menu',
+      button: true,
+      selected: selected,
+      child: face,
     );
   }
 }
